@@ -1,0 +1,87 @@
+# FloatLite
+
+低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
+
+当前状态：切片 001（骨架）完成，tag `slice-001`。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
+
+## 技术栈
+
+| 层 | 选择 |
+|----|------|
+| 常驻壳 | Rust + Win32（`windows` 0.101），无控制台，单 exe |
+| 悬浮球 | Win32 分层窗口 + `UpdateLayeredWindow` 自绘（无控件库） |
+| 面板 | `wry` 0.58.2 + WebView2，`WebView` 随面板窗口创建/销毁 |
+| 前端 | Vue 3 + Vite 8 + TypeScript 6，`vite-plugin-singlefile` 打成单个 HTML，`include_str!` 嵌进 exe |
+| 桥接 | wry IPC：前端 `window.ipc.postMessage(JSON)` → Rust `cmd` 白名单（`close/ping/drag`）→ 主线程事件队列 |
+| 门禁 | `scripts/check.ps1`（前端 install/typecheck/build + cargo fmt/clippy/test/release） |
+
+更完整的选型理由与决策见 `docs/decision-log.md`。
+
+## 环境
+
+- Windows 10/11 x64；**WebView2 Runtime**（本机 159.0.4402.55，系统自带更新）
+- Rust stable（本机 cargo/rustc 1.100.1，`cargo` 在 `%USERPROFILE%\.cargo\bin`，脚本已自动加 PATH）
+- Node.js + pnpm（本机 node v26.13.1、pnpm 12.16.1）
+
+## 首次安装 / 构建
+
+```powershell
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend build
+cargo build --release
+```
+
+产物：`target\release\floatlite.exe`（前端已内嵌；`frontend\dist` 被忽略，但 cargo 构建前必须存在——`build.rs` 会检查）。
+
+## 运行
+
+```powershell
+Start-Process .\target\release\floatlite.exe
+```
+
+- **悬浮球**：主屏右下角，蓝色聊天气泡；左键按住可拖动；左键单击开/关面板；右键菜单（打开面板 / 退出 FloatLite）。
+- **全局热键**：`Ctrl+Shift+Space` 开/关面板。
+- **面板**：420×600 逻辑像素，按系统 DPI 缩放，贴着悬浮球并夹进工作区；标题栏可拖动；X / Esc 关闭；关闭即销毁该实例的 WebView2 进程。
+- **托盘**：左键切换面板，右键菜单退出（Win11 可能默认收在溢出区）。
+
+## 一键检查
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1
+```
+
+通过标准：退出码 0 且最后输出 `CHECK OK`。看内存：
+
+```powershell
+& .\scripts\mem.ps1
+```
+
+`mem.ps1` 以 `floatlite.exe` 为根收集子进程，输出每个进程的 WorkingSet / PrivateBytes 及合计；私有工作集可用 `Get-Counter "\Process(floatlite)\Working Set - Private"` 或 `Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate` 采样。
+
+## 实测数据（001，本机 2560×1600 @144 DPI）
+
+- 首次空闲（未开面板）：WorkingSet 11.26 MB / PrivateBytes 1.66 MB / 私有工作集 1.2 MB，`webview2=0`。
+- 打开面板：7 个进程（floatlite + 6 个 msedgewebview2），私有工作集合计 **114.28 MB**，PrivateBytes 合计 188–221 MB，WorkingSet 合计 388–408 MB。
+- 关闭面板（X / Esc / 热键）：`webview2=0`；5 次开合后 WorkingSet 3.41–3.54 MB、私有工作集 1.15–1.51 MB（稳定无增长）；宿主 PrivateBytes 仍约 36 MB。
+- 热键 → 面板可见：1.3–2.0 s（4 次）。
+
+**已知缺口**（输入到 002，见 `SLICES.md` / `SPEC.md`）：面板打开增量内存（私有 WS ~114 MB）与启动延迟（1.3–2.0 s）都超出初始预算（≤80 MB / ≤150 ms）；关闭后宿主私有提交 ~36 MB。单实例、多显示器、托盘溢出引导未做。
+
+## 文档怎么读
+
+`AGENTS.md`（规则与命令）→ `SLICES.md`（切片队列）→ `SPEC.md`（当前切片）→ `LOG.md`（历史与实测）→ `TROUBLESHOOTING.md`（坑）→ `docs/decision-log.md`（不可逆决策）。
+
+## 目录
+
+```text
+floatlite/
+├── src/                 常驻壳（main / win / orb / panel / tray）
+├── frontend/            Vue + Vite 面板（单文件产物）
+├── assets/icon.ico      内嵌图标（scripts/gen_icon.py 生成）
+├── scripts/             check.ps1 / mem.ps1 / gen_icon.py
+├── docs/shots/          001 验收截图
+├── docs/decision-log.md
+├── Cargo.toml / Cargo.lock / build.rs
+└── AGENTS.md / SPEC.md / SLICES.md / LOG.md / README.md / TROUBLESHOOTING.md
+```

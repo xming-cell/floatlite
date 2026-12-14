@@ -1,0 +1,53 @@
+# 决策日志
+
+> 只记不可逆或代价高的决策：决定、为什么、代价、何时重审。日常实现细节不记。
+
+## D001 · 常驻原生壳 + 面板按需 WebView2
+
+- 日期：2026-12-14
+- 决定：常驻部分只用 Rust + Win32（托盘、悬浮球、热键、窗口管理）；面板用 wry + WebView2，按需创建、关闭即销毁。不使用 Electron / Tauri / Python 常驻。
+- 为什么：用户要的是“类豆包悬浮窗但内存小”。常驻 WebView2 或 Electron 主进程会持续占用数十到数百 MB；而常驻 Win32 壳实测空闲私有工作集 1.2 MB。功能与性能靠轻壳 + 按需重界面 + 后续按需 worker 实现。
+- 代价：面板每次打开要冷启动 WebView2（001 实测 1.3–2.0 s）；跨窗口能力（托盘/热键/悬浮球）全部要手写 Win32；面板关闭后宿主仍有 ~36 MB 私有提交（用工作集修剪把物理占用降到 1–2.6 MB）。
+- 重审触发：002 如果证明按需 WebView2 的延迟/内存无法压到可接受范围，再评估“独立 panel host 进程”（关闭即杀，壳零残留）或换用更轻的 UI 技术。
+
+## D002 · 面板前端 Vue 3 + Vite 单文件 HTML 内嵌
+
+- 决定：Vue 3 + TypeScript + Vite + `vite-plugin-singlefile`，产物只有 `dist/index.html`，Rust 用 `include_str!` 嵌入；深色自绘 UI；不引入 UI 组件库/外部网络资源。
+- 为什么：面板是本地 SPA，不需要 dev server 常驻；单文件嵌入让发布物就是一个 exe，无资源路径问题；不加组件库保持前端体积与依赖最小、内存可控（WebView2 渲染更简单）。
+- 代价：改前端必须 `pnpm build` 后再 `cargo build`（`build.rs` 强制检查）；开发时不能直接 `pnpm dev` 调 IPC（桥接只在壳内可用）；以后要做 Markdown/代码块渲染需要再加依赖（003）。
+- 重审触发：面板功能需要复杂路由/组件体系或前端依赖明显膨胀时。
+
+## D003 · IPC 只走 wry 的 JSON postMessage + 主线程事件队列
+
+- 决定：前端只发送 `{ cmd: 'close' | 'ping' | 'drag' }`；Rust 在 `with_ipc_handler` 里只用 `serde_json` 解析并白名单分发为 `Event`，推入全局 `VecDeque<Event>`；窗口回调从不直接改状态或创建/销毁窗口；主消息循环里 `State::handle` 串行处理。`ping` 用 `evaluate_script` 调 `window.__floatliteReceive('pong')`。
+- 为什么：WebView2 的 IPC 与窗口消息都在 UI 线程，嵌套消息泵（如 TrackPopupMenu、移动窗口循环）期间重入修改 `State` 会崩溃或丢事件；队列化后只有主循环一处改状态，可验证（ping/pong）且协议容易扩展（后续 AI 流式用反向 evaluate_script 或事件通道）。
+- 代价：`State` 只能由主循环碰；任意异步回调/worker 要回到这个线程；前端需自己挂接收回调（`window.__floatliteReceive`）。
+- 重审触发：引入后台线程/worker 通道（ASR/LLM）时，需扩展成有 ID 的请求-响应协议。
+
+## D004 · 悬浮球用分层窗口自绘；ULW 的两个本机坑（必须遵守）
+
+- 决定：悬浮球 `WS_POPUP` + `WS_EX_TOPMOST|TOOLWINDOW|NOACTIVATE`，自绘 2x2 超采样蓝色渐变圆+白气泡+三点，用 `UpdateLayeredWindow` 上屏。**不要**在 `CreateWindowExW` 时带 `WS_EX_LAYERED`；创建后用 `SetWindowLongPtrW(GWL_EXSTYLE, ex | WS_EX_LAYERED)` 添加；`UpdateLayeredWindow` 必须显式传 `pptDst`（窗口 rect）和 `pptSrc`（0,0）。
+- 为什么：本机 Windows 11 build 26300 实测，创建时带 `WS_EX_LAYERED` 或 ULW 传 NULL 点时，函数返回 True(err=0) 但窗口内容完全不上屏且不参与命中测试（对照实验见改动前历史；WinForms 的 AllowTransparency 走 LWA_ALPHA，不能作为 ULW 参照）。此结论是排障后唯一能稳定上屏的组合，属于平台相关约束。
+- 代价：依赖特定调用顺序，重写/重构 orb.rs 时容易踩回；DPI 变化要重算像素并重传 dst/k。
+- 重审触发：如果目标系统/Windows build 变了出现不一致，先用最小复现对照这两个条件。
+
+## D005 · 面板关闭后主动 EmptyWorkingSet；私有提交 ~36 MB 暂接受
+
+- 决定：`close_panel` 里 drop 面板（wry Drop 会关闭 WebView2 控制器并销毁窗口）后调用 `EmptyWorkingSet(GetCurrentProcess())`；接受宿主 PrivateBytes 仍约 36 MB，工作集回到 1–2.6 MB。
+- 为什么：drop 后 `msedgewebview2` 子进程已全部退出，但宿主堆的页面留在工作集（实测 WorkingSet ~64 MB / PrivateWS ~26.7 MB，等 5 s 不回落）。`EmptyWorkingSet` 把页面挪到备用列表，内存压力下可回收，符合“常驻空闲私有工作集 ≤15 MB”的原始预算；5 次开合无增长。
+- 代价：PrivateBytes 在任务管理器的“提交大小”里仍显示 ~36 MB；这是把“内存占用”定义为私有工作集的口径，需在 002 评估是否通过独立 panel host 进程彻底归零。
+- 重审触发：002 的独立 host 进程方案、或有人以 PrivateBytes 作为验收口径时。
+
+## D006 · 工具链、构建 profile 与锁文件
+
+- 决定：Rust 2021 edition，release profile `opt-level="s"`、`lto="thin"`、`codegen-units=1`、`panic="abort"`、`strip=true`；依赖 `wry 0.58.2`、`windows 0.101.0`、`serde_json 1.0.157`、`raw-window-handle 0.6.2`；前端用 pnpm 锁文件；`Cargo.lock` 与 `pnpm-lock.yaml` 都提交。`scripts/check.ps1` 是唯一门禁。
+- 为什么：单 exe 体积小、常驻进程内存低；锁文件保证可复现；门禁把“前端构建 → Rust 检查/测试/发布构建”串成一条命令，收工必须跑。
+- 代价：Windows-only 依赖（Windows API 直接调用）；每次检查要重新 install/build，较耗时；无 CI。
+- 重审触发：需要跨平台、或团队多人协作/发布流水线化（升级重骨架条件）。
+
+## D007 · 初版只支持主屏、无单实例、无持久化
+
+- 决定：001 只按系统 DPI 和主屏工作区摆放悬浮球；不做多显示器、单实例保护、配置持久化；托盘/悬浮球位置不记忆。
+- 为什么：先把“能常驻、能开关、内存可测”的主链路打通，保持切片最小；这些都不影响核心架构，可后续平滑加入。
+- 代价：重复启动会有多个悬浮球；多屏/负坐标场景可能定位错误；重启后悬浮球回右下角。
+- 重审触发：真实使用出现重复启动/多屏需求时，作为独立小切片补上。
