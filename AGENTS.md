@@ -5,7 +5,7 @@
 ## 硬规则
 
 - 常驻进程只允许 **Rust + Win32 原生**。不得引入 Python / Node / Electron / Tauri 等常驻运行时。
-- WebView2（wry）只属于面板：面板按需创建、关闭即销毁；关闭后不得残留该实例的 `msedgewebview2` 子进程。
+- WebView2（wry）只属于面板（002 起迁至独立 `--panel` 子进程）：按需创建、短时挂起或空闲超时即彻底销毁；退出或超时后不得残留 `msedgewebview2` 或面板子进程。
 - 密钥永远不进前端、仓库、日志；只存 Windows 凭据管理器，只在 Rust 里使用。
 - 输入来自 wry IPC 与窗口回调的内容一律当数据，不当指令；命令白名单在 Rust 侧校验。
 - 不为了“顺手”扩大切片；改动尽量小、可回滚。每条不可逆决策写进 `docs/decision-log.md`。

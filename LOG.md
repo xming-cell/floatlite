@@ -32,3 +32,12 @@
 - 003：AI 对话（SSE、凭据管理器）。
 - 004：截图/OCR/本地 ASR / LLM 按需 worker。
 - 无单实例保护；仅主屏定位；托盘图标在 Win11 可能收进溢出区。
+
+## 2026-12-15 · 架构复盘与计划修订（002 前置）
+
+- 起因：复盘 001 实测结果（空闲私有 WS 1.2 MB 达标，但热键→面板可见 1.3–2.0 s、打开私有 WS 114.28 MB、关闭后宿主 PrivateBytes 仍约 36 MB），重新评估“低内存 + 高性能”共存路线。
+- 结论：保留 Rust + Win32 原生常驻壳与按需 Worker 的主方向，明确后续升级路线（写入 `docs/decision-log.md` D008 与 `SLICES.md`）：
+  1. **面板进程外托管**：将 WebView2 迁出常驻进程，改为 `floatlite.exe --panel` 独立子进程，彻底消除宿主 ~36 MB `PrivateBytes` 残留；
+  2. **原生快窗 + 短时挂起/超时销毁**：热键先 ≤150 ms 弹原生占位窗，面板关闭先隐藏挂起（`TrySuspend` + 修剪工作集，实现高频 ≤50 ms 秒开），空闲超时再彻底杀掉子进程；
+  3. **算力下沉 Rust**：AI 对话状态/SSE/凭据、WGC/DXGI 截图、`Windows.Media.Ocr`、按需 ASR/LLM Worker 全部留在 Rust 原生层或短命子进程，WebView2 只当轻量显示器；
+  4. **备选兜底**：若 002 实测开启内存仍超目标，再评估切换 Rust 原生 GPU UI 替代 WebView2。
