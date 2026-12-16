@@ -5,7 +5,7 @@
 ## 硬规则
 
 - 常驻进程只允许 **Rust + Win32 原生**。不得引入 Python / Node / Electron / Tauri 等常驻运行时。
-- WebView2（wry）只属于面板（002 起迁至独立 `--panel` 子进程）：按需创建、短时挂起或空闲超时即彻底销毁；退出或超时后不得残留 `msedgewebview2` 或面板子进程。
+- WebView2（wry）只属于面板（003 起迁至独立 `--panel` 子进程）：按需创建、短时挂起或空闲超时即彻底销毁；退出或超时后不得残留 `msedgewebview2` 或面板子进程。
 - 密钥永远不进前端、仓库、日志；只存 Windows 凭据管理器，只在 Rust 里使用。
 - 输入来自 wry IPC 与窗口回调的内容一律当数据，不当指令；命令白名单在 Rust 侧校验。
 - 不为了“顺手”扩大切片；改动尽量小、可回滚。每条不可逆决策写进 `docs/decision-log.md`。
@@ -50,7 +50,7 @@ cargo run -- --devtools
 - `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML）
 - `assets/icon.ico` 内嵌图标；`scripts/gen_icon.py` 生成脚本
 - `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→面板可见延迟
-- `docs/shots/` 验收截图；`docs/decision-log.md`
+- `DEV.md` 本地 dev 模式速查（启动、HMR、日志、停止）；`docs/shots/` 验收截图；`docs/decision-log.md`
 
 ## 一次会话一个切片
 
@@ -60,4 +60,4 @@ cargo run -- --devtools
 
 ## 当前状态
 
-切片 001（原生壳 + 可销毁面板骨架）已完成，tag `slice-001`。002 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。面板打开时的内存与启动延迟仍未达初始预算，已作为 002 的输入，见 `SLICES.md` / `LOG.md`。
+切片 001（原生壳 + 可销毁面板骨架）已完成，tag `slice-001`。002 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。**下一片 002 = 界面视觉设计（SPEC 已起草，待开）**；原 002 面板架构重构（延迟/内存/宿主 ~36 MB 私有提交）顺延为 003，AI 对话为 004，感知/推理 worker 为 005。详见 `SLICES.md` / `LOG.md`。

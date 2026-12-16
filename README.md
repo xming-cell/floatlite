@@ -2,7 +2,7 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-当前状态：切片 001（骨架）完成，tag `slice-001`；002 的前置工具链/分层改造已完成（未单独打 tag）。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
+当前状态：切片 001（骨架）完成，tag `slice-001`；002 的前置工具链/分层改造已完成（未单独打 tag）。**当前切片为 002 界面视觉设计（待开，SPEC 已起草）**；原 002 面板架构重构顺延为 003，AI 对话为 004，感知/推理 worker 为 005。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
 
 ## 技术栈
 
@@ -47,6 +47,8 @@ cargo run -- --dev-url http://127.0.0.1:5173/
 - `--dev-url` 只接受 `http://127.0.0.1:*` / `http://localhost:*`，release 构建直接拒绝；`--devtools` 同样仅 debug 生效。
 - Vite 支持 HMR：改 `frontend/src` 保存后面板内自动更新；wry IPC 在 dev URL 下同样可用（`window.ipc` 由壳注入）。
 - 需要 DevTools 时用 `--devtools` 启动，会自动打开 DevTools 窗口。
+
+更完整的启动、查看、日志、停止与排障步骤见 [DEV.md](DEV.md)。
 
 ## 运行
 
@@ -97,11 +99,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 - 热键 → 面板可见：1.3–2.0 s（4 次）。
 - 2026-12-16 复测热键 → 面板可见：997.6 / 1217.5 / 1248.1 / 1183.7 / 1126.7 ms（中位数 1183.7 ms）；`-Direct` 模式 1886.3 / 1832.4 ms。仍超 150 ms 预算。
 
-**已知缺口**（输入到 002，见 `SLICES.md` / `SPEC.md`）：面板打开增量内存（私有 WS ~114 MB）与启动延迟（1.3–2.0 s）都超出初始预算（≤80 MB / ≤150 ms）；关闭后宿主私有提交 ~36 MB。单实例、多显示器、托盘溢出引导未做。
+**已知缺口**（输入到 003，见 `SLICES.md`）：面板打开增量内存（私有 WS ~114 MB）与启动延迟（1.3–2.0 s）都超出初始预算（≤80 MB / ≤150 ms）；关闭后宿主私有提交 ~36 MB。单实例、多显示器、托盘溢出引导未做。
 
 ## 文档怎么读
 
-`AGENTS.md`（规则与命令）→ `SLICES.md`（切片队列）→ `SPEC.md`（当前切片）→ `LOG.md`（历史与实测）→ `TROUBLESHOOTING.md`（坑）→ `docs/decision-log.md`（不可逆决策）。
+`DEV.md`（本地 dev 模式速查）→ `AGENTS.md`（规则与命令）→ `SLICES.md`（切片队列）→ `SPEC.md`（当前切片）→ `LOG.md`（历史与实测）→ `TROUBLESHOOTING.md`（坑）→ `docs/decision-log.md`（不可逆决策）。
 
 ## 目录
 
@@ -123,5 +125,5 @@ floatlite/
 ├── docs/shots/          001 验收截图
 ├── docs/decision-log.md
 ├── Cargo.toml / Cargo.lock / build.rs
-└── AGENTS.md / SPEC.md / SLICES.md / LOG.md / README.md / TROUBLESHOOTING.md
+└── AGENTS.md / SPEC.md / SLICES.md / LOG.md / README.md / TROUBLESHOOTING.md / DEV.md
 ```
