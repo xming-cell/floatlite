@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite · 新会话</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <style>
+body { background: var(--canvas); }.empty-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 54px 32px 0; }.empty-hero { position: relative; }.empty-kicker { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; color: var(--muted); }.empty-kicker::before { content: ""; width: 18px; height: var(--stroke); background: var(--accent); }.empty-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-5xl); font-weight: var(--fw-bold); line-height: var(--lh-hero); letter-spacing: var(--ls-normal); color: var(--text); }.empty-sub { margin: 16px 0 0; max-width: 300px; font-size: var(--fs-md); line-height: var(--lh-relaxed); color: var(--muted); }.empty-chips { display: flex; flex-wrap: wrap; gap: var(--sp-8); margin-top: 22px; }.empty-spacer { flex: 1; }.empty-composer { padding-top: 0; }.empty-composer .composer { background: var(--surface); }
+</style>
+</head>
+<body class="screen">
+<main class="panel" aria-label="FloatLite 面板 · 新会话">
+  <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot"></span>就绪</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="历史" title="历史"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button><button class="icon-btn" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2"/><circle cx="8.5" cy="17" r="2"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+  <div class="view">
+    <div class="empty-screen">
+      <div class="empty-hero">
+        <div class="empty-kicker">新会话</div>
+        <h1 class="empty-title">把问题<br>写在这里。</h1>
+        <p class="empty-sub">可以是一句话，也可以是一段还没整理好的文字。</p>
+        <div class="empty-chips">
+          <button class="chip" type="button">整理待办</button>
+          <button class="chip" type="button">翻译</button>
+          <button class="chip" type="button">润色</button>
+        </div>
+      </div>
+      <div class="empty-spacer"></div>
+    </div>
+    <div class="composer-dock empty-composer">
+      <div class="composer is-focus" role="group" aria-label="输入区">
+        <textarea class="composer-input" rows="1" placeholder="问点什么，或者粘贴一段文字…" aria-label="输入消息"></textarea>
+        <div class="composer-bar">
+          <div class="composer-tools"><button class="icon-btn sm" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3"/></svg></button></div>
+          <button class="send-btn" type="button" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <footer class="statusbar"><span class="status-left"><span class="dot"></span>就绪</span><span class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span></footer>
+</main>
+</body>
+</html>

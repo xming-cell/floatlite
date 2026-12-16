@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite · 对话</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <style>
+body { background: var(--canvas); }.messages { padding: 16px 16px 6px; }.msg-ai .msg-role { font-family: var(--font-display); font-size: var(--fs-md); letter-spacing: var(--ls-normal); }.chat-code pre { padding-bottom: 11px; }.chat-code .icon-btn { color: var(--code-muted); }
+</style>
+</head>
+<body class="screen">
+<main class="panel" aria-label="FloatLite 面板 · 对话">
+  <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot"></span>就绪</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="历史" title="历史"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button><button class="icon-btn" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2"/><circle cx="8.5" cy="17" r="2"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+  <div class="view">
+    <div class="messages">
+  <div class="day-divider">今天</div>
+  <div class="msg-user"><span class="msg-role">你</span><span>帮我看看，为什么面板打开要 1.2 秒？</span></div>
+  <div class="msg-ai">
+    <div class="msg-role-row">
+      <span class="mark sm" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+      <span class="msg-role">FloatLite</span>
+      <span class="msg-time">14:32</span>
+    </div>
+    <div class="msg-body">
+      <p>先对比两处日志：<code>webview ready</code> 与 <code>shown</code>。它们的差值，才是面板真正开始显示的时刻。</p>
+<div class="codeblock chat-code">
+  <div class="code-head">
+    <span class="code-lang">PowerShell</span>
+    <button class="icon-btn xs" type="button" aria-label="复制代码" title="复制代码"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
+  </div>
+  <pre><span class="c-1">$log</span> = <span class="c-2">"$env:LOCALAPPDATA\FloatLite\logs\floatlite.log"</span>
+<span class="c-1">Select-String</span> <span class="c-1">$log</span> -Pattern <span class="c-2">"webview ready|shown"</span> |
+  <span class="c-1">Select-Object</span> -Last <span class="c-3">6</span></pre>
+</div>
+      <p>哪一条出现得晚，就先查对应的链路。</p>
+    </div>
+    <div class="msg-actions">
+      <button class="link-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>复制</button>
+      <button class="link-btn muted" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2"/><path d="M20 20v-5h-5"/></svg>重新生成</button>
+    </div>
+  </div>
+</div>
+    <div class="composer-dock">
+  <div class="composer is-focus" role="group" aria-label="输入区">
+    <textarea class="composer-input" rows="1" placeholder="继续问，或者补充一点上下文…" aria-label="输入消息"></textarea>
+    <div class="composer-bar">
+      <div class="composer-tools"><button class="icon-btn sm" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3"/></svg></button></div>
+      <button class="send-btn" type="button" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </div>
+  </div>
+</div>
+  </div>
+  <footer class="statusbar"><span class="status-left"><span class="dot"></span>就绪</span><span class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span></footer>
+</main>
+</body>
+</html>

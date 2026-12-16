@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite · 历史</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <style>
+body { background: var(--canvas); }.history-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 14px 10px; }.history-search { margin-bottom: 12px; }.hist-group + .hist-group { margin-top: 12px; }.hist-label { margin: 0 0 6px 6px; font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }.history-foot { margin-top: auto; padding: 12px 4px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }.history-count { font-size: var(--fs-xs-l); color: var(--muted); letter-spacing: var(--ls-tight); }.history-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding-bottom: 40px; text-align: center; }.history-empty b { font-family: var(--font-display); font-size: var(--fs-xl); letter-spacing: var(--ls-normal); font-weight: var(--fw-bold); color: var(--text); }.history-empty span { font-size: var(--fs-sm-l); color: var(--muted); }
+</style>
+</head>
+<body class="screen">
+<main class="panel" aria-label="FloatLite 面板 · 历史">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">历史</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+  <div class="view">
+    <div class="history-body">
+  <label class="search-box history-search" aria-label="搜索会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="5.5"/><path d="M20 20l-3.6-3.6"/></svg><input class="input" type="text" placeholder="搜索会话…" aria-label="搜索会话"></label>
+  <section class="hist-group">
+    <div class="hist-label">今天</div>
+    <div class="list">
+<div class="list-row is-selected">
+  <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+  <div class="list-main">
+    <div class="list-title">面板启动延迟复盘</div>
+    <div class="list-meta">5 条消息</div>
+  </div>
+  <span class="list-trail">14:32</span>
+</div>
+<div class="list-row">
+  <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+  <div class="list-main">
+    <div class="list-title">周会纪要 · 三条待办</div>
+    <div class="list-meta">4 条消息</div>
+  </div>
+  <span class="list-trail">10:05</span>
+</div>
+    </div>
+  </section>
+  <section class="hist-group">
+    <div class="hist-label">更早</div>
+    <div class="list">
+<div class="list-row">
+  <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+  <div class="list-main">
+    <div class="list-title">把报错改写成工单</div>
+    <div class="list-meta">3 条消息</div>
+  </div>
+  <span class="list-trail">昨天</span>
+</div>
+<div class="list-row">
+  <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+  <div class="list-main">
+    <div class="list-title">解释一下这段 PowerShell</div>
+    <div class="list-meta">2 条消息</div>
+  </div>
+  <span class="list-trail">12-14</span>
+</div>
+<div class="list-row">
+  <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+  <div class="list-main">
+    <div class="list-title">旅行清单 · 五天四晚</div>
+    <div class="list-meta">6 条消息</div>
+  </div>
+  <span class="list-trail">12-12</span>
+</div>
+    </div>
+  </section>
+  <div class="history-foot">
+    <span class="history-count">5 个会话</span>
+    <button class="link-btn danger" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>清空历史…</button>
+  </div>
+</div>
+  </div>
+  <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>本地历史</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+</main>
+</body>
+</html>

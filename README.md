@@ -2,7 +2,7 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-当前状态：切片 001（骨架）完成，tag `slice-001`；002 的前置工具链/分层改造已完成（未单独打 tag）。**当前切片为 002 界面视觉设计（待开，SPEC 已起草）**；原 002 面板架构重构顺延为 003，AI 对话为 004，感知/推理 worker 为 005。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
+当前状态：切片 001（骨架）与 002（界面视觉设计）已完成，tag `slice-001` / `slice-002`。**下一片为 003 面板架构重构与启动/内存优化**（原 002）：面板独立 `--panel` 子进程、原生快窗、挂起/超时销毁；AI 对话为 004，感知/推理 worker 为 005。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`，当前 exe 界面与悬浮球仍是 001 的实现。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
 
 ## 技术栈
 
@@ -61,6 +61,12 @@ Start-Process .\target\release\floatlite.exe
 - **面板**：420×600 逻辑像素，按系统 DPI 缩放，贴着悬浮球并夹进工作区；标题栏可拖动；X / Esc 关闭；关闭即销毁该实例的 WebView2 进程。
 - **托盘**：左键切换面板，右键菜单退出（Win11 可能默认收在溢出区）。
 
+## 视觉基线（002）
+
+默认主题为 **瓷白松石（组件 02 + 配色 02）**：420×600 逻辑像素，浅色画布、松石绿主色、衬线标题。入口为 `frontend/design/index.html`（`pnpm --dir frontend dev` 后访问 `/design/index.html` 或直接打开文件），选型、tokens、界面/状态/原生层规范见 `frontend/design/README.md`。
+
+002 只产出静态稿与原生层规范：当前 exe 的深色界面与蓝色悬浮球尚未按稿替换，属后续切片落地。
+
 ## 一键检查
 
 ```powershell
@@ -103,7 +109,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 
 ## 文档怎么读
 
-`DEV.md`（本地 dev 模式速查）→ `AGENTS.md`（规则与命令）→ `SLICES.md`（切片队列）→ `SPEC.md`（当前切片）→ `LOG.md`（历史与实测）→ `TROUBLESHOOTING.md`（坑）→ `docs/decision-log.md`（不可逆决策）。
+`frontend/design/README.md`（002 视觉基线）→ `DEV.md`（本地 dev 模式速查）→ `AGENTS.md`（规则与命令）→ `SLICES.md`（切片队列）→ `SPEC.md`（当前切片）→ `LOG.md`（历史与实测）→ `TROUBLESHOOTING.md`（坑）→ `docs/decision-log.md`（不可逆决策）。
 
 ## 目录
 
@@ -120,9 +126,10 @@ floatlite/
 │   ├── platform/        Win32 包装：win / tray
 │   └── ui/              orb / panel（WebView2 生命周期 + IPC）
 ├── frontend/            Vue + Vite 面板（单文件产物）
+│   └── design/          002 视觉基线静态稿、tokens、原生层规范与 README
 ├── assets/icon.ico      内嵌图标（scripts/gen_icon.py 生成）
 ├── scripts/             check.ps1 / mem.ps1 / latency.ps1 / gen_icon.py
-├── docs/shots/          001 验收截图
+├── docs/shots/          001/002 验收截图
 ├── docs/decision-log.md
 ├── Cargo.toml / Cargo.lock / build.rs
 └── AGENTS.md / SPEC.md / SLICES.md / LOG.md / README.md / TROUBLESHOOTING.md / DEV.md

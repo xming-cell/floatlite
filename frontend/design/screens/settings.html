@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite · 设置</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <style>
+body { background: var(--canvas); }.settings-body { flex: 1; min-height: 0; padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }.sec-label { margin: 0 2px 6px; display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1; letter-spacing: var(--ls-label); color: var(--muted); text-transform: uppercase; }.card { border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-soft); overflow: hidden; }.set-row { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 12px; }.set-row + .set-row { border-top: var(--stroke) solid var(--border-soft); }.set-main { flex: 1; min-width: 0; }.set-title { font-size: var(--fs-base-l); font-weight: var(--fw-semibold); line-height: var(--lh-snug); color: var(--text); letter-spacing: var(--ls-tight); }.set-sub { margin-top: 1px; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }.set-icon { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--surface-2); display: grid; place-items: center; color: var(--muted); flex: none; }.set-icon svg { width: 15px; height: 15px; }.swatch { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--canvas); border: var(--stroke) solid var(--border); display: grid; place-items: center; flex: none; }.swatch i { width: 14px; height: 14px; border-radius: var(--r-pill); background: var(--accent); display: block; }.keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }.about-word { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: var(--ls-normal); line-height: var(--lh-snug); color: var(--text); }
+</style>
+</head>
+<body class="screen">
+<main class="panel" aria-label="FloatLite 面板 · 设置">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">设置</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+  <div class="view">
+    <div class="settings-body">
+  <section>
+    <div class="sec-label"><span>外观</span></div>
+    <div class="card">
+      <div class="set-row">
+        <span class="swatch" aria-hidden="true"><i></i></span>
+        <div class="set-main">
+          <div class="set-title">瓷白松石</div>
+          <div class="set-sub">浅色 · 默认主题</div>
+        </div>
+        <span class="tag accent">默认</span>
+      </div>
+    </div>
+  </section>
+  <section>
+    <div class="sec-label"><span>交互</span></div>
+    <div class="card">
+      <div class="set-row">
+        <div class="set-main">
+          <div class="set-title">全局热键</div>
+          <div class="set-sub">随时唤起或收起面板</div>
+        </div>
+        <span class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span>
+      </div>
+      <div class="set-row">
+        <div class="set-main">
+          <div class="set-title">打开时聚焦输入框</div>
+          <div class="set-sub">面板出现后可以直接输入</div>
+        </div>
+        <span class="switch on" role="switch" aria-checked="true" aria-label="打开时聚焦输入框"><i></i></span>
+      </div>
+      <div class="set-row">
+        <div class="set-main">
+          <div class="set-title">面板关闭后</div>
+          <div class="set-sub">立即释放 WebView2，只保留原生壳</div>
+        </div>
+        <span class="tag accent">立即</span>
+      </div>
+    </div>
+  </section>
+  <section>
+    <div class="sec-label"><span>隐私</span></div>
+    <div class="card">
+      <div class="set-row">
+        <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+        <div class="set-main">
+          <div class="set-title">密钥只存在 Windows 凭据管理器</div>
+          <div class="set-sub">由本地壳使用，面板与日志不读取。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <div class="sec-label"><span>关于</span></div>
+    <div class="card">
+      <div class="set-row">
+        <span class="mark lg" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+        <div class="set-main">
+          <div class="about-word">FloatLite</div>
+          <div class="set-sub">版本 0.0.1 · 常驻壳运行中</div>
+        </div>
+        <span class="tag success">就绪</span>
+      </div>
+    </div>
+  </section>
+</div>
+  </div>
+  <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>版本 0.0.1</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+</main>
+</body>
+</html>

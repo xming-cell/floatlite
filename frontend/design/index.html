@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>FloatLite · 002 视觉基线 · 瓷白松石</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--canvas); color: var(--text); font-family: var(--font); font-size: var(--fs-md); line-height: var(--lh-normal); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  img { max-width: 100%; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--sp-32) var(--sp-40); }
+  .mono { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+
+  .masthead { padding: var(--sp-40) 0 var(--sp-24); border-bottom: var(--stroke) solid var(--border); }
+  .mast-top { display: flex; justify-content: space-between; gap: var(--sp-16); align-items: baseline; }
+  .mast-main { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-28); margin-top: var(--sp-14); }
+  .mast-copy { min-width: 0; }
+  .mast-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-14); }
+  h1 { margin: 0; font-family: var(--font-display); font-size: var(--fs-5xl); font-weight: var(--fw-bold); line-height: var(--lh-hero); letter-spacing: var(--ls-normal); }
+  .mast-sub { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+  .mast-desc { margin: var(--sp-14) 0 0; max-width: 660px; font-size: var(--fs-lg); line-height: var(--lh-relaxed); color: var(--text-soft); }
+  .picked { display: flex; flex: none; align-items: center; gap: var(--sp-12); padding: var(--sp-10) var(--sp-14); background: var(--surface); border: var(--stroke) solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-soft); }
+  .picked-mark { display: grid; flex: none; width: var(--mark-lg); height: var(--mark-lg); place-items: center; border-radius: var(--r-mark-lg); background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow-accent-sm); }
+  .picked-mark svg { width: 16px; height: 16px; fill: currentColor; }
+  .picked-text b { display: block; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
+  .picked-text span { display: block; margin-top: var(--sp-2); font-size: var(--fs-xs-l); line-height: var(--lh-tight); color: var(--muted); }
+
+  .palette { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-8); margin-top: var(--sp-24); }
+  .sw i { display: block; height: 28px; border: var(--stroke) solid var(--border-soft); border-radius: var(--r-md); }
+  .sw span { display: block; margin-top: var(--sp-6); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+  .sw-bg i { background: var(--canvas); }
+  .sw-surface i { background: var(--surface); }
+  .sw-text i { background: var(--text); }
+  .sw-muted i { background: var(--muted); }
+  .sw-accent i { background: var(--accent); }
+  .sw-danger i { background: var(--danger); }
+  .sw-border i { background: var(--border); }
+
+  .toc { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-20); margin-top: var(--sp-20); padding-top: var(--sp-14); border-top: var(--stroke) solid var(--border-soft); }
+  .toc a { padding-bottom: 2px; border-bottom: var(--stroke) solid transparent; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+  .toc a:hover { color: var(--accent); border-color: var(--accent); }
+  .toc-note { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--faint); }
+
+  .sec { padding-top: var(--sp-36); scroll-margin-top: var(--sp-24); }
+  .sec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-10); margin-bottom: var(--sp-14); }
+  .sec-no { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); color: var(--accent); }
+  .sec-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-normal); }
+  .sec-note { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-18); }
+  .board-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-18); align-items: start; }
+  .theme-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-18); }
+  .card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: var(--stroke) solid var(--border); border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--shadow-soft); transition: transform var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+  .card:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: var(--shadow-card); }
+  .card:focus-visible { outline: var(--stroke-focus) solid var(--accent); outline-offset: 3px; }
+  .shot img { display: block; width: 100%; height: auto; aspect-ratio: 420 / 600; background: var(--surface-2); border-bottom: var(--stroke) solid var(--border-soft); }
+  .card-body { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-10); padding: var(--sp-12) var(--sp-12) var(--sp-14); }
+  .card-body b { display: block; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-tight); }
+  .sub { display: block; margin-top: 5px; font-size: var(--fs-xs-l); line-height: var(--lh-normal); color: var(--muted); }
+  .arrow { flex: none; font-family: var(--font-mono); font-size: var(--fs-lg); line-height: 1; color: var(--muted); transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+  .card:hover .arrow { color: var(--accent); transform: translate(2px, -2px); }
+
+  .board-shot img { display: block; width: 100%; height: auto; background: var(--surface); border-bottom: var(--stroke) solid var(--border-soft); }
+  .board-body { padding: var(--sp-14) var(--sp-16) var(--sp-16); }
+  .board-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-12); }
+  .board-top b { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-tight); }
+  .board-open { flex: none; font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent); }
+  .board-body p { margin: var(--sp-8) 0 0; font-size: var(--fs-base-l); line-height: var(--lh-relaxed); color: var(--muted); }
+
+  .theme-shot { border-bottom: var(--stroke) solid var(--border-soft); background: var(--surface); }
+  .theme-shot img { display: block; width: 100%; height: auto; aspect-ratio: 1380 / 1060; object-fit: cover; object-position: top; }
+  .theme-body { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-10); padding: var(--sp-12) var(--sp-12) var(--sp-14); }
+  .theme-body b { display: block; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-tight); }
+  .theme-card.is-picked { border-color: var(--accent); }
+  .theme-card.is-picked .theme-body b { color: var(--accent); }
+  .tag { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 var(--sp-8); border-radius: var(--r-pill); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); text-transform: uppercase; white-space: nowrap; }
+  .tag-picked { background: var(--accent-soft); color: var(--accent); }
+  .tag-ext { border: var(--stroke) solid var(--border-soft); background: var(--surface-2); color: var(--muted); }
+  .theme-note { margin: var(--sp-14) 0 0; font-size: var(--fs-base); line-height: var(--lh-relaxed); color: var(--muted); }
+
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-14); margin-top: var(--sp-40); padding-top: var(--sp-16); border-top: var(--stroke) solid var(--border); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+  .foot a { padding-bottom: 2px; border-bottom: var(--stroke) solid var(--border-strong); color: var(--text-soft); transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+  .foot a:hover { color: var(--accent); border-color: var(--accent); }
+
+  @media (max-width: 1040px) {
+    .grid-4, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .wrap { padding: 0 var(--sp-18) var(--sp-32); }
+    .masthead { padding-top: var(--sp-28); }
+    .mast-main { flex-direction: column; gap: var(--sp-18); }
+    .mast-top { flex-wrap: wrap; }
+    .palette { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .board-grid { grid-template-columns: minmax(0, 1fr); }
+    .sec-note { width: 100%; margin-left: 0; }
+    .toc { gap: var(--sp-12); }
+    .toc-note { width: 100%; margin-left: 0; }
+  }
+  @media (max-width: 520px) {
+    .grid-4, .theme-grid { grid-template-columns: minmax(0, 1fr); }
+    h1 { font-size: var(--fs-4xl); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="masthead">
+      <div class="mast-top">
+        <span class="mono">FloatLite / 002 / Visual baseline</span>
+        <span class="mono">静态视觉稿 · 2026-12-16</span>
+      </div>
+      <div class="mast-main">
+        <div class="mast-copy">
+          <div class="mast-title-row">
+            <h1>瓷白松石</h1>
+            <span class="mast-sub">Default theme / 420 × 600</span>
+          </div>
+          <p class="mast-desc">默认主题的视觉基线：4 张主界面、7 个叠加状态、1 张原生层规范。静态稿只定义视觉与状态，不接入真实功能。</p>
+        </div>
+        <div class="picked" aria-label="已选主题：组件 02 加配色 02，瓷白松石">
+          <span class="picked-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+          <span class="picked-text"><b>已选默认主题</b><span>组件 02 + 配色 02</span></span>
+        </div>
+      </div>
+      <div class="palette" aria-label="默认主题色板">
+        <div class="sw sw-bg"><i></i><span>BG</span></div>
+        <div class="sw sw-surface"><i></i><span>SURFACE</span></div>
+        <div class="sw sw-text"><i></i><span>TEXT</span></div>
+        <div class="sw sw-muted"><i></i><span>MUTED</span></div>
+        <div class="sw sw-accent"><i></i><span>ACCENT</span></div>
+        <div class="sw sw-danger"><i></i><span>DANGER</span></div>
+        <div class="sw sw-border"><i></i><span>BORDER</span></div>
+      </div>
+      <nav class="toc" aria-label="页面导航">
+        <a href="#screens">01 主界面</a>
+        <a href="#boards">02 状态与原生层</a>
+        <a href="#themes">03 组件与配色来源</a>
+        <span class="toc-note">tokens.css · 唯一色值来源</span>
+      </nav>
+    </header>
+    <main>
+      <section id="screens" class="sec">
+        <div class="sec-head">
+          <span class="sec-no">01</span>
+          <h2>主界面</h2>
+          <span class="sec-note">420 × 600 · 4 屏</span>
+        </div>
+        <div class="grid-4">
+          <a class="card" href="screens/empty.html">
+            <div class="shot"><img src="preview/screen-empty.png" width="840" height="1200" alt="空态 · 新会话界面"></div>
+            <div class="card-body"><div><b>空态 · 新会话</b><span class="sub">左对齐排版 / 输入区聚焦</span></div><span class="arrow" aria-hidden="true">↗</span></div>
+          </a>
+          <a class="card" href="screens/chat.html">
+            <div class="shot"><img src="preview/screen-chat.png" width="840" height="1200" alt="对话界面：用户气泡、助手正文与代码块"></div>
+            <div class="card-body"><div><b>对话 · 已有内容</b><span class="sub">气泡 / 正文 / 代码块</span></div><span class="arrow" aria-hidden="true">↗</span></div>
+          </a>
+          <a class="card" href="screens/history.html">
+            <div class="shot"><img src="preview/screen-history.png" width="840" height="1200" alt="历史界面：搜索、分组与会话列表"></div>
+            <div class="card-body"><div><b>历史 · 五个会话</b><span class="sub">搜索 / 分组 / 清空入口</span></div><span class="arrow" aria-hidden="true">↗</span></div>
+          </a>
+          <a class="card" href="screens/settings.html">
+            <div class="shot"><img src="preview/screen-settings.png" width="840" height="1200" alt="设置界面：外观、交互、隐私与关于"></div>
+            <div class="card-body"><div><b>设置</b><span class="sub">外观 / 交互 / 隐私 / 关于</span></div><span class="arrow" aria-hidden="true">↗</span></div>
+          </a>
+        </div>
+      </section>
+
+      <section id="boards" class="sec">
+        <div class="sec-head">
+          <span class="sec-no">02</span>
+          <h2>状态与原生层</h2>
+          <span class="sec-note">展示板 · 1380 宽</span>
+        </div>
+        <div class="board-grid">
+          <a class="card board-card" href="screens/states.html">
+            <div class="board-shot"><img src="preview/screen-states.png" width="1380" height="1711" alt="状态展示板：加载、流式生成、错误重试、复制反馈、清空确认、005 附件识别与历史空态"></div>
+            <div class="board-body">
+              <div class="board-top"><b>状态清单</b><span class="board-open">打开状态板 ↗</span></div>
+              <p>加载、流式生成、错误重试、复制反馈、清空确认、005 附件识别、历史空态。</p>
+            </div>
+          </a>
+          <a class="card board-card" href="screens/native.html">
+            <div class="board-shot"><img src="preview/screen-native.png" width="1380" height="1105" alt="原生层规范：主标识、尺寸、托盘图标、悬浮球与 003 快窗视觉边界"></div>
+            <div class="board-body">
+              <div class="board-top"><b>原生层规范</b><span class="board-open">打开规范 ↗</span></div>
+              <p>主标识、尺寸与锁定组合、托盘图标、悬浮球，以及 003 快窗的视觉边界。</p>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <section id="themes" class="sec">
+        <div class="sec-head">
+          <span class="sec-no">03</span>
+          <h2>组件与配色来源</h2>
+          <span class="sec-note">研究稿 · 4 套</span>
+        </div>
+        <div class="theme-grid">
+          <a class="card theme-card" href="sheet-01.html">
+            <div class="theme-shot"><img src="preview/01.png" width="1380" height="1059" alt="组件与配色稿 01：精密仪器"></div>
+            <div class="theme-body"><div><b>01 · 精密仪器</b><span class="sub">深色 / 冷蓝 / 6px 圆角</span></div><span class="tag tag-ext">扩展</span></div>
+          </a>
+          <a class="card theme-card is-picked" href="sheet-02.html">
+            <div class="theme-shot"><img src="preview/02.png" width="1380" height="1108" alt="组件与配色稿 02：瓷白松石（已选）"></div>
+            <div class="theme-body"><div><b>02 · 瓷白松石</b><span class="sub">浅色 / 松石绿 / 10–14px 圆角</span></div><span class="tag tag-picked">已选</span></div>
+          </a>
+          <a class="card theme-card" href="sheet-03.html">
+            <div class="theme-shot"><img src="preview/03.png" width="1380" height="1117" alt="组件与配色稿 03：墨绿黄铜"></div>
+            <div class="theme-body"><div><b>03 · 墨绿黄铜</b><span class="sub">深色 / 黄铜 / 方角按键</span></div><span class="tag tag-ext">扩展</span></div>
+          </a>
+          <a class="card theme-card" href="sheet-04.html">
+            <div class="theme-shot"><img src="preview/04.png" width="1380" height="1114" alt="组件与配色稿 04：瑞士红白"></div>
+            <div class="theme-body"><div><b>04 · 瑞士红白</b><span class="sub">浅色 / 黑红 / 0 圆角</span></div><span class="tag tag-ext">扩展</span></div>
+          </a>
+        </div>
+        <p class="theme-note">02 为默认基线；01 / 03 / 04 保留为后续主题切换，本片不实现切换。</p>
+      </section>
+    </main>
+    <footer class="foot">
+      <span>FloatLite · 002 · 瓷白松石</span>
+      <span>色值来源：<a href="tokens.css">tokens.css</a> · 设计说明：<a href="README.md">README.md</a></span>
+    </footer>
+  </div>
+</body>
+</html>

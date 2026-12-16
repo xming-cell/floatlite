@@ -16,7 +16,7 @@
 - 现象：`mem.ps1` 显示 `webview2=0`（子进程已退出），但 `floatlite` 的 WorkingSet 仍 ~64 MB、PrivateBytes ~36 MB，等待 5 s 也不回落。
 - 原因：WebView2 控制器/环境对象释放后，宿主堆里的页面不会立刻还给 OS（保留在进程提交/工作集里）。
 - 修复：`src/main.rs` 的 `close_panel` 在 `drop(self.panel.take())` 之后调用 `EmptyWorkingSet(GetCurrentProcess())`。实测 5 次开合后 WorkingSet 3.41–3.54 MB、私有工作集 1.15–1.51 MB、无增长；PrivateBytes 仍约 36 MB。
-- 注意：`EmptyWorkingSet` 需要 `PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA`（0x500）权限才生效（用进程外工具做同样的操作时注意权限）。私有提交的 36 MB 是 002 的待评估项。
+- 注意：`EmptyWorkingSet` 需要 `PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA`（0x500）权限才生效（用进程外工具做同样的操作时注意权限）。私有提交的 36 MB 是 003 的待评估项。
 
 ## PowerShell 5.1 报“字符串缺少终止符”或乱码
 
@@ -53,7 +53,7 @@
 ## 面板打开时内存或启动延迟超预算
 
 - 现象（001 实测）：面板打开时私有工作集合计 114.28 MB、PrivateBytes 188–221 MB、WorkingSet 388–408 MB；热键→面板可见 1.3–2.0 s；关闭后宿主 PrivateBytes 仍 ~36 MB。
-- 这是已知缺口，不是故障：记录在 `SPEC.md` 风险与 `LOG.md` 遗留，输入到 002（WebView2 启动参数、独立 panel host 进程、加载占位等）。
+- 这是已知缺口，不是故障：记录在 `SPEC.md` 风险与 `LOG.md` 遗留，输入到 003（WebView2 启动参数、独立 panel host 进程、加载占位等）。
 
 ## 发送到 wry IPC 的中文/特殊字符异常
 
@@ -74,3 +74,20 @@
 - 现象：浏览器直接开 Vite 页面，点“测试 Rust 桥接”提示“当前环境没有 IPC 通道”。
 - 原因：`window.ipc` 由 wry 的 WebView2 注入，只有常驻壳里的 WebView2 才有；VSCode Live Server 只会服务静态文件，不编译 Vue SFC / TypeScript。
 - 修复：用 `pnpm --dir frontend dev` 起 Vite，再以 debug exe `--dev-url http://127.0.0.1:5173/` 打开；release 构建会拒绝 `--dev-url`。
+
+## 静态设计页 `<style>` 被逐字符拆行（样式失效 / 高度爆炸）
+
+- 现象：`frontend/design/screens/settings.html` 未样式化，`states.html` / `native.html` 渲染高度分别到 7111 / 9901，疑似布局崩坏。
+- 原因：生成脚本写内联 `<style>` 时把 CSS 按字符切分并逐字符换行；字符之间的换行让选择器/属性变成 `b o d y { … }` 之类无效 CSS，样式整体失效。
+- 修复：删除 `<style>` 内的 CR/LF（保留全部声明），HTML 标记不变；修复后行数 empty/chat/history/settings 为 44/59/79/88，states/native 为 319/173。
+- 如何避免回退：生成静态 HTML 时把 CSS 当作字符串/声明行数组写入，不要做字符级切分；生成后打开页面检查 `scrollWidth/scrollHeight`、关键元素尺寸与控制台错误。
+
+## 图集缩略图加载失败或被裁切（静态设计页）
+
+- 现象一：`index.html` 中 4 张主稿缩略图 `naturalWidth=0`，其余图正常。
+- 原因：截图脚本复制预览时多加了前缀（`preview/screen-002-screen-empty.png`），而 HTML 引用 `preview/screen-empty.png`。
+- 修复：统一预览文件名为 `frontend/design/preview/screen-{empty,chat,history,settings}.png`；修正 `floatlite-shot-screens.mjs` 的复制目标，删除旧重复 `preview/002-states.png`、`preview/002-native.png`。
+- 现象二：缩略图显示为局部放大/裁切（例如只看到单个字母）。
+- 原因：`<img>` 同时有 `width=840 height=1200` 属性，CSS 设了 `width:100%; aspect-ratio:420/600; object-fit:cover` 但缺 `height:auto`，固定高度与宽度属性冲突。
+- 修复：`.shot img` 改为 `width:100%; height:auto; aspect-ratio:420/600;`（不需要 object-fit）；修复后图集高度 3049 → 2247。
+- 如何避免回退：改图集后同时检查 `naturalWidth`、实际渲染宽高与整页 `scrollHeight`。

@@ -1,0 +1,15 @@
+/* Shared presentation board for the light 002 design sheets. */
+body.board-page { margin: 0; background: var(--canvas); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+.board { width: 1380px; margin: 0 auto; padding: 30px 36px 26px; background: var(--canvas-gradient), var(--canvas); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; user-select: none; }
+.board-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 18px; margin-bottom: 22px; border-bottom: var(--stroke) solid var(--border); }
+.board-head .sheet-no { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-sheet); color: var(--accent); margin-bottom: var(--sp-8); font-weight: var(--fw-semibold); }
+.board-head .title-row { display: flex; align-items: baseline; gap: var(--sp-12); }
+.board-head h1 { margin: 0; font-family: var(--font-display); font-size: var(--fs-4xl); line-height: var(--lh-tight); font-weight: var(--fw-bold); letter-spacing: var(--ls-wide); color: var(--text); }
+.board-head .en { font-family: var(--font-mono); font-size: var(--fs-sm); letter-spacing: var(--ls-eyebrow); color: var(--muted); text-transform: uppercase; }
+.board-head .desc { margin: var(--sp-8) 0 0; max-width: 760px; font-size: var(--fs-base); line-height: var(--lh-relaxed); color: var(--muted); }
+.board-foot { display: flex; justify-content: space-between; gap: var(--sp-16); margin-top: var(--sp-20); padding-top: var(--sp-14); border-top: var(--stroke) solid var(--border); font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); color: var(--muted); text-transform: uppercase; }
+.board-palette { display: flex; gap: var(--sp-8); flex: none; padding-bottom: 2px; }
+.board-palette .sw { width: 58px; }
+.board-palette .sw i { display: block; height: 24px; border-radius: var(--r-md); border: var(--stroke) solid var(--border); margin-bottom: 5px; }
+.board-palette .sw b { display: block; font-family: var(--font-mono); font-size: 8px; letter-spacing: var(--ls-label); color: var(--muted); font-weight: var(--fw-medium); }
+.board-palette .sw code { display: block; font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--text); margin-top: 1px; }

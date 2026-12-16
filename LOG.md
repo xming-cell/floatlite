@@ -79,3 +79,29 @@
 - `SLICES.md` 重排编号并写清原→新映射；`SPEC.md` 重写为 002 视觉设计一页纸（主稿形式待用户确认：推荐仓库内静态 HTML，Figma 可选作灵感板）；`README.md` / `AGENTS.md` 更新当前状态与引用；`docs/decision-log.md` 加 D010 与编号说明。
 - 门禁：完整 `scripts/check.ps1` 退出 0，输出 `CHECK OK`（文档改动后复跑确认；18 个单元测试通过，release 构建 6.34 s）。
 - 代码无改动；视觉稿尚未开始，等待用户确认主稿工具与方向。
+
+## 2026-12-16 · 002 · 界面视觉设计（视觉基线 + 静态稿）
+
+- 用时：约 6 小时（含首轮方向稿返工、组件稿评审、界面稿生成修复与验证）
+- 结果：完成，tag `slice-002`。
+- 选型：四套组件/配色研究稿（精密仪器 / 瓷白松石 / 墨绿黄铜 / 瑞士红白）经用户评审，选择 **组件 02 + 配色 02 = 瓷白松石** 为默认主题；01/03/04 保留为后续扩展主题，本片不实现切换。
+- 交付：
+  - `frontend/design/tokens.css`：默认主题 tokens（颜色 / 字号 / 行高 / 字距 / 字重 / 间距 / 尺寸 / 圆角 / 阴影 / 动效 / `--demo-*`），面向产品的唯一原始色值来源；
+  - `kit.css`（组件样式）、`board.css`（1380 展示板）、`sheet-01..04.html`（13 件组件 + 7 色色板研究稿）；
+  - 4 张 420×600 主稿：`screens/empty.html` / `chat.html` / `history.html` / `settings.html`；`screens/states.html`（7 状态：加载、流式、错误重试、复制成功、清空确认、005 附件预留、历史为空）；`screens/native.html`（主标识构造、尺寸与锁定组合、托盘、悬浮球 64、003 快窗边界、Do/Don't）；
+  - 最终图集 `frontend/design/index.html` 与说明 `frontend/design/README.md`；
+  - 验收截图 `docs/shots/002-overview.png`、`002-screen-*.png`、`002-states.png`、`002-native.png`、`002-components-01..04.png`、`002-component-compare.png`，以及 `frontend/design/preview/` 缩略图；删除未采用的首轮 `a/b/c.html` 方向稿、`002-direction-*.png`、`002-compare.png` 与旧重复预览，保留四套组件研究稿。
+- 实测证据：
+  - Vite + Edge headless CDP：4 张主稿 `innerWidth/Height=420/600`、`scrollWidth/Height=420/600`、无越界、0 控制台错误；`states.html` 1380×1711、`native.html` 1380×1105，无横向溢出、0 错误；
+  - `index.html` 在 1440 宽实测 1440×2247，10 张预览图全部加载（`naturalWidth > 0`），15 个链接可用，0 控制台错误、无失败请求；
+  - 原始色值只存在于 `tokens.css` 与四张 `sheet-0N.html`（选型历史）；其余静态页仅引用变量；
+  - 未改 `src/`、`frontend/src/`、`Cargo.toml`；完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build 成功）。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. 首轮“同骨架换皮”的方向稿被用户否为 AI 味/廉价；先做组件与配色、再选界面。用户真实选择的是 `sheet-02.html`（文件名排序第二张，不是图集第一张）；
+  2. 静态页生成时内联 `<style>` 被逐字符拆行，导致设置页样式失效、展示板高度爆炸（7111/9901）；去掉 `<style>` 内 CR/LF 修复；生成后必须看渲染尺寸与行数；
+  3. 图集截图初期缩略图 `naturalWidth=0`（preview 文件名多前缀）与 4 屏被裁切（`<img>` 固定 height 且缺 `height:auto`）；均已修复；
+  4. `tokens.css` 补了 `--sp-18`；图片样式需写 `width:100%; height:auto; aspect-ratio` 才不被属性中的 height 撑坏。
+- 遗留：
+  - 001 当前悬浮球仍是蓝色渐变三点、托盘 ico 未换；新悬浮球/托盘按规范另立任务或并入 003 收口；
+  - 多会话、设置持久化、开关行为、清空历史等仅视觉提案，待 004；005 附件/OCR/ASR 仅状态板预留；
+  - 003 快窗仅有视觉边界规范，延迟/内存目标仍待 003 实测；扩展主题 01/03/04 未实现切换。

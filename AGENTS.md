@@ -47,7 +47,7 @@ cargo run -- --devtools
 - `src/core/` 纯函数：`geometry.rs`（悬浮球几何）、`layout.rs`（面板定位）、`ipc.rs`（命令白名单）
 - `src/platform/win.rs` wide/hinstance/register_class/error_box/load_icon；`src/platform/tray.rs` `Shell_NotifyIconW` 包装
 - `src/ui/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）；`src/ui/panel.rs` 面板窗口 + wry WebView2 生命周期 + IPC
-- `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML）
+- `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML）；`frontend/design/` 002 视觉基线静态稿、tokens 与规范
 - `assets/icon.ico` 内嵌图标；`scripts/gen_icon.py` 生成脚本
 - `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→面板可见延迟
 - `DEV.md` 本地 dev 模式速查（启动、HMR、日志、停止）；`docs/shots/` 验收截图；`docs/decision-log.md`
@@ -60,4 +60,4 @@ cargo run -- --devtools
 
 ## 当前状态
 
-切片 001（原生壳 + 可销毁面板骨架）已完成，tag `slice-001`。002 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。**下一片 002 = 界面视觉设计（SPEC 已起草，待开）**；原 002 面板架构重构（延迟/内存/宿主 ~36 MB 私有提交）顺延为 003，AI 对话为 004，感知/推理 worker 为 005。详见 `SLICES.md` / `LOG.md`。
+切片 001（原生壳 + 可销毁面板骨架）与切片 002（界面视觉设计，静态视觉基线）均已完成，tag `slice-001` / `slice-002`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS，不改 Rust；001 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。**下一片 003 = 面板架构重构与启动/内存优化**（原 002：独立 `--panel` 子进程、原生快窗、挂起/超时销毁）；AI 对话为 004，感知/推理 worker 为 005。详见 `SLICES.md` / `frontend/design/README.md` / `LOG.md`。

@@ -1,0 +1,214 @@
+/* FloatLite · Design tokens · 002 baseline
+   Theme: Porcelain / 瓷白松石.
+   This is the only file in the product-facing drafts that holds raw colors.
+   Static screens, states and native specs must reference these variables. */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --canvas: #EEF1ED;
+  --canvas-glow: #FFFFFF;
+  --canvas-gradient: radial-gradient(90% 40% at 80% 0%, #FFFFFF 0%, transparent 55%);
+  --surface: #FFFFFF;
+  --surface-2: #F2F5F1;
+  --surface-3: #E8EEE9;
+  --surface-inset: #F5F7F4;
+  --surface-raised: #F8FAF8;
+  --surface-empty: #FAFCFA;
+  --surface-user: #EAF2EF;
+  --surface-selected: #F4F8F6;
+  --surface-chip-hover: #F7FBF9;
+  --surface-error: #FFF8F6;
+  --surface-titlebar: rgba(255, 255, 255, 0.78);
+  --surface-scrim: rgba(20, 35, 30, 0.28);
+
+  /* Ink */
+  --text: #1B2320;
+  --text-soft: #2A3732;
+  --text-bubble: #24322D;
+  --muted: #6B7772;
+  --faint: #9AA5A0;
+
+  /* Accent */
+  --accent: #0E7C6B;
+  --accent-ink: #FFFFFF;
+  --accent-soft: rgba(14, 124, 107, 0.10);
+  --accent-line: rgba(14, 124, 107, 0.18);
+  --accent-ring: rgba(14, 124, 107, 0.13);
+
+  /* Semantic */
+  --danger: #C2452D;
+  --danger-soft: rgba(194, 69, 45, 0.08);
+  --danger-soft-strong: rgba(194, 69, 45, 0.14);
+  --danger-line: rgba(194, 69, 45, 0.20);
+  --danger-border: rgba(194, 69, 45, 0.60);
+  --danger-alert: #FBEEE9;
+  --danger-ink: #8E3523;
+  --danger-muted: #8B6A60;
+  --warn: #A96F16;
+  --warn-soft: rgba(169, 111, 22, 0.10);
+  --warn-line: rgba(169, 111, 22, 0.20);
+  --success: #1F8A5B;
+  --success-soft: rgba(31, 138, 91, 0.10);
+  --success-line: rgba(31, 138, 91, 0.20);
+
+  /* Lines and strokes */
+  --border: #D7DDD7;
+  --border-strong: #C3CBC5;
+  --border-soft: rgba(27, 35, 32, 0.07);
+  --stroke: 1px;
+  --stroke-strong: 1.5px;
+  --stroke-focus: 2px;
+
+  /* Type families */
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-display: "Songti SC", "STSong", "SimSun", "Microsoft YaHei UI", serif;
+  --font-mono: "Cascadia Mono", "Consolas", monospace;
+
+  /* Type scale */
+  --fs-2xs: 9px;
+  --fs-2xs-l: 9.5px;
+  --fs-xs: 10px;
+  --fs-xs-l: 10.5px;
+  --fs-sm: 11px;
+  --fs-sm-l: 11.5px;
+  --fs-base: 12px;
+  --fs-base-l: 12.5px;
+  --fs-md: 13px;
+  --fs-lg: 14px;
+  --fs-xl: 16px;
+  --fs-2xl: 20px;
+  --fs-3xl: 26px;
+  --fs-4xl: 30px;
+  --fs-5xl: 38px;
+
+  /* Line heights */
+  --lh-none: 1;
+  --lh-tight: 1.15;
+  --lh-hero: 1.22;
+  --lh-snug: 1.4;
+  --lh-normal: 1.5;
+  --lh-relaxed: 1.65;
+  --lh-loose: 1.8;
+
+  /* Letter spacing */
+  --ls-tight: 0.01em;
+  --ls-normal: 0.02em;
+  --ls-wide: 0.04em;
+  --ls-label: 0.08em;
+  --ls-eyebrow: 0.14em;
+  --ls-sheet: 0.16em;
+
+  /* Weights */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* Spacing scale */
+  --sp-0: 0px;
+  --sp-2: 2px;
+  --sp-4: 4px;
+  --sp-6: 6px;
+  --sp-8: 8px;
+  --sp-10: 10px;
+  --sp-12: 12px;
+  --sp-14: 14px;
+  --sp-16: 16px;
+  --sp-18: 18px;
+  --sp-20: 20px;
+  --sp-24: 24px;
+  --sp-28: 28px;
+  --sp-32: 32px;
+  --sp-36: 36px;
+  --sp-40: 40px;
+
+  /* Layout */
+  --panel-w: 420px;
+  --panel-h: 600px;
+  --titlebar-h: 44px;
+  --statusbar-h: 28px;
+  --composer-h: 42px;
+  --control-h: 38px;
+  --control-h-sm: 32px;
+  --input-h: 40px;
+  --icon-btn: 34px;
+  --icon-btn-bar: 30px;
+  --icon-btn-sm: 28px;
+  --icon-btn-xs: 24px;
+  --mark: 22px;
+  --mark-sm: 18px;
+  --mark-lg: 32px;
+  --mark-xl: 40px;
+  --orb-size: 64px;
+
+  /* Radii */
+  --r-xs: 5px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --r-2xl: 14px;
+  --r-pill: 999px;
+
+  /* Component helpers (referenced by kit.css) */
+  --r-control-sm: 9px;
+  --r-mark: 7px;
+  --r-mark-sm: 6px;
+  --r-mark-lg: 10px;
+  --r-mark-xl: 12px;
+  --r-bubble-user: 14px 14px 4px 14px;
+  --shadow-thumb: 0 1px 2px rgba(20,35,30,.15);
+
+  /* Elevation and glow */
+  --shadow-soft: 0 1px 2px rgba(20,35,30,.03), 0 6px 16px rgba(20,35,30,.035);
+  --shadow-card: 0 1px 2px rgba(20,35,30,.04), 0 10px 24px rgba(20,35,30,.045);
+  --shadow-composer: 0 4px 14px rgba(20,35,30,.05);
+  --shadow-menu: 0 16px 36px rgba(20,35,30,.14);
+  --shadow-modal: 0 24px 64px rgba(20,35,30,.22);
+  --shadow-toast: 0 8px 20px rgba(20,35,30,.10);
+  --shadow-tooltip: 0 4px 12px rgba(20,35,30,.2);
+  --shadow-code: 0 6px 18px rgba(20,35,30,.14);
+  --shadow-accent: 0 4px 10px rgba(14,124,107,.20), inset 0 1px 0 rgba(255,255,255,.18);
+  --shadow-accent-sm: 0 3px 8px rgba(14,124,107,.22);
+  --shadow-seg-active: 0 1px 3px rgba(20,35,30,.10);
+  --shadow-kbd: 0 1px 0 rgba(20,35,30,.08);
+  --shadow-inset: inset 0 1px 2px rgba(20,35,30,.03);
+  --shadow-orb: 0 10px 28px rgba(20,35,30,.24), 0 2px 5px rgba(20,35,30,.12), inset 0 1px 0 rgba(255,255,255,.26), inset 0 -2px 6px rgba(9,67,57,.16);
+  --shadow-orb-hover: 0 14px 34px rgba(20,35,30,.28), 0 3px 6px rgba(20,35,30,.14), inset 0 1px 0 rgba(255,255,255,.3);
+  --shadow-orb-pressed: 0 4px 12px rgba(20,35,30,.2), 0 1px 2px rgba(20,35,30,.14), inset 0 2px 4px rgba(9,67,57,.2);
+  --shadow-orb-open: 0 0 0 4px var(--accent-soft), var(--shadow-orb);
+  --focus-ring: 0 0 0 3px var(--accent-ring);
+
+  /* Orb material */
+  --orb-fill: radial-gradient(120% 120% at 32% 24%, #1A927E 0%, #0E7C6B 48%, #0A6255 100%);
+  --orb-fill-drag: radial-gradient(120% 120% at 32% 24%, #1C9A85 0%, #0E7C6B 50%, #0A6255 100%);
+
+  /* Code */
+  --code-bg: #16211E;
+  --code-head: #111B18;
+  --code-text: #DCE5E0;
+  --code-muted: #9FB0AA;
+  --code-keyword: #7FD3C1;
+  --code-string: #E3C07B;
+  --code-number: #E79A8A;
+  --code-border: rgba(255, 255, 255, 0.08);
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+  --dur-orb: 160ms;
+  --dur-spin: 1s;
+  --dur-shimmer: 1.7s;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Demo-only surfaces (design boards; never product chrome) */
+  --demo-raised: #E4E9E4;
+  --demo-taskbar-light: #F4F6F4;
+  --demo-taskbar-dark: #121815;
+  --demo-taskbar-ink-light: #8A958F;
+  --demo-taskbar-ink-dark: #8FA39B;
+  --demo-grid: rgba(27, 35, 32, 0.06);
+}

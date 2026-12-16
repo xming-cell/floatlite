@@ -8,13 +8,14 @@
 - dev 模式（Vite + `--dev-url`）已打通：改前端无需重编 exe，适合快速试视觉。
 - 视觉片不改 Rust 和窗口架构，与 003 的面板进程重构完全解耦；两片不会互相卡住。
 
-## 主稿形式（待用户确认）
-- 推荐：仓库内静态 HTML/CSS 稿，放 `frontend/design/`，用现有 Vite dev server 直接预览（`/design/...`）；颜色、间距、字号、圆角用 CSS 变量集中定义，Logo 用内联 SVG。Figma 只用于灵感板（可选）。
-- 备选：先在 Figma 出稿，再把定稿转成静态 HTML/tokens 落库；验收仍以落库 HTML + tokens 为准。
+## 主稿形式（2026-12-16 已确认）
+- 采用：仓库内静态 HTML/CSS 稿，放 `frontend/design/`，用现有 Vite dev server 直接预览（`/design/...`）或直接打开文件；颜色、间距、字号、圆角用 CSS 变量集中定义，Logo 用内联 SVG。
+ 过程：首轮 3 个 420×600 方向稿（`a.html` 极光 / `b.html` 宣纸 / `c.html` 终端）被用户否决（颜色不是主要问题，组件设计过于套路、廉价），改为先看组件。产出 `sheet-01.html` 精密仪器 / `sheet-02.html` 瓷白松石 / `sheet-03.html` 墨绿黄铜 / `sheet-04.html` 瑞士红白四套研究稿：每张 13 件组件（按 420 px 面板宽度绘制）+ 7 色色板；`index.html` 为最终视觉基线图集。
+ 选型结果（2026-12-16）：**默认主题 = `sheet-02.html` 瓷白松石（组件 02 + 配色 02）**；`sheet-01` / `sheet-03` / `sheet-04` 保留为后续扩展主题，本片不实现主题切换。最终交付：`tokens.css` / `kit.css` / `board.css`、4 张 420×600 主稿（`screens/empty|chat|history|settings.html`）、`screens/states.html`（7 个状态）、`screens/native.html`（Logo / 托盘 / 悬浮球 / 003 快窗边界）和 `frontend/design/README.md`。
 
 ## 做完能演示什么
-1. 2–3 个视觉方向（A/B/C）静态稿，每个都是 420×600 面板，含标题栏、主内容、底部操作区，可在浏览器直接查看与切换。
-2. 用户选定一个方向后，产出该方向的完整视觉基线：
+ 1. 4 套组件与配色研究稿（`sheet-01..04.html`，每套 13 件组件 + 7 色色板）与总览图集 `index.html`，可在浏览器直接查看与并排对比。
+ 2. 用户选定默认主题后，产出该方向的完整视觉基线：
    - design tokens：颜色（背景/表面/文字/强调/成功/错误）、字体与字号、行高、字距、间距、圆角、阴影/描边、动效时长；
    - Logo / 图标规范：悬浮球（64 逻辑像素）、托盘图标、面板内的小标记；给出尺寸、配色、SVG 或绘制参数；
    - 关键界面/状态：面板主界面、对话态占位、加载/错误态、按钮/输入框/卡片等基础组件。
@@ -31,17 +32,30 @@
 | # | 验收项 | 预期 |
 |---|--------|------|
 | 1 | 静态稿可预览 | `pnpm --dir frontend dev` 后打开 `http://127.0.0.1:5173/design/<file>`，无控制台错误，420×600 面板框正确 |
-| 2 | 方向与选型 | 至少 2 个可比方向；用户明确选定一个，并记入 LOG；未选定不算完成 |
+ | 2 | 组件与配色选型 | 至少 4 套组件/配色稿供选；用户分别明确“组件用第几张、配色用第几张”，并记入 LOG；未选定不算完成 |
 | 3 | tokens 完整 | 颜色/字号/字距/行高/间距/圆角/阴影/动效时长集中定义，静态稿实际引用 |
 | 4 | 关键界面齐全 | 主界面 + 对话占位 + 加载/错误态 + 基础组件（按钮/输入/卡片） |
 | 5 | 视觉元素 | 颜色、字距、Logo/图标规范都有明确值，标注逻辑尺寸（420×600；球 64） |
 | 6 | 约束 | 无外部网络资源；无 UI 库；无 Rust 改动；`frontend/src` 行为不变 |
 | 7 | 门禁 | 完整 `scripts/check.ps1` 退出 0 且输出 `CHECK OK`（仅在静态稿落库后） |
 
+## 验收记录（2026-12-16）
+
+| # | 结果 | 证据 |
+|---|------|------|
+| 1 | ✅ | Vite dev server + Edge headless CDP：4 张主稿在 420×600 下 `scrollWidth/Height=420/600`、无越界、控制台错误 0；展示板与图集同样无错误（见 `LOG.md` / `frontend/design/README.md`）。 |
+| 2 | ✅ | 用户评审四套研究稿后选择 **组件 02 + 配色 02（瓷白松石）** 为默认主题；选择过程与四套稿记录在 `LOG.md`、`frontend/design/README.md` 与 D011。 |
+| 3 | ✅ | `tokens.css` 集中定义颜色/字号/行高/字距/字重/间距/尺寸/圆角/阴影/动效；4 张主稿、2 张展示板与 `index.html` 实际引用 `var(--…)`；原始色值只在 `tokens.css` 与选型历史 `sheet-0N.html`。 |
+| 4 | ✅ | 4 张 420×600 主稿（空态/对话/历史/设置）+ 7 状态展示板 + 原生层规范；另保留四套 13 组件研究稿。 |
+| 5 | ✅ | tokens 给出颜色、字距、字号、间距、圆角、动效的明确值；`native.html` 给出 Logo（24 网格 / 圆角 8 / 最小 16）、托盘 16–32、悬浮球 64 与 003 快窗边界；面板 420×600。 |
+| 6 | ✅ | 无外部字体/图片/CDN/UI 库；未改 `src/`、`frontend/src/`、`Cargo.toml`；工作树改动仅静态稿、截图与文档。 |
+| 7 | ✅ | 2026-12-16 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build 成功）。 |
+
 ## 涉及文件
 - 新增：`frontend/design/`（静态稿、`tokens.css`、`README.md`）
-- 可能更新：`SLICES.md`、`SPEC.md`、`LOG.md`、`README.md`、`docs/decision-log.md`
-- 阅读：`DEV.md`（dev 模式启动/查看）
+ - 新增：`frontend/design/`（静态稿、`tokens.css`、`kit.css`、`board.css`、研究稿、`README.md`）、`docs/shots/002-*.png`
+ - 更新：`SLICES.md`、`SPEC.md`、`LOG.md`、`README.md`、`AGENTS.md`、`TROUBLESHOOTING.md`、`docs/decision-log.md`
+ - 阅读：`DEV.md`（dev 模式启动/查看）
 - 不改：`src/`、`Cargo.toml`、`frontend/src/`
 
 ## 风险
