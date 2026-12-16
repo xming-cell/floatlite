@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../tokens.css">
   <link rel="stylesheet" href="../kit.css">
   <style>
-body { background: var(--canvas); }.empty-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 54px 32px 0; }.empty-hero { position: relative; }.empty-kicker { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; color: var(--muted); }.empty-kicker::before { content: ""; width: 18px; height: var(--stroke); background: var(--accent); }.empty-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-5xl); font-weight: var(--fw-bold); line-height: var(--lh-hero); letter-spacing: var(--ls-normal); color: var(--text); }.empty-sub { margin: 16px 0 0; max-width: 300px; font-size: var(--fs-md); line-height: var(--lh-relaxed); color: var(--muted); }.empty-chips { display: flex; flex-wrap: wrap; gap: var(--sp-8); margin-top: 22px; }.empty-spacer { flex: 1; }.empty-composer { padding-top: 0; }.empty-composer .composer { background: var(--surface); }
+body { background: var(--canvas); }.empty-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 54px 32px 0; }.empty-hero { position: relative; }.empty-kicker { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; color: var(--muted); }.empty-kicker::before { content: ""; width: 18px; height: var(--stroke); background: var(--accent); }.empty-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-5xl); font-weight: var(--fw-bold); line-height: var(--lh-hero); letter-spacing: var(--ls-normal); color: var(--text); }.empty-sub { margin: 16px 0 0; max-width: 300px; font-size: var(--fs-md); line-height: var(--lh-relaxed); color: var(--muted); }empty-spacer { flex: 1; }.empty-composer { padding-top: 0; }.empty-composer .composer { background: var(--surface); }
 </style>
 </head>
 <body class="screen">
@@ -20,11 +20,6 @@ body { background: var(--canvas); }.empty-screen { flex: 1; min-height: 0; displ
         <div class="empty-kicker">新会话</div>
         <h1 class="empty-title">把问题<br>写在这里。</h1>
         <p class="empty-sub">可以是一句话，也可以是一段还没整理好的文字。</p>
-        <div class="empty-chips">
-          <button class="chip" type="button">整理待办</button>
-          <button class="chip" type="button">翻译</button>
-          <button class="chip" type="button">润色</button>
-        </div>
       </div>
       <div class="empty-spacer"></div>
     </div>
@@ -32,7 +27,24 @@ body { background: var(--canvas); }.empty-screen { flex: 1; min-height: 0; displ
       <div class="composer is-focus" role="group" aria-label="输入区">
         <textarea class="composer-input" rows="1" placeholder="问点什么，或者粘贴一段文字…" aria-label="输入消息"></textarea>
         <div class="composer-bar">
-          <div class="composer-tools"><button class="icon-btn sm" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3"/></svg></button></div>
+<div class="composer-tools">
+            <details class="plus-menu">
+              <summary class="plus-btn" title="添加内容" aria-label="添加内容">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </summary>
+              <div class="plus-pop" role="menu" aria-label="添加内容">
+                <div class="plus-head">添加</div>
+                <button class="plus-item" type="button" role="menuitem">
+                  <span class="plus-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="M8 9l4-4 4 4"/><path d="M5 15v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg></span>
+                  <span class="plus-main"><span class="plus-title">上传文件或图片</span><span class="plus-sub">文本、PDF、图片</span></span>
+                </button>
+                <button class="plus-item" type="button" role="menuitem">
+                  <span class="plus-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="2.5"/></svg></span>
+                  <span class="plus-main"><span class="plus-title">截图提问</span><span class="plus-sub">截取屏幕区域后提问</span></span>
+                </button>
+              </div>
+            </details>
+          </div>
           <button class="send-btn" type="button" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
         </div>
       </div>

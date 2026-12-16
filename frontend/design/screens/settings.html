@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="../tokens.css">
   <link rel="stylesheet" href="../kit.css">
   <style>
-body { background: var(--canvas); }.settings-body { flex: 1; min-height: 0; padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }.sec-label { margin: 0 2px 6px; display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1; letter-spacing: var(--ls-label); color: var(--muted); text-transform: uppercase; }.card { border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-soft); overflow: hidden; }.set-row { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 12px; }.set-row + .set-row { border-top: var(--stroke) solid var(--border-soft); }.set-main { flex: 1; min-width: 0; }.set-title { font-size: var(--fs-base-l); font-weight: var(--fw-semibold); line-height: var(--lh-snug); color: var(--text); letter-spacing: var(--ls-tight); }.set-sub { margin-top: 1px; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }.set-icon { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--surface-2); display: grid; place-items: center; color: var(--muted); flex: none; }.set-icon svg { width: 15px; height: 15px; }.swatch { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--canvas); border: var(--stroke) solid var(--border); display: grid; place-items: center; flex: none; }.swatch i { width: 14px; height: 14px; border-radius: var(--r-pill); background: var(--accent); display: block; }.keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }.about-word { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: var(--ls-normal); line-height: var(--lh-snug); color: var(--text); }
+body { background: var(--canvas); }.settings-body { flex: 1; min-height: 0; padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }.sec-label { margin: 0 2px 6px; display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1; letter-spacing: var(--ls-label); color: var(--muted); text-transform: uppercase; }.card { border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-soft); overflow: hidden; }.set-row { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 12px; }.set-row + .set-row { border-top: var(--stroke) solid var(--border-soft); }.set-main { flex: 1; min-width: 0; }.set-title { font-size: var(--fs-base-l); font-weight: var(--fw-semibold); line-height: var(--lh-snug); color: var(--text); letter-spacing: var(--ls-tight); }.set-sub { margin-top: 1px; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }.set-icon { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--surface-2); display: grid; place-items: center; color: var(--muted); flex: none; }.set-icon svg { width: 15px; height: 15px; }.swatch { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--canvas); border: var(--stroke) solid var(--border); display: grid; place-items: center; flex: none; }.swatch i { width: 14px; height: 14px; border-radius: var(--r-pill); background: var(--accent); display: block; }.keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }.about-word { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: var(--ls-normal); line-height: var(--lh-snug); color: var(--text); }
 </style>
 </head>
 <body class="screen">
@@ -27,6 +27,19 @@ body { background: var(--canvas); }.settings-body { flex: 1; min-height: 0; padd
         </div>
         <span class="tag accent">默认</span>
       </div>
+    </div>
+  </section>
+  <section>
+    <div class="sec-label"><span>AI</span></div>
+    <div class="card">
+      <a class="set-row set-link" href="ai.html" aria-label="打开 AI 配置">
+        <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg></span>
+        <div class="set-main">
+          <div class="set-title">AI 配置</div>
+          <div class="set-sub">服务地址、模型与凭据状态</div>
+        </div>
+        <svg class="set-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
     </div>
   </section>
   <section>

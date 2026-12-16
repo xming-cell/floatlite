@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite · AI 配置</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <style>
+    .ai-body { flex: 1; min-height: 0; padding: var(--sp-14) var(--sp-16) var(--sp-10); display: flex; flex-direction: column; gap: var(--sp-12); overflow: hidden; }
+    .titlebar a.icon-btn { text-decoration: none; }
+    .ai-cred-foot { display: flex; align-items: center; gap: var(--sp-10); padding: var(--sp-8) var(--sp-12) var(--sp-10); border-top: var(--stroke) solid var(--border-soft); }
+    .ai-hint { flex: 1; min-width: 0; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }
+    .ai-actions { margin-top: auto; display: flex; align-items: center; gap: var(--sp-8); }
+    .ai-status { margin-right: auto; display: inline-flex; align-items: center; gap: var(--sp-6); font-size: var(--fs-xs-l); color: var(--muted); }
+  </style>
+</head>
+<body class="screen">
+<main class="panel" aria-label="FloatLite 面板 · AI 配置">
+  <header class="titlebar">
+    <div class="bar-nav">
+      <a class="icon-btn" href="settings.html" aria-label="返回设置" title="返回设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a>
+      <span class="bar-title">AI 配置</span>
+    </div>
+    <div class="bar-actions">
+      <button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </header>
+  <div class="view">
+    <div class="ai-body">
+      <section>
+        <div class="sec-label"><span>服务</span><span class="tag">视觉提案</span></div>
+        <div class="card">
+          <label class="form-field">
+            <span class="form-label">接口类型</span>
+            <span class="select-shell">
+              <select class="input" aria-label="接口类型">
+                <option>OpenAI 兼容（流式）</option>
+              </select>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </span>
+          </label>
+          <label class="form-field">
+            <span class="form-label">接口地址</span>
+            <input class="input" type="url" placeholder="https://api.example.com/v1" aria-label="接口地址" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="form-field">
+            <span class="form-label">模型</span>
+            <input class="input" type="text" placeholder="模型名称，例如 gpt-4.1-mini" aria-label="模型" spellcheck="false" autocomplete="off">
+          </label>
+        </div>
+      </section>
+      <section>
+        <div class="sec-label"><span>凭据</span></div>
+        <div class="card">
+          <div class="set-row">
+            <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+            <div class="set-main">
+              <div class="set-title">Windows 凭据管理器</div>
+              <div class="set-sub">密钥仅由本地壳读写</div>
+            </div>
+            <span class="tag accent">已保存</span>
+          </div>
+          <div class="ai-cred-foot">
+            <span class="ai-hint">面板不接收明文密钥，日志与仓库不记录。</span>
+            <button class="btn sm secondary" type="button">设置密钥…</button>
+          </div>
+        </div>
+      </section>
+      <div class="ai-actions">
+        <button class="btn secondary" type="button">测试连接</button>
+        <span class="ai-status"><span class="dot muted"></span>尚未测试</span>
+        <button class="btn primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+  <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>静态提案 · 0.0.1</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+</main>
+</body>
+</html>

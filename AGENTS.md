@@ -60,4 +60,4 @@ cargo run -- --devtools
 
 ## 当前状态
 
-切片 001（原生壳 + 可销毁面板骨架）与切片 002（界面视觉设计，静态视觉基线）均已完成，tag `slice-001` / `slice-002`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS，不改 Rust；001 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。**下一片 003 = 面板架构重构与启动/内存优化**（原 002：独立 `--panel` 子进程、原生快窗、挂起/超时销毁）；AI 对话为 004，感知/推理 worker 为 005。详见 `SLICES.md` / `frontend/design/README.md` / `LOG.md`。
+切片 001（原生壳 + 可销毁面板骨架）与切片 002（界面视觉设计，静态视觉基线）均已完成，tag `slice-001` / `slice-002`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS，不改 Rust；2026-12-16 评审修订已落稿（20px 圆角窗口/输入区、去快捷 chips、加号菜单、AI 配置屏，现为 5 屏 + 8 状态）。001 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。**下一片 003 = 面板架构重构与启动/内存优化**（原 002：独立 `--panel` 子进程、原生快窗、挂起/超时销毁）；AI 对话为 004，感知/推理 worker 为 005。详见 `SLICES.md` / `frontend/design/README.md` / `LOG.md`。

@@ -9,12 +9,13 @@
 - `sheet-01.html`（精密仪器）、`sheet-03.html`（墨绿黄铜）、`sheet-04.html`（瑞士红白）保留为后续扩展主题；本片**不实现**主题切换。
 - 002 只做静态视觉稿、tokens 和规范：不改 `src/`、`frontend/src/`、`Cargo.toml`、窗口、托盘或 IPC；不接真实 AI、设置、持久化。
 - 001 的悬浮球仍是蓝色渐变圆 + 三颗白点；本目录中的新悬浮球只是规范，落地另立任务。
+- 2026-12-16 评审修订：窗口改为 20px 圆角（`--r-window`）并加细描边；输入区改为 20px 圆角（`--r-composer`）；删除空态快捷 chips；输入区左下改为圆形加号，展开“上传文件或图片 / 截图提问”；修复输入框焦点方框穿透；新增 AI 配置屏并从设置进入。
 
 ## 从这里看
 
-- 入口图集：`index.html`（4 屏主稿、状态板、原生层规范、四套研究稿）。
-- 主界面（420 × 600）：`screens/empty.html`、`screens/chat.html`、`screens/history.html`、`screens/settings.html`。
-- 展示板：`screens/states.html`（7 个叠加状态，1380 × 1711）、`screens/native.html`（原生层规范，1380 × 1105）。
+- 入口图集：`index.html`（5 屏主稿、状态板、原生层规范、四套研究稿）。
+- 主界面（420 × 600）：`screens/empty.html`、`screens/chat.html`、`screens/history.html`、`screens/settings.html`、`screens/ai.html`。
+- 展示板：`screens/states.html`（8 个叠加状态，1380 × 1719）、`screens/native.html`（原生层规范，1380 × 1105）。
 - 研究稿：`sheet-01.html` … `sheet-04.html`（组件库 + 色板，默认主题为 02）。
 - 本地预览：`pnpm --dir frontend dev` 后打开 `http://127.0.0.1:5173/design/index.html`，或直接打开 `index.html`（无脚本、无外部资源）。
 - 验收证据：`docs/shots/002-overview.png`、`002-screen-*.png`、`002-states.png`、`002-native.png`、`002-components-01..04.png`、`002-component-compare.png`。
@@ -25,12 +26,13 @@
 
 | 页面 | 内容 |
 | --- | --- |
-| 空态 · 新会话 | 编辑式 hero、快捷 chips（整理待办 / 翻译 / 润色）、聚焦态 composer、发送禁用 |
+| 空态 · 新会话 | 编辑式 hero、聚焦态 composer、圆形加号按钮、发送禁用；无快捷 chips |
 | 对话 · 已有内容 | 用户气泡、助手身份（mark + 字标 + 时间）、正文、PowerShell 代码块、复制 / 重新生成、聚焦态 composer |
 | 历史 · 五个会话 | 返回、标题、加号、关闭；搜索框；今天 / 更早分组；5 个示例会话；5 个会话计数与清空入口 |
-| 设置 | 外观（瓷白松石 · 默认）、交互（全局热键、打开时聚焦、关闭后立即释放 WebView2）、隐私（凭据管理器说明）、关于（版本 0.0.1 · 常驻壳运行中） |
+| 设置 | 外观（瓷白松石 · 默认）、AI 配置入口、交互（全局热键、打开时聚焦、关闭后立即释放 WebView2）、隐私（凭据管理器说明）、关于（版本 0.0.1 · 常驻壳运行中） |
+| AI 配置 | 接口类型 / 接口地址 / 模型；Windows 凭据管理器状态与“设置密钥…”入口；测试连接与保存 |
 
-历史与设置里的列表、开关、按钮都是视觉提案；多会话、设置持久化等行为留给后续切片。
+历史、设置与 AI 配置里的列表、开关、字段和按钮都是视觉提案；多会话、设置持久化、供应商/协议、连接测试与保存行为留给后续切片。AI 配置**不包含明文密钥输入框**：密钥只由 Rust 侧通过 Windows 凭据管理器读写，面板只显示状态；生成密钥的操作走原生安全流程。
 
 ### 状态板 `screens/states.html`
 
@@ -43,6 +45,7 @@
 5. S5 清空历史确认：历史背景 + scrim + 居中 modal“清空全部历史？”。
 6. S6 005 输入区扩展：截图附件 OCR 识别中、语音附件 ASR 转写中（预留）。
 7. S7 历史为空：居中 mark + “还没有会话”。
+8. S8 输入区加号菜单：原生 `details` 向上展开，含“上传文件或图片”“截图提问”；静态演示，不接功能。
 
 ### 原生层规范 `screens/native.html`
 
@@ -50,7 +53,7 @@
 2. 尺寸与锁定组合：16 / 18 / 22 / 24 / 32，mark22 + 字标（衬线 14 / 700 / .02em，间距 8）。
 3. 托盘图标：浅色 / 深色任务栏示例，16 / 20 / 24 / 32，提示文本 FloatLite。
 4. 悬浮球：64 逻辑像素，松石圆 + 白色气泡；静息 / 悬停 / 按下 / 拖动 / 展开五种状态。
-5. 003 快窗边界：与面板共用 420 × 600 rect、44px 标题栏；热键 → 首帧 ≤ 150ms 是 003 的预算。
+5. 003 快窗边界：与面板共用 420 × 600 rect、20px 窗口圆角、44px 标题栏；热键 → 首帧 ≤ 150ms 是 003 的预算。
 6. Do / Don’t：不旋转、不拉伸、不叠加渐变；不用其他符号替换气泡；不把标识放进多色彩背景。
 
 ### 组件研究稿
@@ -59,9 +62,9 @@
 
 ## tokens 与使用规则
 
-- **唯一面向产品的色值来源是 `tokens.css`**。`index.html`、4 张主稿、2 张展示板只引用 `var(--…)`，不写 hex / rgb / rgba。
+- **唯一面向产品的色值来源是 `tokens.css`**。`index.html`、5 张主稿、2 张展示板只引用 `var(--…)`，不写 hex / rgb / rgba。
 - 四张 `sheet-0N.html` 是选型历史，各自保留原始主题变量和色板标注（它们正是默认主题 02 的来源）；不要从它们复制新色值到产品页面。
-- 新页面只 link 需要的样式：4 张主稿用 `tokens.css` + `kit.css`；`states.html` / `native.html` 再加 `board.css`；`index.html` 只 link `tokens.css`，其余为仅引用变量的自有内联 CSS。
+- 新页面只 link 需要的样式：5 张主稿用 `tokens.css` + `kit.css`；`states.html` / `native.html` 再加 `board.css`；`index.html` 只 link `tokens.css`，其余为仅引用变量的自有内联 CSS。
 - 默认主题关键值（`tokens.css`）：
 
 | 语义 | token | 值 |
@@ -77,7 +80,7 @@
 - 字号梯队 `--fs-2xs`（9px）到 `--fs-5xl`（38px）；行高 / 字距 / 字重也都在 tokens 中。
 - 字体只用系统字体：衬线标题 `Songti SC / STSong / SimSun`，正文 `Segoe UI Variable / Segoe UI / Microsoft YaHei UI`，等宽 `Cascadia Mono / Consolas`。
 - 关键布局 token：`--panel-w: 420px`、`--panel-h: 600px`、`--titlebar-h: 44px`、`--statusbar-h: 28px`、`--composer-h: 42px`、`--control-h: 38px`、`--icon-btn: 34px`、`--mark: 22px`、`--orb-size: 64px`。
-- 圆角：`--r-sm: 6px`、`--r-lg: 10px`、`--r-xl: 12px`、`--r-2xl: 14px`；主标识圆角 `--r-mark: 7px`；用户气泡 `--r-bubble-user: 14px 14px 4px 14px`。
+- 圆角：`--r-xs: 6px`、`--r-sm: 8px`、`--r-md: 10px`、`--r-lg: 12px`、`--r-xl: 14px`、`--r-2xl: 16px`；窗口 `--r-window: 20px`、输入区 `--r-composer: 20px`；主标识圆角 `--r-mark: 8px`；用户气泡 `--r-bubble-user: 16px 16px 4px 16px`。
 - 动效使用 `--dur-fast`（120ms）/ `--dur-base`（180ms）/ `--ease`；所有页面尊重 `prefers-reduced-motion`。
 - `--demo-*` 只用于展示板（任务栏示例、网格、氛围），不可进入产品壳。
 
@@ -91,32 +94,35 @@ frontend/design/
   board.css               展示板布局（1380 宽）
   sheet-01..04.html       四套组件 + 配色研究稿（02 = 已选默认）
   screens/
-    empty.html chat.html history.html settings.html   4 张 420×600 主稿
-    states.html           7 个叠加状态
+    empty.html chat.html history.html settings.html ai.html   5 张 420×600 主稿
+    states.html           8 个叠加状态
     native.html           原生层规范
   preview/                index.html 使用的本地缩略图
-    screen-empty.png screen-chat.png screen-history.png screen-settings.png
+    screen-empty.png screen-chat.png screen-history.png screen-settings.png screen-ai.png
     screen-states.png screen-native.png
     01.png 02.png 03.png 04.png
   README.md
 docs/shots/
-  002-overview.png                    最终图集（1440×2247）
-  002-screen-*.png                    4 张主稿（840×1200，DPR2）
+  002-overview.png                    最终图集（1440×2165）
+  002-screen-*.png                    5 张主稿（840×1200，DPR2）
   002-states.png 002-native.png       状态板 / 原生层规范
   002-components-01..04.png           组件研究稿截图
   002-component-compare.png           组件研究稿 2 列总览
 ```
 
-## 已做的验证（2026-12-16）
+## 已做的验证（2026-12-16，2026-12-17 评审修订后复测）
 
-- Vite dev server + Edge headless（CDP）在 420×600 实测：4 张主稿 `scrollWidth/Height = 420/600`，无越界元素，控制台错误 0。
-- 展示板实测：`states.html` 宽 1380 / 高 1711，`native.html` 宽 1380 / 高 1105，无横向溢出，控制台错误 0。
-- 最终 `index.html` 在 1440 宽实测：页面 1440×2247，10 张图片全部加载（`naturalWidth > 0`），无失败请求，控制台错误 0。
+- Vite dev server + Edge headless（CDP）在 420×600 实测：5 张主稿（含 AI 配置）`scrollWidth/Height = 420/600`，无越界元素，控制台错误 0。
+- 展示板实测：`states.html` 宽 1380 / 高 1719（8 个状态），`native.html` 宽 1380 / 高 1105，无横向溢出，控制台错误 0。
+- 最终 `index.html` 在 1440 宽实测：页面 1440×2165，11 张图片全部加载（`naturalWidth > 0`），16 个链接可用，无失败请求，控制台错误 0。
 - 完整门禁（2026-12-16）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build；验收记录见 `SPEC.md` / `LOG.md`）。
+- 修订后复跑完整门禁（2026-12-17）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 dist/index.html 68.65 kB、18 tests passed、release build 7.26 s）。
 
 ## 已知边界
 
 - 001 悬浮球实现未改；新悬浮球只是图示与尺寸规范。
 - 003 的快窗只在原生层规范中给出视觉边界，不包含子进程或 WebView2 生命周期实现。
 - 005 的截图 / OCR / ASR 仅在状态板中预留视觉状态，不包含感知或推理实现。
+- AI 配置屏的接口类型 / 地址 / 模型 / 测试连接 / 保存 / 设置密钥都是视觉提案，不含真实网络请求或密钥录入；密钥只由 Rust 侧通过 Windows 凭据管理器处理。
+- 输入区加号菜单是原生 `details` 的静态展开演示，上传文件与截图提问的功能接线在 004 / 005。
 - 本目录不使用外部字体、图片、CDN 或 UI 库；图标为内联 SVG。

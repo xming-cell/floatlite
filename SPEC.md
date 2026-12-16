@@ -11,7 +11,8 @@
 ## 主稿形式（2026-12-16 已确认）
 - 采用：仓库内静态 HTML/CSS 稿，放 `frontend/design/`，用现有 Vite dev server 直接预览（`/design/...`）或直接打开文件；颜色、间距、字号、圆角用 CSS 变量集中定义，Logo 用内联 SVG。
  过程：首轮 3 个 420×600 方向稿（`a.html` 极光 / `b.html` 宣纸 / `c.html` 终端）被用户否决（颜色不是主要问题，组件设计过于套路、廉价），改为先看组件。产出 `sheet-01.html` 精密仪器 / `sheet-02.html` 瓷白松石 / `sheet-03.html` 墨绿黄铜 / `sheet-04.html` 瑞士红白四套研究稿：每张 13 件组件（按 420 px 面板宽度绘制）+ 7 色色板；`index.html` 为最终视觉基线图集。
- 选型结果（2026-12-16）：**默认主题 = `sheet-02.html` 瓷白松石（组件 02 + 配色 02）**；`sheet-01` / `sheet-03` / `sheet-04` 保留为后续扩展主题，本片不实现主题切换。最终交付：`tokens.css` / `kit.css` / `board.css`、4 张 420×600 主稿（`screens/empty|chat|history|settings.html`）、`screens/states.html`（7 个状态）、`screens/native.html`（Logo / 托盘 / 悬浮球 / 003 快窗边界）和 `frontend/design/README.md`。
+ 选型结果（2026-12-16）：**默认主题 = `sheet-02.html` 瓷白松石（组件 02 + 配色 02）**；`sheet-01` / `sheet-03` / `sheet-04` 保留为后续扩展主题，本片不实现主题切换。最终交付：`tokens.css` / `kit.css` / `board.css`、5 张 420×600 主稿（`screens/empty|chat|history|settings|ai.html`）、`screens/states.html`（8 个状态）、`screens/native.html`（Logo / 托盘 / 悬浮球 / 003 快窗边界）和 `frontend/design/README.md`。
+ 评审修订（2026-12-16 反馈，2026-12-17 收尾）：窗口 20px 圆角 + 细描边、输入区 20px 圆角、删除空态快捷 chips、输入区加号菜单（上传文件或图片 / 截图提问）、修复输入框焦点方框穿模、新增 AI 配置屏（从设置进入；仅视觉提案，不接收明文密钥）。
 
 ## 做完能演示什么
  1. 4 套组件与配色研究稿（`sheet-01..04.html`，每套 13 件组件 + 7 色色板）与总览图集 `index.html`，可在浏览器直接查看与并排对比。
@@ -43,16 +44,15 @@
 
 | # | 结果 | 证据 |
 |---|------|------|
-| 1 | ✅ | Vite dev server + Edge headless CDP：4 张主稿在 420×600 下 `scrollWidth/Height=420/600`、无越界、控制台错误 0；展示板与图集同样无错误（见 `LOG.md` / `frontend/design/README.md`）。 |
+| 1 | ✅ | Vite dev server + Edge headless CDP：5 张主稿（含 AI 配置）在 420×600 下 `scrollWidth/Height=420/600`、无越界、控制台错误 0；展示板与图集同样无错误（见 `LOG.md` / `frontend/design/README.md`）。 |
 | 2 | ✅ | 用户评审四套研究稿后选择 **组件 02 + 配色 02（瓷白松石）** 为默认主题；选择过程与四套稿记录在 `LOG.md`、`frontend/design/README.md` 与 D011。 |
-| 3 | ✅ | `tokens.css` 集中定义颜色/字号/行高/字距/字重/间距/尺寸/圆角/阴影/动效；4 张主稿、2 张展示板与 `index.html` 实际引用 `var(--…)`；原始色值只在 `tokens.css` 与选型历史 `sheet-0N.html`。 |
-| 4 | ✅ | 4 张 420×600 主稿（空态/对话/历史/设置）+ 7 状态展示板 + 原生层规范；另保留四套 13 组件研究稿。 |
+| 3 | ✅ | `tokens.css` 集中定义颜色/字号/行高/字距/字重/间距/尺寸/圆角/阴影/动效；5 张主稿、2 张展示板与 `index.html` 实际引用 `var(--…)`；原始色值只在 `tokens.css` 与选型历史 `sheet-0N.html`。 |
+| 4 | ✅ | 5 张 420×600 主稿（空态/对话/历史/设置/AI 配置）+ 8 状态展示板 + 原生层规范；另保留四套 13 组件研究稿。 |
 | 5 | ✅ | tokens 给出颜色、字距、字号、间距、圆角、动效的明确值；`native.html` 给出 Logo（24 网格 / 圆角 8 / 最小 16）、托盘 16–32、悬浮球 64 与 003 快窗边界；面板 420×600。 |
 | 6 | ✅ | 无外部字体/图片/CDN/UI 库；未改 `src/`、`frontend/src/`、`Cargo.toml`；工作树改动仅静态稿、截图与文档。 |
 | 7 | ✅ | 2026-12-16 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build 成功）。 |
 
 ## 涉及文件
-- 新增：`frontend/design/`（静态稿、`tokens.css`、`README.md`）
  - 新增：`frontend/design/`（静态稿、`tokens.css`、`kit.css`、`board.css`、研究稿、`README.md`）、`docs/shots/002-*.png`
  - 更新：`SLICES.md`、`SPEC.md`、`LOG.md`、`README.md`、`AGENTS.md`、`TROUBLESHOOTING.md`、`docs/decision-log.md`
  - 阅读：`DEV.md`（dev 模式启动/查看）
@@ -63,3 +63,10 @@
 2. 悬浮球/托盘是 Rust 原生层绘制：CSS 不能直接复用，需要把色彩、尺寸、路径/矢量图写清楚；落地另做并实测。
 3. 字体度量：只用系统字体（Segoe UI Variable / Microsoft YaHei UI 等），并保留 fallback；不要依赖外部字体。
 4. 预览范围：`frontend/design/*.html` 不被 `frontend/index.html` 引用时不会进 `vite build` 产物；收工时确认 dist 大小未受影响。
+
+## 评审修订验收（2026-12-16 反馈，2026-12-17 复测）
+
+- 5 项修订均已落到静态稿：窗口/输入区圆角、删除快捷 chips、焦点穿模修复、AI 配置屏、加号菜单（含 S8 展开态）。
+- 复测：5 张主稿 420×600、`scroll 420×600`、无越界、控制台错误 0；`states.html` 1380×1719（8 状态）；`native.html` 1380×1105；`index.html` 1440×2165、11 张图全部加载、16 个链接可用、0 错误。
+- 完整 `scripts/check.ps1`：退出码 0、`CHECK OK`（前端构建 68.65 kB，18 tests passed，release build 7.26 s）。
+- 本修订未改 `src/`、`frontend/src/`、`Cargo.toml`；`slice-002` tag 仍指向原始 002 提交，不移动已推送 tag。

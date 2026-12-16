@@ -105,3 +105,28 @@
   - 001 当前悬浮球仍是蓝色渐变三点、托盘 ico 未换；新悬浮球/托盘按规范另立任务或并入 003 收口；
   - 多会话、设置持久化、开关行为、清空历史等仅视觉提案，待 004；005 附件/OCR/ASR 仅状态板预留；
   - 003 快窗仅有视觉边界规范，延迟/内存目标仍待 003 实测；扩展主题 01/03/04 未实现切换。
+
+## 2026-12-16/17 · 002 评审修订（圆角、加号菜单与 AI 配置）
+
+- 用时：约 2 小时（2026-12-16 晚评审反馈，2026-12-17 凌晨收尾）
+- 结果：完成；作为 002 的评审修订提交，不移动已推送的 `slice-002` tag。
+- 用户反馈（5 项）：①界面边缘太尖，要像豆包一样有圆角；②删除空态“整理待办 / 翻译 / 润色”；③输入框点击后蓝色焦点边框穿模；④缺少配置 AI 的界面；⑤左下链接按钮改为豆包式加号，展开保留“上传文件”和“截图”。
+- 交付：
+  - `tokens.css`：圆角整体加大，新增 `--r-window: 20px`、`--r-composer: 20px`、`--shadow-window`、`--demo-window-backdrop`；
+  - `kit.css`：`.panel` 加 20px 圆角/描边/阴影；输入框 `:focus-visible` 显式去 outline，焦点环交给 `.composer:focus-within` 与 input 自身；新增加号菜单、设置/AI 共享卡片与表单样式；
+  - `empty.html` / `chat.html` / `states.html`：删除快捷 chips；纸回形针改为 `<details class="plus-menu">` 加号菜单（上传文件或图片 / 截图提问）；`states.html` 新增 S8 展开态；
+  - `screens/ai.html`（新建，420×600）：从设置“AI 配置”进入；接口类型/地址/模型、Windows 凭据管理器状态、设置密钥入口、测试连接/保存；无明文密钥输入框；
+  - `screens/native.html`：快窗边界同步 20px 窗口圆角；`index.html` 改为 5 列 5 屏（新增 AI 配置卡）与 8 状态；`README.md` 同步清单与验证结果。
+- 实测证据（Vite 127.0.0.1:5173 + Edge headless CDP）：
+  - 5 张主稿（empty/chat/history/settings/ai）`innerWidth/Height=420/600`、`scrollWidth/Height=420/600`、无越界、0 控制台错误；
+  - `states.html` 1380×1719（8 状态）、`native.html` 1380×1105，无横向溢出、0 错误；
+  - `index.html` 1440×2165，11 张预览图全部加载（`naturalWidth > 0`），16 个链接可用，失败请求 0、控制台错误 0；
+  - 原始色值仅存在于 `tokens.css` 与四张 `sheet-0N.html`；未改 `src/`、`frontend/src/`、`Cargo.toml`；完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 68.65 kB，18 tests passed，release build 7.26 s）。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. `.panel :focus-visible`（0,2,0）压过 `.composer-input` 的 `outline: 0`（0,1,0），导致 textarea 自身画出方形蓝框；需用更高特异度规则去掉输入元素的 outline；
+  2. 设置页增加 AI 入口后内容超出一屏（`scrollHeight 540 / clientHeight 526`），把 `.settings-body` gap 从 14 → 8 后完整显示；
+  3. 批量把 `.grid-4` 替换为 `.grid-5` 只改了 CSS 选择器，HTML 的 `class="grid-4"` 没改，卡片退化成单列、图集高度达 10497；补改 class 后 1440×2165。
+- 遗留：
+  - AI 配置的供应商/协议、连接测试、保存与密钥设置流程留给 004；密钥必须由 Rust 侧通过 Windows 凭据管理器处理，面板不接收明文；
+  - 加号菜单为静态 `details` 演示，上传/截图功能留给 004/005；
+  - 001 悬浮球/托盘与新视觉仍未落地，扩展主题切换未实现。

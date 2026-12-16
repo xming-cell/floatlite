@@ -51,7 +51,7 @@
   .sec-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-normal); }
   .sec-note { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
 
-  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-18); }
+  .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-18); }
   .board-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-18); align-items: start; }
   .theme-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-18); }
   .card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: var(--stroke) solid var(--border); border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--shadow-soft); transition: transform var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
@@ -87,7 +87,7 @@
   .foot a:hover { color: var(--accent); border-color: var(--accent); }
 
   @media (max-width: 1040px) {
-    .grid-4, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-5, .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 760px) {
     .wrap { padding: 0 var(--sp-18) var(--sp-32); }
@@ -101,7 +101,7 @@
     .toc-note { width: 100%; margin-left: 0; }
   }
   @media (max-width: 520px) {
-    .grid-4, .theme-grid { grid-template-columns: minmax(0, 1fr); }
+    .grid-5, .theme-grid { grid-template-columns: minmax(0, 1fr); }
     h1 { font-size: var(--fs-4xl); }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -123,7 +123,7 @@
             <h1>瓷白松石</h1>
             <span class="mast-sub">Default theme / 420 × 600</span>
           </div>
-          <p class="mast-desc">默认主题的视觉基线：4 张主界面、7 个叠加状态、1 张原生层规范。静态稿只定义视觉与状态，不接入真实功能。</p>
+          <p class="mast-desc">默认主题的视觉基线：5 张主界面、8 个叠加状态、1 张原生层规范。静态稿只定义视觉与状态，不接入真实功能。</p>
         </div>
         <div class="picked" aria-label="已选主题：组件 02 加配色 02，瓷白松石">
           <span class="picked-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
@@ -151,9 +151,9 @@
         <div class="sec-head">
           <span class="sec-no">01</span>
           <h2>主界面</h2>
-          <span class="sec-note">420 × 600 · 4 屏</span>
+          <span class="sec-note">420 × 600 · 5 屏</span>
         </div>
-        <div class="grid-4">
+        <div class="grid-5">
           <a class="card" href="screens/empty.html">
             <div class="shot"><img src="preview/screen-empty.png" width="840" height="1200" alt="空态 · 新会话界面"></div>
             <div class="card-body"><div><b>空态 · 新会话</b><span class="sub">左对齐排版 / 输入区聚焦</span></div><span class="arrow" aria-hidden="true">↗</span></div>
@@ -168,7 +168,11 @@
           </a>
           <a class="card" href="screens/settings.html">
             <div class="shot"><img src="preview/screen-settings.png" width="840" height="1200" alt="设置界面：外观、交互、隐私与关于"></div>
-            <div class="card-body"><div><b>设置</b><span class="sub">外观 / 交互 / 隐私 / 关于</span></div><span class="arrow" aria-hidden="true">↗</span></div>
+            <div class="card-body"><div><b>设置</b><span class="sub">外观 / AI / 交互 / 隐私 / 关于</span></div><span class="arrow" aria-hidden="true">↗</span></div>
+          </a>
+          <a class="card" href="screens/ai.html">
+            <div class="shot"><img src="preview/screen-ai.png" width="840" height="1200" alt="AI 配置界面：接口类型、接口地址、模型与 Windows 凭据管理器"></div>
+            <div class="card-body"><div><b>AI 配置</b><span class="sub">接口 / 模型 / 凭据 / 测试连接</span></div><span class="arrow" aria-hidden="true">↗</span></div>
           </a>
         </div>
       </section>
@@ -181,10 +185,10 @@
         </div>
         <div class="board-grid">
           <a class="card board-card" href="screens/states.html">
-            <div class="board-shot"><img src="preview/screen-states.png" width="1380" height="1711" alt="状态展示板：加载、流式生成、错误重试、复制反馈、清空确认、005 附件识别与历史空态"></div>
+            <div class="board-shot"><img src="preview/screen-states.png" width="1380" height="1719" alt="状态展示板：加载、流式生成、错误重试、复制反馈、清空确认、005 附件识别、历史空态与输入区加号菜单"></div>
             <div class="board-body">
               <div class="board-top"><b>状态清单</b><span class="board-open">打开状态板 ↗</span></div>
-              <p>加载、流式生成、错误重试、复制反馈、清空确认、005 附件识别、历史空态。</p>
+              <p>加载、流式生成、错误重试、复制反馈、清空确认、005 附件识别、历史空态、输入区加号菜单。</p>
             </div>
           </a>
           <a class="card board-card" href="screens/native.html">

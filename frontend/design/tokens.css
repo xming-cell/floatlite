@@ -143,21 +143,23 @@
   --orb-size: 64px;
 
   /* Radii */
-  --r-xs: 5px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
-  --r-xl: 12px;
-  --r-2xl: 14px;
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --r-2xl: 16px;
   --r-pill: 999px;
+  --r-window: 20px;
+  --r-composer: 20px;
 
   /* Component helpers (referenced by kit.css) */
-  --r-control-sm: 9px;
-  --r-mark: 7px;
-  --r-mark-sm: 6px;
-  --r-mark-lg: 10px;
-  --r-mark-xl: 12px;
-  --r-bubble-user: 14px 14px 4px 14px;
+  --r-control-sm: 11px;
+  --r-mark: 8px;
+  --r-mark-sm: 7px;
+  --r-mark-lg: 11px;
+  --r-mark-xl: 13px;
+  --r-bubble-user: 16px 16px 4px 16px;
   --shadow-thumb: 0 1px 2px rgba(20,35,30,.15);
 
   /* Elevation and glow */
@@ -167,6 +169,7 @@
   --shadow-menu: 0 16px 36px rgba(20,35,30,.14);
   --shadow-modal: 0 24px 64px rgba(20,35,30,.22);
   --shadow-toast: 0 8px 20px rgba(20,35,30,.10);
+  --shadow-window: 0 12px 32px rgba(20,35,30,.12), 0 2px 6px rgba(20,35,30,.06);
   --shadow-tooltip: 0 4px 12px rgba(20,35,30,.2);
   --shadow-code: 0 6px 18px rgba(20,35,30,.14);
   --shadow-accent: 0 4px 10px rgba(14,124,107,.20), inset 0 1px 0 rgba(255,255,255,.18);
@@ -211,4 +214,5 @@
   --demo-taskbar-ink-light: #8A958F;
   --demo-taskbar-ink-dark: #8FA39B;
   --demo-grid: rgba(27, 35, 32, 0.06);
+  --demo-window-backdrop: #D9E1DB;
 }

@@ -91,3 +91,23 @@
 - 原因：`<img>` 同时有 `width=840 height=1200` 属性，CSS 设了 `width:100%; aspect-ratio:420/600; object-fit:cover` 但缺 `height:auto`，固定高度与宽度属性冲突。
 - 修复：`.shot img` 改为 `width:100%; height:auto; aspect-ratio:420/600;`（不需要 object-fit）；修复后图集高度 3049 → 2247。
 - 如何避免回退：改图集后同时检查 `naturalWidth`、实际渲染宽高与整页 `scrollHeight`。
+
+## 输入框聚焦时出现方形蓝框、穿透圆角 composer（`.panel :focus-visible` 特异度冲突）
+
+- 现象：点击圆角输入区后，textarea 自身画出与容器不贴合的方形蓝色焦点框，看起来像穿模。
+- 原因：`kit.css` 的 `.panel :focus-visible` 特异度为 (0,2,0)，高于 `.composer-input { outline: 0; }` 的 (0,1,0)，因此对 textarea 的 outline 重置没有生效；默认浏览器 outline 沿用了方形盒子。
+- 修复：在 `.panel` 下对 `.composer-input` / `.input` / `select` / `textarea` 的 `:focus-visible` 显式设 `outline: none`；焦点高亮改由 `.composer:focus-within` 的描边 + `--focus-ring`，以及 `.input:focus` 自身的 border/box-shadow 承担。
+- 如何避免回退：不要用覆盖整个面板的 `:focus-visible` 统一画所有控件的 outline；输入控件优先用容器或自身边框表达焦点。
+
+## 设置页增加内容后底部被裁（`.settings-body` 内容不滚动）
+
+- 现象：新增“AI 配置”入口后，设置页底部“关于”卡片被裁切；`scrollHeight=540`、`clientHeight=526`，但容器没有滚动条。
+- 修复：压缩 `.settings-body` 的 `gap`（14 → 12 → 8），让 5 个分区在 526px 可用高度内完整显示；若后续再加设置项，应引入滚动或折叠而不是继续压间距。
+- 如何避免回退：改设置页后用脚本比较 `.settings-body` 的 `clientHeight` 与 `scrollHeight`，两者相等才算完整可见。
+
+## 改 CSS 类名后页面高度暴涨（HTML class 没跟着改）
+
+- 现象：把图集主界面网格从 `.grid-4` 改成 5 列 `.grid-5` 后，`scrollHeight` 从约 2247 变成 10497，5 张卡竖排。
+- 原因：替换只改了 CSS 选择器里的 `.grid-4`（带点），HTML 里的 `class="grid-4"` 不含点，未匹配到替换，导致卡片落到无样式单列布局。
+- 修复：同时把 HTML 的 `class="grid-4"` 改为 `class="grid-5"`；修复后图集 1440×2165。
+- 如何避免回退：类名变更后检查 `grep` 结果和整页 `scrollHeight`/截图，不要只看 CSS 文本。
