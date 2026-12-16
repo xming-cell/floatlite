@@ -20,10 +20,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
-use crate::win;
-
-/// 悬浮球逻辑尺寸（96 DPI 下的像素数）。
-const ORB_LOGICAL: f32 = 64.0;
+use crate::core::geometry::{inside_circle, paint, pixel_size};
+use crate::events::{push_event, Event};
+use crate::platform::win;
 
 #[derive(Clone, Copy, Default)]
 struct DragState {
@@ -35,10 +34,6 @@ struct DragState {
 
 thread_local! {
     static DRAG: RefCell<DragState> = RefCell::new(DragState::default());
-}
-
-fn pixel_size(dpi: u32) -> i32 {
-    ((ORB_LOGICAL * dpi as f32 / 96.0).round() as i32).max(16)
 }
 
 pub(crate) fn create(hinstance: windows::Win32::Foundation::HINSTANCE) -> Result<HWND, String> {
@@ -153,105 +148,6 @@ fn render(hwnd: HWND, dpi: u32) {
     }
 }
 
-/// 逐像素画悬浮球：外圈是蓝色渐变圆 + 白色聊天气泡 + 三个蓝点，2x2 采样抗锯齿。
-fn paint(pixels: &mut [u32], size: i32) {
-    let scale = size as f32;
-    let subsamples = [(0.25f32, 0.25f32), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
-    for y in 0..size {
-        for x in 0..size {
-            let mut sum_r = 0.0f32;
-            let mut sum_g = 0.0f32;
-            let mut sum_b = 0.0f32;
-            let mut covered = 0.0f32;
-            for (offset_x, offset_y) in subsamples {
-                let px = x as f32 + offset_x;
-                let py = y as f32 + offset_y;
-                if !inside_circle(px, py, scale) {
-                    continue;
-                }
-                let (mut red, mut green, mut blue) = gradient(px, py, scale);
-                if inside_bubble(px, py, scale) {
-                    if inside_dot(px, py, scale) {
-                        (red, green, blue) = (29.0, 78.0, 216.0);
-                    } else {
-                        (red, green, blue) = (255.0, 255.0, 252.0);
-                    }
-                }
-                sum_r += red;
-                sum_g += green;
-                sum_b += blue;
-                covered += 1.0;
-            }
-            let index = (y * size + x) as usize;
-            if covered == 0.0 {
-                pixels[index] = 0;
-                continue;
-            }
-            let alpha = covered / 4.0;
-            let premultiply = |channel: f32| -> u32 {
-                ((channel / covered) * alpha).round().clamp(0.0, 255.0) as u32
-            };
-            let red = premultiply(sum_r);
-            let green = premultiply(sum_g);
-            let blue = premultiply(sum_b);
-            let alpha_u8 = (alpha * 255.0).round() as u32;
-            pixels[index] = (alpha_u8 << 24) | (red << 16) | (green << 8) | blue;
-        }
-    }
-}
-
-fn inside_circle(x: f32, y: f32, size: f32) -> bool {
-    let center = size * 0.5;
-    let radius = size * 0.46;
-    let dx = x - center;
-    let dy = y - center;
-    dx * dx + dy * dy <= radius * radius
-}
-
-fn gradient(x: f32, y: f32, size: f32) -> (f32, f32, f32) {
-    let t = (((x + y) / size - 0.35) / 0.85).clamp(0.0, 1.0);
-    let mix = |top: f32, bottom: f32| top + (bottom - top) * t;
-    (mix(96.0, 37.0), mix(165.0, 99.0), mix(250.0, 235.0))
-}
-
-fn inside_bubble(x: f32, y: f32, size: f32) -> bool {
-    let center_x = size * 0.5;
-    let center_y = size * 0.455;
-    let half_width = size * 0.215;
-    let half_height = size * 0.145;
-    let radius = size * 0.085;
-    let qx = (x - center_x).abs() - (half_width - radius);
-    let qy = (y - center_y).abs() - (half_height - radius);
-    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - radius;
-    if outside <= 0.0 {
-        return true;
-    }
-    let tail = [(0.365, 0.585), (0.345, 0.705), (0.485, 0.605)];
-    point_in_triangle(x / size, y / size, tail)
-}
-
-fn point_in_triangle(x: f32, y: f32, points: [(f32, f32); 3]) -> bool {
-    let sign = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| {
-        (a.0 - c.0) * (b.1 - c.1) - (b.0 - c.0) * (a.1 - c.1)
-    };
-    let d1 = sign((x, y), points[0], points[1]);
-    let d2 = sign((x, y), points[1], points[2]);
-    let d3 = sign((x, y), points[2], points[0]);
-    let has_negative = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
-    let has_positive = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
-    !(has_negative && has_positive)
-}
-
-fn inside_dot(x: f32, y: f32, size: f32) -> bool {
-    let center_y = size * 0.455;
-    let radius = size * 0.027;
-    [0.405f32, 0.5, 0.595].iter().any(|column| {
-        let dx = x - column * size;
-        let dy = y - center_y;
-        dx * dx + dy * dy <= radius * radius
-    })
-}
-
 pub(crate) unsafe extern "system" fn wndproc(
     hwnd: HWND,
     msg: u32,
@@ -317,13 +213,13 @@ pub(crate) unsafe extern "system" fn wndproc(
             if drag.active {
                 let _ = ReleaseCapture();
                 if !drag.moved {
-                    win::push_event(win::Event::TogglePanel);
+                    push_event(Event::TogglePanel);
                 }
             }
             LRESULT(0)
         }
         WM_RBUTTONUP => {
-            win::push_event(win::Event::ShowMenu);
+            push_event(Event::ShowMenu);
             LRESULT(0)
         }
         WM_DPICHANGED => {

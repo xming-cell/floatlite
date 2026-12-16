@@ -63,3 +63,15 @@
 - 为什么：001 实测证明 Rust + Win32 常驻壳空闲私有工作集仅 1.2 MB，但把 WebView2 放在常驻进程内部会留下 ~36 MB 私有提交，且每次冷启动 Chromium 需 1.3–2.0 s、打开内存 ~114 MB。拆分进程可彻底洁净常驻壳；原生快窗 + 短时挂起可解决响应延迟与状态丢失；算力下沉 Rust 则兼顾低内存与高性能。
 - 代价：引入主壳与 `--panel` 子进程间 IPC 协议与生命周期管理（防孤儿进程/崩溃恢复）；打开面板期间仍存在 WebView2 自身的 80–115 MB 多进程开销。
 - 重审触发：若 002 实测 WebView2 参数裁剪后“打开状态内存”仍不可接受，或用户明确要求纯离线极简 UI，则评估将面板替换为 Rust 原生 GPU UI（如 `gpui` / `egui` / `iced` / `slint` 或 `Win32 + Direct2D`）。
+
+## D009 · 002 前置：可调试性、分层与门禁参数化
+
+- 日期：2026-12-16
+- 决定：
+  1. **前端开发模式**：Vite 固定 `127.0.0.1:5173`；debug 构建支持 `--dev-url`（仅 loopback http）和 `--devtools`，release 构建拒绝；默认仍用 `include_str!` 内嵌单文件 HTML。
+  2. **日志**：加 `log` 门面 + 自写文件 logger，默认写 `%LOCALAPPDATA%\FloatLite\logs\floatlite.log`（`--log-file` 可覆盖）；只记录阶段、耗时与 IPC 命令名，不记录原始内容/密钥。
+  3. **分层**：不拆多 crate，保留单二进制；`src/lib.rs` + 薄 `src/main.rs`，模块分为 `app`（事件循环/State）、`core`（geometry/layout/ipc 纯函数）、`platform`（win/tray）、`ui`（orb/panel）、`cli`、`events`、`logging`；纯函数加单元测试。
+  4. **门禁**：`check.ps1` 加 `-SkipInstall/-FrontendOnly/-RustOnly/-Fast`；新增 `latency.ps1`（键盘注入或 `-Direct` 投递 WM_HOTKEY，测热键→面板可见，默认阈值 150 ms）。
+- 为什么：开发时每次改前端都重编 exe、看不到运行日志、以及延迟只能靠人工截图估算，都会拖慢 002 的迭代和证据记录；分层把 Win32 细节与可单测纯逻辑隔离，降低重构风险。
+- 代价：多维护一个 Vite dev server 流程；日志写文件有少量 IO；`--dev-url` 需要实测 IPC 可用性（已验证）。
+- 重审触发：需要跨平台前端预览或多人协作时，再评估更正式的前端工程化/CI；若日志量影响性能，改为异步缓冲写。

@@ -16,7 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use wry::{WebView, WebViewBuilder};
 
-use crate::win;
+use crate::core::ipc::{parse_command, Command};
+use crate::core::layout::{self, Rect as LayoutRect};
+use crate::events::{push_event, Event};
+use crate::platform::win;
 
 const PANEL_WIDTH: f32 = 420.0;
 const PANEL_HEIGHT: f32 = 600.0;
@@ -41,8 +44,8 @@ impl HasWindowHandle for HwndTarget {
 }
 
 impl Panel {
-    pub(crate) fn open(orb: HWND) -> Result<Self, String> {
-        unsafe { open_inner(orb) }
+    pub(crate) fn open(orb: HWND, dev_url: Option<&str>, devtools: bool) -> Result<Self, String> {
+        unsafe { open_inner(orb, dev_url, devtools) }
     }
 
     pub(crate) fn focus(&self) {
@@ -85,7 +88,7 @@ impl Drop for Panel {
     }
 }
 
-unsafe fn open_inner(orb: HWND) -> Result<Panel, String> {
+unsafe fn open_inner(orb: HWND, dev_url: Option<&str>, devtools: bool) -> Result<Panel, String> {
     let mut orb_rect = RECT::default();
     GetWindowRect(orb, &mut orb_rect).map_err(|err| format!("获取悬浮球位置失败：{err}"))?;
     let dpi = GetDpiForWindow(orb).max(96) as f32;
@@ -110,15 +113,23 @@ unsafe fn open_inner(orb: HWND) -> Result<Panel, String> {
         }
     };
 
-    let mut x = orb_rect.left - gap - width;
-    if x < work.left {
-        x = orb_rect.right + gap;
-    }
-    let x = x.clamp(work.left, (work.right - width).max(work.left));
-    let y = (orb_rect.bottom - height).clamp(work.top, (work.bottom - height).max(work.top));
+    let orb_area = LayoutRect {
+        left: orb_rect.left,
+        top: orb_rect.top,
+        right: orb_rect.right,
+        bottom: orb_rect.bottom,
+    };
+    let work_area = LayoutRect {
+        left: work.left,
+        top: work.top,
+        right: work.right,
+        bottom: work.bottom,
+    };
+    let (x, y) = layout::panel_position(orb_area, work_area, width, height, gap);
 
     let class = win::wide("FloatLitePanel");
     let title = win::wide("FloatLite");
+    log::info!("panel: creating window ({width}x{height} at {x},{y})");
     let hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         PCWSTR(class.as_ptr()),
@@ -136,25 +147,37 @@ unsafe fn open_inner(orb: HWND) -> Result<Panel, String> {
     .map_err(|err| format!("创建面板窗口失败：{err}"))?;
 
     let target = HwndTarget(hwnd);
-    let built = WebViewBuilder::new()
-        .with_html(include_str!("../frontend/dist/index.html"))
+    let builder = WebViewBuilder::new()
         .with_ipc_handler(|request| {
-            let Ok(payload) = serde_json::from_str::<serde_json::Value>(request.body()) else {
-                return;
-            };
-            match payload.get("cmd").and_then(serde_json::Value::as_str) {
-                Some("close") => win::push_event(win::Event::ClosePanel),
-                Some("ping") => win::push_event(win::Event::Ping),
-                Some("drag") => win::push_event(win::Event::DragPanel),
-                _ => {}
+            if let Some(command) = parse_command(request.body()) {
+                log::info!("ipc: {command:?}");
+                push_event(match command {
+                    Command::Close => Event::ClosePanel,
+                    Command::Ping => Event::Ping,
+                    Command::Drag => Event::DragPanel,
+                });
             }
         })
-        .build(&target);
-    match built {
-        Ok(webview) => Ok(Panel {
-            hwnd,
-            webview: Some(webview),
-        }),
+        .with_devtools(devtools || dev_url.is_some());
+    let content = match dev_url {
+        Some(url) => {
+            log::info!("panel: loading dev url {url}");
+            builder.with_url(url)
+        }
+        None => builder.with_html(include_str!("../../frontend/dist/index.html")),
+    };
+    match content.build(&target) {
+        Ok(webview) => {
+            log::info!("panel: webview ready");
+            #[cfg(debug_assertions)]
+            if devtools {
+                webview.open_devtools();
+            }
+            Ok(Panel {
+                hwnd,
+                webview: Some(webview),
+            })
+        }
         Err(err) => {
             let _ = DestroyWindow(hwnd);
             Err(format!("创建 WebView2 失败：{err}"))
@@ -170,7 +193,7 @@ pub(crate) unsafe extern "system" fn wndproc(
 ) -> LRESULT {
     match msg {
         WM_CLOSE => {
-            win::push_event(win::Event::ClosePanel);
+            push_event(Event::ClosePanel);
             LRESULT(0)
         }
         WM_DPICHANGED => {

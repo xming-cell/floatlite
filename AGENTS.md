@@ -26,22 +26,30 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1 -SkipInstall -Fast
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1
 Start-Process .\target\release\floatlite.exe
 & .\scripts\mem.ps1
+Get-Content "$env:LOCALAPPDATA\FloatLite\logs\floatlite.log" -Tail 20 -Encoding UTF8
+
+# 开发模式（仅 debug；另开终端 pnpm --dir frontend dev）
+cargo run -- --dev-url http://127.0.0.1:5173/
+cargo run -- --devtools
 ```
 
-注意：`frontend/dist/index.html` 被 `include_str!` 嵌入二进制，改前端后必须先 `pnpm --dir frontend build` 再 `cargo build`；`build.rs` 缺文件会直接报错。`check.ps1` 已把顺序串好。
+注意：`frontend/dist/index.html` 被 `include_str!` 嵌入二进制，改前端后必须先 `pnpm --dir frontend build` 再 `cargo build`；`build.rs` 缺文件会直接报错（即使使用 `--dev-url` 也一样）。`check.ps1` 已把顺序串好；`-Fast` 只跑 typecheck/检查/测试，不跑两个 build。`--dev-url` / `--devtools` 在 release 构建会被拒绝。日志默认写 `%LOCALAPPDATA%\FloatLite\logs\floatlite.log`。
 
 ## 目录地图
 
-- `src/main.rs` 入口、消息循环、`State`、托盘菜单、全局热键、事件分发、退出
-- `src/win.rs` wide/hinstance/register_class/error_box/load_icon、Event 与事件队列
-- `src/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）
-- `src/panel.rs` 面板窗口 + wry WebView2 生命周期 + IPC
-- `src/tray.rs` `Shell_NotifyIconW` 包装
+- `src/lib.rs` 库入口；`src/main.rs` 薄入口
+- `src/app.rs` 消息循环、`State`、托盘菜单、全局热键、事件分发、退出
+- `src/cli.rs` 参数解析（`--dev-url` / `--devtools` / `--log-file`）；`src/events.rs` 事件队列；`src/logging.rs` 文件日志
+- `src/core/` 纯函数：`geometry.rs`（悬浮球几何）、`layout.rs`（面板定位）、`ipc.rs`（命令白名单）
+- `src/platform/win.rs` wide/hinstance/register_class/error_box/load_icon；`src/platform/tray.rs` `Shell_NotifyIconW` 包装
+- `src/ui/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）；`src/ui/panel.rs` 面板窗口 + wry WebView2 生命周期 + IPC
 - `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML）
 - `assets/icon.ico` 内嵌图标；`scripts/gen_icon.py` 生成脚本
-- `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计
+- `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→面板可见延迟
 - `docs/shots/` 验收截图；`docs/decision-log.md`
 
 ## 一次会话一个切片
@@ -52,4 +60,4 @@ Start-Process .\target\release\floatlite.exe
 
 ## 当前状态
 
-切片 001（原生壳 + 可销毁面板骨架）已完成，tag `slice-001`。面板打开时的内存与启动延迟未达初始预算，已作为 002 的输入，见 `SLICES.md` / `LOG.md`。
+切片 001（原生壳 + 可销毁面板骨架）已完成，tag `slice-001`。002 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。面板打开时的内存与启动延迟仍未达初始预算，已作为 002 的输入，见 `SLICES.md` / `LOG.md`。

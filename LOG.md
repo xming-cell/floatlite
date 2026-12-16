@@ -41,3 +41,31 @@
   2. **原生快窗 + 短时挂起/超时销毁**：热键先 ≤150 ms 弹原生占位窗，面板关闭先隐藏挂起（`TrySuspend` + 修剪工作集，实现高频 ≤50 ms 秒开），空闲超时再彻底杀掉子进程；
   3. **算力下沉 Rust**：AI 对话状态/SSE/凭据、WGC/DXGI 截图、`Windows.Media.Ocr`、按需 ASR/LLM Worker 全部留在 Rust 原生层或短命子进程，WebView2 只当轻量显示器；
   4. **备选兜底**：若 002 实测开启内存仍超目标，再评估切换 Rust 原生 GPU UI 替代 WebView2。
+
+## 2026-12-16 · 002 前置 · 工具链与分层改造
+
+- 用时：约 1.5 小时（含 dev 模式、延迟实测）
+- 结果：完成；不是切片，未打 tag。
+- 交付：
+  - 门禁参数化：`scripts/check.ps1` 支持 `-SkipInstall/-FrontendOnly/-RustOnly/-Fast`（输出 `CHECK OK` / `FRONTEND OK` / `RUST OK` / `FAST OK`）；新增 `scripts/latency.ps1`（`-Iterations/-ThresholdMs/-Exe/-TimeoutMs/-Direct/-Json`，退出码 0/1，默认阈值 150 ms）。
+  - 开发模式：Vite `127.0.0.1:5173`；debug 构建 `--dev-url` / `--devtools`，release 构建拒绝；`window.ipc` 在 dev URL 下可用，HMR 生效。
+  - 文件日志：`log` + 自写 logger，默认 `%LOCALAPPDATA%\FloatLite\logs\floatlite.log`（`--log-file` 可覆盖）；记录启动阶段、热键、面板创建/显示/关闭、IPC 命令名。
+  - 分层：`src/lib.rs` + 薄 `src/main.rs`；`app.rs`（原 main 的事件循环/State）、`cli.rs`、`events.rs`、`logging.rs`、`core/{geometry,layout,ipc}.rs`、`platform/{win,tray}.rs`、`ui/{orb,panel}.rs`；纯函数加单元测试。
+
+### 实测证据
+- 完整门禁：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1` → 退出码 0，`CHECK OK`；`cargo test` 18 passed、0 failed；`cargo clippy --all-targets -- -D warnings` 通过。
+- 参数变体：`-SkipInstall -Fast` → `FAST OK`；`-SkipInstall -FrontendOnly` → `FRONTEND OK`；`-SkipInstall -RustOnly -Fast` → `FAST OK`；`-FrontendOnly -RustOnly` → 退出码 2。
+- 延迟（release，`latency.ps1`）：hotkey 5 次 997.6 / 1217.5 / 1248.1 / 1183.7 / 1126.7 ms，first 997.6、median 1183.7、p90 1248.1，threshold 150 → `LATENCY FAILED`、退出码 1，`floatlite` 残留 0；`-Direct -Json` 2 次 [1886.3, 1832.4]，median 1859.4，失败。仍作为 002 的输入。
+- dev 模式：Vite HTTP 200；debug exe `--dev-url http://127.0.0.1:5173/`，日志 `panel: creating window (630x900 at 1780,592)`、`loading dev url ...`、`webview ready 2170 ms`、`shown 2197 ms`；点击“测试 Rust 桥接”后日志 `ipc: Ping`，界面显示“Rust 桥接正常（JS → Rust → JS）”；改 `frontend/src/App.vue` 文案保存后约 2 s 面板更新（HMR），已还原；测试后进程与 Vite 后台已停止。
+- `--devtools`：debug exe 启动后热键，EnumWindows 找到 `DevTools - about:blank` 窗口；进程已杀。
+- release 拒绝 `--dev-url`：日志 `ERROR fatal: release 构建不支持 --dev-url（仅 debug 构建可用）`，错误框关闭后进程退出。
+
+### 教训 / 新坑（已写 TROUBLESHOOTING）
+1. `log` 0.4 的 `set_boxed_logger` 需要显式开启 `std` feature：`log = { version = "0.4.35", features = ["std"] }`。
+2. PowerShell 调 `PostThreadMessageW` 时 `wParam` 若签名成 `UIntPtr`，传整数会报无法从 Int32 转换；改用 `uint` 参数并传 `[uint32]$HOTKEY_ID`。
+3. 即使走 `--dev-url`，`build.rs` / `include_str!` 仍要求 `frontend/dist/index.html` 存在；dev 前先 build 一次。
+4. VSCode Live Server 不能编译 Vue SFC/TS；浏览器里没有 `window.ipc`，要用 Vite dev server + 壳的 `--dev-url`。
+
+### 遗留
+- 002 主切片尚未开工：热键→可见 ~1.0–1.5 s、打开面板内存、宿主关闭后 ~36 MB 私有提交仍待解决（见 `SLICES.md` / `SPEC.md`）。
+- 用户提出下一步希望尽早设计前端样式（尚未开始）。

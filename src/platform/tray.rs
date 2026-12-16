@@ -6,7 +6,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 
-use crate::win::{self, WM_APP_TRAY};
+use crate::platform::win::{self, WM_APP_TRAY};
 
 const TRAY_ID: u32 = 1;
 

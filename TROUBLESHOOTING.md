@@ -58,3 +58,19 @@
 ## 发送到 wry IPC 的中文/特殊字符异常
 
 - 约定：前端只用 `JSON.stringify({ cmd })` 发送白名单命令，Rust 侧用 `serde_json` 解析并只认 `close/ping/drag`；不要直接在 Rust 里拼 JS 字符串（`ping` 的 JS 是常量，无注入面）。
+
+## `log::set_boxed_logger` 编译失败（log 0.4）
+
+- 现象：只写 `log = "0.4.35"` 时编译报 `set_boxed_logger` 不可用/需要 `std` feature。
+- 修复：`Cargo.toml` 写 `log = { version = "0.4.35", features = ["std"] }`。
+
+## PowerShell 调 Win32 时 `[UIntPtr]` 无法从 Int32 转换
+
+- 现象：`latency.ps1 -Direct` 报 `Cannot convert the "1" value of type "System.Int32" to type "System.UIntPtr"`。
+- 修复：P/Invoke 签名的 `wParam` 直接用 `uint`（值 1 在 64 位上安全），PS 侧传 `[uint32]$HOTKEY_ID`；或者显式构造 `[UIntPtr]::new([uint64]$n)`。
+
+## 开发模式页面没有 `window.ipc` / Live Server 不行
+
+- 现象：浏览器直接开 Vite 页面，点“测试 Rust 桥接”提示“当前环境没有 IPC 通道”。
+- 原因：`window.ipc` 由 wry 的 WebView2 注入，只有常驻壳里的 WebView2 才有；VSCode Live Server 只会服务静态文件，不编译 Vue SFC / TypeScript。
+- 修复：用 `pnpm --dir frontend dev` 起 Vite，再以 debug exe `--dev-url http://127.0.0.1:5173/` 打开；release 构建会拒绝 `--dev-url`。
