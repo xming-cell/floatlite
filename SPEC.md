@@ -1,58 +1,124 @@
-# SPEC · 003 面板架构重构与启动/内存优化
+# SPEC · 004 AI 对话（草稿 · 待用户确认）
+
+> 状态：2026-12-17 已开启任务卡，分支 `slice-004`。以下是**设计草稿**：下方 Q1–Q8 未答复前不写实现代码；确认后把结论并入正文并删除本行。
+> 视觉基线：002（瓷白松石）；相关决策：D008 / D012 / D016。
 
 ## 一句话目标
-把 WebView2 面板迁出常驻壳：同 exe 的 `--panel` 子进程承载面板，热键/点击先显示原生快窗（QW-1/QW-3），再异步接续 WebView2；关闭后短时挂起保活，空闲超时彻底销毁子进程；补齐单实例、启动超时与失败兜底。
+让 FloatLite 真正能对话：接口配置、Windows 凭据、会话历史、HTTP 流式请求与 SSE 解析全部由 Rust 壳侧负责，WebView2 面板只按事件渲染；交付 002 已定的对话、历史、AI 配置三屏与标注「004 实现」的核心状态。
 
 ## 为什么现在做
-- 001 实测：热键→面板可见 1.3–2.0 s（中位 1183.7 ms，目标 ≤150 ms）；关闭后常驻壳 PrivateBytes 仍约 36 MB；打开面板时私有工作集约 114 MB、WorkingSet 388–408 MB。
-- 002 已定下瓷白松石视觉与 003 快窗规范（QW-1 加载 / QW-2 接续 / QW-3 失败兜底）；003 首次按稿落地快窗与空态界面。
-- 004 AI 对话需要常驻壳保持轻量，面板可独立销毁/重建；面板子进程也为崩溃隔离和后续裁剪 WebView2 参数留出边界。
+- 001/002/003 已把常驻壳稳定在约 12 MB WS / 2 MB Private（空闲销毁后），并锁定视觉基线与 `--panel` 子进程边界；004 是下一条「真正可用」的能力。
+- 002 已把 AI 配置（D012）、对话、历史、反馈与错误、内容排版画成稿并标注「004 实现」；本片 UI 直接按稿落地。
+- 004 同时是 D016 的复评触发点：先以 WebView2 承载富文本对话，完成后再复评打开面板内存与长文档体验。
 
-## 做什么
-1. **同 exe 双角色**：`--panel` 子进程。壳与子进程通过 stdin/stdout 行 JSON 交互（壳→子：`prepare{rect,dpi}` / `show` / `hide` / `quit`；子→壳：`ready` / `shown` / `close_requested` / `failed{message}`），`src/core/protocol.rs` 纯函数编解码 + 单元测试；子进程 `CREATE_NO_WINDOW`，stdout 读线程推事件到主线程队列。
-2. **壳不承载 WebView2**：壳只保留原生快窗、悬浮球、托盘、热键；启动时 `ImmDisableIME` 避免第三方输入法注入常驻壳；单实例互斥体 `Local\FloatLite.Shell`，第二实例唤醒已有实例打开面板后退出（`WM_APP_OPEN`）。
-3. **原生快窗**（`FloatLiteQuick`，新增 `src/ui/quick.rs`）：按 002 的 QW-1/QW-3 用 Win32 GDI 自绘（20px 圆角 `SetWindowRgn`、按 DPI 缩放、细描边、瓷白松石 token 映射）；加载态包含 spinner、标题、快捷键提示；失败态包含“面板内容未能加载”提示、重试 / 查看日志 / 退出 FloatLite 按钮，所有操作不依赖 WebView。
-4. **面板子进程**（`src/panel_child.rs`，取代旧 `src/ui/panel.rs`）：独立窗口（圆角 region）；wry + WebView2；内嵌前端改用自定义协议 `floatlite://localhost/index.html`（替代 `with_html`）；裁剪浏览器参数（关闭后台联网/更新/扩展/sync/崩溃上报等）；隐藏时 `TrySuspend` + `EmptyWorkingSet` 修剪工作集；关闭空闲超时后退出。
-5. **生命周期**：打开 → 快窗立即显示 + 拉起子进程并 `prepare` → 子进程 `ready`/`shown` 后收起快窗；热键/关闭 → 子进程隐藏并挂起 → 默认空闲 180 s（`--panel-idle-seconds`，0..=3600）销毁子进程，壳存活；超时前重开复用现有子进程，之后重新拉起。子进程失败/退出 → 壳清理并在快窗显示错误态（可重试、查看日志、退出）；启动超过 10 s 未 ready 也按失败处理（启动超时）。
-6. **前端按稿**：`frontend/src/App.vue` 重写为骨架屏（QW-2）→ 就绪空态（empty.html 视觉，标题栏/新会话输入区/状态栏），`main.ts` 引入 `design/kit.css`；移除旧的 Draft 协议与 `__floatliteDraft`；`__floatliteShown` 后至少保留 180 ms 骨架屏再切就绪；保留标题栏拖动、关闭、Esc、输入聚焦。
-7. **脚本与测试**：`latency.ps1` 默认窗口类改为 `FloatLiteQuick`（测快窗首帧）；`--panel-idle-seconds` 解析、协议编解码等单元测试（18 → 27 个）；无残留子进程；失败兜底与单实例实测。
+## 方案取向（待选；推荐的已标注，可被用户否决）
+
+### A. 流式 HTTP 传输
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **A1 WinHTTP（推荐）** | 系统 TLS / 代理 / HTTP2 协商，不引入异步运行时，壳内存与二进制增量小；需写 Win32 绑定、取消与读取循环 | 倾向 004 采用 |
+| A2 reqwest(blocking) + rustls | 生态成熟、代码少；引入 tokio/hyper/rustls，二进制与内存上升，还要处理根证书 | 备选 |
+| A3 独立 AI worker 子进程 | 隔离/崩溃恢复最好；凭据与历史要跨进程，生命周期和 IPC 复杂，005 的 worker 才规划本地推理 | 004 不采用 |
+
+### B. 历史存储
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **B1 每会话一个 JSON 文件（推荐）** | 无新依赖，删除/损坏隔离好；列表与搜索读取目录，普通用量足够；后续可换 SQLite | 倾向 004 采用 |
+| B2 SQLite（rusqlite bundled） | 查询与索引强、单文件；新增 C 编译依赖，二进制变大 | 备选 |
+| B3 单个大 JSON | 实现最简单；每次全量重写，一个损坏影响全部历史 | 不采用 |
+
+### C. Markdown 渲染
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **C1 markdown-it（`html: false`）+ 围栏代码纯文本（推荐）** | 成熟、安全边界清晰，覆盖标题/表格/引用/列表/链接/代码块；bundle 增加少量体积 | 倾向 004 采用 |
+| C2 自写轻量解析器 | 无新依赖、包小；表格/引用/链接等边界容易出错，XSS 风险高 | 不采用 |
+| C3 完整 Markdown + 语法高亮（highlight.js） | 视觉更丰富；bundle 与 WebView2 内存上升 | 留 004b |
+
+### D. 密钥输入
+| 方案 | 取舍 | 结论 |
+|---|---|---|
+| **D1 Rust 原生模态密码框（推荐）** | WebView 永远不接触密钥，可贴合瓷白松石视觉；需自建 Win32 编辑框与模态消息循环 | 倾向 004 采用 |
+| D2 Windows 系统凭据对话框 | 实现少；面向账户密码而非 API Key，文案与体验不匹配 | 备选 |
+| D3 WebView 输入后经 IPC 传密钥 | 违反硬规则（密钥不进前端 / IPC） | 排除 |
+
+## 做什么（拟）
+1. **AI 引擎（Rust 壳内）**
+   - 配置：接口类型（拟仅「OpenAI 兼容（流式）」）、接口地址、模型名；存 `%LOCALAPPDATA%\FloatLite\config.json`（无密钥）。保存前校验：只接受 http/https、拒绝 URL 内嵌用户名/密码、限制长度、去掉末尾斜杠；接口地址按 base URL 处理（`{base}/chat/completions`，若已填完整 `/chat/completions` 端点则直接使用并从同一地址推导 `/models`）。
+   - 密钥：Windows 凭据管理器（`CredWriteW` / `CredReadW` / `CredDeleteW`，generic credential）；只有 Rust 读写；不进前端 / IPC / 配置 / 历史 / 日志。拟用独立 target 名 `FloatLite/AI-API-Key`。
+   - 请求：`POST {base}/chat/completions`，`stream: true`，消息为当前会话上下文；SSE 增量解析：跨 chunk 的 UTF-8 多字节、半行缓冲、`data:` 多行拼接、注释行、`[DONE]`、`finish_reason`、`error` 负载、非 2xx 的 JSON 错误。支持停止 / 取消；同一时刻只允许一个活动请求。
+   - 传输：按方案 A 定稿（推荐 WinHTTP，`Win32_Networking_WinHttp`）；请求在独立线程/线程池执行，事件经现有事件队列回主线程，不阻塞窗口消息循环。
+   - 状态机：未配置 / idle / streaming / stopping / done / error / interrupted；错误映射为一行原因 + 一个动作（未配置、401/403 密钥无效、429 限流 + 倒计时、网络 / 超时 / 连接中断、其它），不显示堆栈 / 请求 ID / 原始 JSON；错误保留输入与已生成内容。
+   - 测试连接：使用当前表单值 + 已存凭据，不保存配置；拟 `GET {base}/models` 校验密钥并检查模型存在，返回模型、耗时、TLS 证书有效；失败保留输入并给具体原因。若服务不支持 `/models` 的兜底策略见 Q2。
+2. **会话与历史（Rust 壳内）**
+   - 首次发送即创建会话；消息分 user / assistant，assistant 带状态（streaming / done / error / interrupted）与时间；标题拟取首条用户消息压缩后的前 20 字（若支持重命名见 Q6）。
+   - 持久化：按方案 B 定稿（推荐 `%LOCALAPPDATA%\FloatLite\history\` 下每个会话一个 JSON 文件，原子写：临时文件 + 替换）；只存会话标题 / 时间 / 消息与状态，不存密钥、请求头或原始 HTTP 响应；损坏文件跳过并记日志。
+   - 列表（按最近时间）、打开、本地搜索（标题 + 正文，Rust 过滤，不调用模型 / 不联网）、重命名、单条删除、清空全部（二次确认）；删除只影响历史，不动配置与凭据。范围见 Q6。
+   - 壳保存「当前会话 / 生成中状态」；面板隐藏、空闲销毁或重建子进程后，重开时从壳快照恢复（S1 恢复状态）；生成中的请求继续或取消见 Q5。
+3. **协议与前端**
+   - 扩展 `src/core/protocol.rs` 的行 JSON 协议（保持严格字段校验、长度上限、单测）：
+     - 前端→子进程：沿用 `close` / `ping` / `drag`，新增对话（发送 / 停止 / 重试 / 重新生成）、历史（列表 / 搜索 / 打开 / 重命名 / 删除 / 清空）、配置（读取 / 保存 / 测试连接 / 触发设置密钥）。复制与渲染类交互不经过壳。
+     - 子进程→壳：`command`（携带上述扩展命令）与现有生命周期事件。
+     - 壳→子进程：现有 `prepare` / `show` / `hide` / `quit`，新增状态快照与事件（`chat_delta` / `chat_done` / `chat_error` / `history_*` / `config_*` / 凭据状态变化）。字段在实现前定稿。
+   - 前端（Vue 3）：按 002 稿实现对话屏（空态、恢复骨架、流式、错误行内重试、停止、复制 Toast、重新生成、长对话回到底部等，范围见 Q6）、历史屏（搜索 / 分组 / 空态 / 确认）、AI 配置屏（接口类型 / 地址 / 模型、凭据状态、设置密钥…、测试连接三态、保存、尚未测试）；标题栏 / 状态栏文案按稿。
+   - 密钥：`设置密钥…` 触发按方案 D 定稿的原生模态密码输入（WebView 永远收不到按键或密钥）；输入后直接写入 Windows 凭据管理器并回传「已保存」状态（无密钥）。是否提供清除密钥见 Q3。
+   - Markdown：按方案 C 定稿（推荐 markdown-it，HTML 关闭）；安全渲染标题 / 段落 / 粗斜体 / 行内代码 / 围栏代码块（语言标签 + 复制）/ 引用 / 列表 / 表格 / 链接 / 分隔线；不执行原始 HTML 与脚本、不加载远程资源，拒绝 `javascript:` 等链接。语法高亮是否纳入见 Q6。
+   - 加号菜单「上传文件或图片 / 截图提问」为 005 预留：004 中禁用或提示「将在 005 提供」，不弹文件选择、不发请求。
+4. **测试与证据**
+   - 单测：SSE 解析（分块 / UTF-8 拆字 / 多行 data / 注释 / [DONE] / 错误）、配置 URL 校验、历史存取与搜索、协议往返、错误映射、上下文拼装等；不把真实密钥写进测试。
+   - 本地 mock SSE 服务跑通端到端流式（可在无外网时验收）；真机 OpenAI 兼容服务在用户录入真实密钥后手测。
+   - 完整 `scripts/check.ps1` → `CHECK OK`；`mem.ps1` 对比 003 基线；空闲销毁后无面板 / msedgewebview2 残留；密钥不出现于仓库、构建产物、日志、历史、配置与 DevTools 可见文本。
 
 ## 不做什么
-- 不接 AI 对话 / SSE / 历史持久化 / 设置（004）；不接截图 / OCR / ASR / LLM worker（005）；不做全系统划词（006）。
-- 不重画悬浮球（仍为 001 的蓝色三点）；不改托盘菜单项；不做主题切换、热键录制、首次引导。
-- 不向 exe 嵌入 RT_ICON 资源（环境无 rc.exe，仍遗留）；不改桌面/开始菜单快捷方式。
-- 不把面板改成纯 Rust 原生聊天 UI；本片继续用 WebView2 作为面板渲染器。
-- 不改变 420×600 逻辑尺寸、悬浮球定位/工作区夹紧规则；不新增外部字体、图片、CDN 或 UI 组件库。
+- 005：截图 / OCR / ASR / 本地 LLM worker、附件上传与图片理解；加号菜单两项只是占位。006：全系统划词。
+- 设置扩展：外观 / 主题 / 热键录制 / 语言 / 导出历史 / 更新 / 退出确认 / 完整设置首页（若 Q6 选择最小设置入口只到 AI 配置）；首次引导。
+- 不重画悬浮球、不嵌入 RT_ICON、不创建快捷方式、不做多显示器支持（已记入 `docs/issues/`）。
+- 不做多服务商适配（Anthropic / Responses API 等，除非 Q1 选全做）、账户登录、用量计费、云同步、跨设备。
+- 不做自动摘要 / 自动裁剪上下文 / token 计费显示（默认发当前会话全部消息，超长由服务端报错并提示，见 Q7）；不做语法高亮（除非 Q6 纳入）。
+- 不把面板改成纯 Rust UI；不改 420×600 尺寸与现有热键 / 拖拽 / 关闭行为；不引入 CDN / 远程字体 / 远程资源。
+- 不并发多个生成：同一时刻只允许一个活动请求（新发送在生成中禁用；停止后再发）。
+
+## 待用户确认（阻塞实现）
+- **Q1 接口范围**：004 只支持 OpenAI 兼容 `POST {base}/chat/completions` + SSE 流式吗？接口类型下拉暂只有这一项？Anthropic / Responses API 等以后再说？
+  - 默认：只做上述一种；接口类型存固定值，为将来扩展预留字段。
+- **Q2 测试连接**：用 `GET {base}/models` 校验密钥 + 模型存在（不耗 token），还是允许 `/models` 不存在时回退到最小 `chat/completions`（max_tokens=1，会消耗少量 token）？HTTP 明文地址的「证书有效」如何展示？
+  - 默认：GET /models 为主；404/405 时回退最小 chat 请求；HTTP 显示「未使用 HTTPS」。
+- **Q3 密钥输入**：`设置密钥…` 用 Rust 原生密码输入模态（WebView 不接触密钥），是否接受？是否同时提供「清除密钥…」（确认后删除凭据，不删配置 / 历史）？
+  - 默认：自绘原生密码框；提供清除密钥，二次确认。
+- **Q4 历史存储**：历史默认落盘并跨重启保留、本地明文 JSON（每会话一个文件）、Rust 负责读写与搜索；还是 SQLite？删除 / 清空是否只删历史、不动凭据与配置？
+  - 默认：每会话一个 JSON 文件 + 本地明文；只删历史。
+- **Q5 生成中关闭面板**：隐藏 / 关闭面板时，回答继续在壳内生成到结束并落库，还是立即取消？空闲 180 s 销毁的只是面板子进程，生成线程不随之终止（重开恢复）。
+  - 默认：继续生成；用户可在面板内「停止」。
+- **Q6 004 UI 范围**：是否一次实现 002 中所有「004 实现」的交互？包括历史搜索 / 重命名 / 单条删除、消息复制 / 重新生成 / 更多菜单（复制 Markdown / 纯文本 / 导出文本）/ 编辑 / 删除、长对话「N 条新回复」、语法高亮等。还是先做核心闭环，把细节留到 004b / issues？
+  - 默认建议：核心闭环先做——AI 配置（密钥 / 测试 / 保存）、流式对话（停止 / 错误重试 / 重新生成 / 复制 / Markdown 标题 / 引用 / 表格 / 代码块）、历史（列表 / 打开 / 搜索 / 单条删除 / 清空确认）、新建会话 / 恢复、简单「回到底部」；消息编辑 / 删除、更多菜单里的导出、会话重命名、语法高亮、「N 条新回复」留到 004b 或 issues。设置齿轮拟直接进 AI 配置页，不展示不可用入口。
+- **Q7 上下文策略**：每轮把当前会话全部历史消息发给模型，不做自动截断 / 摘要；超长时提示错误（可新建会话）。可以吗？
+  - 默认：全部发送，不自动裁剪。
+- **Q8 待报的 bug 清单**：你提到的「还有一些 bug」尚未列出。请给现象、步骤、期望，最好带截图 / 时间；我们按 `docs/issues/` 建档后再排期。
 
 ## 验收与证据
+实现完成时填「结果 / 证据」；草稿阶段均为待做。
+
 | # | 验收项 | 预期 | 结果 | 证据 |
 |---|--------|------|------|------|
-| 1 | 壳不承载 WebView2 | 空闲壳 1 进程、`webview2=0`；关闭/销毁后无残留 | ✅ | `mem.ps1`：空闲壳 WS 10.89 MB / Private 1.64 MB；打开面板时 `mem.ps1` 显示壳 + 子进程 + 6 个 msedgewebview2；空闲超时销毁后仅剩壳 WS 12.46 MB / Private 2.04 MB、`webview2=0`。 |
-| 2 | 快窗首帧延迟 | 热键→快窗可见 ≤150 ms | ✅ | `latency.ps1 -Direct -Iterations 9 -Json`：首帧 30.1 ms、中位 2.5 ms、p90 30.1 ms、pass=true；热键模式 5 次：首帧 23.1 ms、中位 12.6 ms、p90 23.1 ms、pass=true。 |
-| 3 | 冷打开接续 | 快窗立即可见，WebView2 随后接续，骨架屏可见 | ✅ | 冷打开日志：child spawned → child initialized 372 ms → prepare → page load → webview ready 426 ms → child ready → shown 16 ms，全程约 0.45 s；截图 `docs/shots/003-quick.png`（QW-1）、`003-panel.png`（空态）、`003-panel-hot.png`（热重开）。 |
-| 4 | 挂起与空闲销毁 | 隐藏后挂起；空闲超时杀子进程与全部 msedgewebview2，壳存活 | ✅ | `--panel-idle-seconds 2` 实测：隐藏后 1 s 仍有 7 进程（壳 WS 1.43 MB）；约 3.5 s 后仅 1 个 floatlite 进程、`webview2=0`；日志 `panel: suspended (generation 2)` → `panel: destroying child pid=22800 (idle timeout)` → `panel: quit requested` → `panel: exiting`。 |
-| 5 | 失败兜底 | WebView2 初始化失败时壳不崩、显示 QW-3、可重试/查看日志/退出 | ✅ | 设 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向不存在目录：日志 `ERROR panel: fatal: 创建 WebView2 失败：… HRESULT(0x80070002)`、`panel: child failed`、`panel: aborting child pid=… (child failed)`；截图 `docs/shots/003-error.png`；无子进程残留。真实鼠标点击“重试”→ `panel: retry requested` → 再次 spawn → 再次失败；点击“退出 FloatLite”→ 壳退出码 0、日志 `shell: shutdown complete`。 |
-| 6 | 单实例 | 第二实例唤醒已有实例后退出 | ✅ | 第二实例日志 `shell: existing instance detected, wake_sent=true` 并退出（exit 0）；原壳收 `shell: wake requested by another instance` 后打开面板。 |
-| 7 | 界面视觉按稿 | 快窗/空态/失败态与 002 视觉基线一致 | ✅ | `docs/shots/003-quick.png`、`003-panel.png`、`003-panel-hot.png`、`003-error.png` 已目视核对（630×900@144DPI）。 |
-| 8 | 门禁 | 完整 `scripts/check.ps1` 退出 0 且输出 `CHECK OK` | ✅ | 2026-12-17 最终运行：27 tests passed、fmt/clippy 通过、前端 dist 110.59 kB / gzip 36.07 kB、release 构建 8.14 s → 退出码 0、`CHECK OK`。 |
+| 1 | 流式对话 | 配置后可发送；增量显示；生成中可停止并保留已生成内容；错误可重试且不清空输入 | 待做 | 真机 / mock 截图、日志、时序记录 |
+| 2 | 密钥安全 | 设置后凭据管理器可读；仓库 / 构建产物 / 日志 / 历史 / 配置 / 前端可见文本无密钥；测试失败不回显密钥 | 待做 | 搜索记录、凭据管理器状态、DevTools 检查 |
+| 3 | 测试连接三态 | 进行中 / 成功（模型 · 延迟 · 证书）/ 失败（一句原因 + 重试）且不保存配置 | 待做 | 截图、mock 响应、真机结果 |
+| 4 | 历史 | 跨重启保留；本地搜索不联网；删除 / 清空需确认；只删历史 | 待做 | 重启前后截图、进程网络检查 |
+| 5 | 面板重建恢复 | 生成中 / 隐藏 / 空闲销毁后重开显示正确状态；无残留子进程 | 待做 | 日志、`mem.ps1`、截图 |
+| 6 | Markdown 安全 | 原始 HTML / 脚本不执行；危险链接被拒；代码块可复制；不加载远程资源 | 待做 | 单测、注入样例、DevTools 网络检查 |
+| 7 | 门禁 | `scripts/check.ps1` 退出 0 且输出 `CHECK OK` | 待做 | 输出记录、测试数量 |
+| 8 | 内存与视觉 | 常驻壳不回归（对比 003 基线）；按 002 稿目视核对 | 待做 | `mem.ps1`、截图、D016 复评记录 |
 
-### 内存实测（2026-12-17，2560×1600@144DPI，release）
-- 空闲壳：1 进程、WS 10.89 MB、Private 1.64 MB、`webview2=0`。
-- 打开面板：7 进程（壳 + 子进程 + 6 个 msedgewebview2）、WS 399.96 MB、Private 192.82 MB（面板子进程 WS 20.99 MB / Private 3.2 MB）。
-- 关闭挂起后：WS 334.77 MB、Private 190.67 MB（挂起只修剪工作集，Private 不回落）；热重开：WS 376.3 MB、Private 202.82 MB。
-- 空闲超时销毁后：1 进程、WS 12.46 MB、Private 2.04 MB、`webview2=0`（壳存活）。
-
-**结论**：启动延迟与常驻/空闲内存目标达成；面板打开期间的内存仍以 WebView2/msedgewebview2 为主，未达到 ≤80 MB 的初始预算。003 保留 WebView2 面板子进程方案（空闲超时即彻底销毁），不在本片切纯 Rust 原生 UI；复评触发点见 D016 与 `SLICES.md` 004。
-
-## 涉及文件
-- 新增：`src/panel_host.rs`（子进程管理与 stdio 线程）、`src/panel_child.rs`（`--panel` 进程：窗口、WebView2、协议、挂起）、`src/core/protocol.rs`（协议编解码）、`src/ui/quick.rs`（原生快窗）、`docs/shots/003-{quick,panel,panel-hot,error}.png`。
-- 删除：`src/ui/panel.rs`（旧壳内 WebView2 面板）。
-- 更新：`src/app.rs`（快窗/子进程调度、失败兜底、重试/退出/查看日志/启动超时、单实例、IME）、`src/cli.rs`（`--panel`、`--panel-idle-seconds`）、`src/events.rs`、`src/lib.rs`、`src/ui/mod.rs`、`src/core/{mod,layout}.rs`、`src/platform/win.rs`、`frontend/src/{App.vue,main.ts,env.d.ts}`、`scripts/latency.ps1`、`Cargo.toml` / `Cargo.lock`、`docs/shots/`、根文档 `README.md` / `AGENTS.md` / `SLICES.md` / `SPEC.md` / `LOG.md` / `TROUBLESHOOTING.md` / `DEV.md`、`docs/decision-log.md`（D016）。
+## 涉及文件（预计）
+- 新增：`src/ai/`（配置、凭据、历史、HTTP 传输、SSE 解析、对话状态机；具体拆分在实现前定稿）、前端拆分出的视图 / 组件与 Markdown 渲染（如果引入解析库，更新 `frontend/package.json` / lockfile）。
+- 更新：`src/core/{protocol,ipc}.rs`、`src/panel_host.rs`、`src/panel_child.rs`、`src/app.rs`、`src/events.rs`、`src/cli.rs`（如需要）、`src/platform/win.rs`（原生输入框 / 窗口辅助）、`Cargo.toml`（WinHTTP / Credentials features 或其它依赖）、`frontend/src/`、根文档与 `docs/`。
+- 不改：`docs/issues/` 中 003 遗留项的实现（除 004 复评记录外）；不碰 006。
 
 ## 风险 / 遗留
-1. 面板打开期间 WebView2 内存仍高（私有 ~192.8 MB、WS ~400 MB）；如果 004 对话/长文档体验仍无法接受，再评估纯 Rust 原生 UI 或其他渲染方案。
-2. `--dev-url` / `--devtools` 仍仅 debug 支持；dev 模式最终在面板子进程中生效，需继续通过 `cargo run -- --dev-url ...` 验证。
-3. exe 文件图标（RT_ICON）与悬浮球视觉尚未按 002 更新；快捷方式未创建。
-4. 挂起只修剪工作集，Private 内存不回落；依赖 180 s 空闲超时销毁子进程回收。
-5. 依赖系统 WebView2 Runtime；初始化失败时走快窗失败兜底，但功能不可用。
-6. 子进程日志与壳共用同一日志文件，日志中 `panel:` / `shell:` 前缀区分来源。
+1. **范围大**：对话 + 历史 + AI 配置三屏，加上 Markdown 与原生密钥输入；按 Q6 决定是否拆分，避免一个切片无限膨胀。
+2. **兼容性**：OpenAI 兼容服务千差万别（base URL 是否含 `/v1`、`/models` 是否存在、错误 JSON 形态、429 `Retry-After`、SSE chunk 边界）；解析与错误映射要保守、可测试。
+3. **传输**：WinHTTP 的 HTTP/2 协商、代理与 TLS 行为需实测；若改用 reqwest/rustls 会增加编译产物与内存，开工前再确认。
+4. **安全**：模型输出与「接口地址 / 模型名」按不可信数据处理；Markdown 禁 HTML、禁远程加载；密钥绝不进入 WebView、IPC、日志、历史、配置、崩溃输出。
+5. **上下文与费用**：不自动截断可能触发上下文超限；长对话每次请求携带全部历史，费用与延迟随轮数增长，留待后续优化。
+6. **本地历史隐私**：历史按明文 JSON 存本机用户目录；需要更严保护（加密 / 掩码 / 自动清理）时另立决策。
+7. **内存**：加入 WinHTTP / 历史后需复测常驻壳与打开面板内存；004 完成后按 D016 复评 WebView2 方案。
+8. **验收依赖**：真实服务验收需要用户在原生输入流程里录入可用密钥；不写入仓库或对话记录。无外网时以本地 mock SSE 服务作为可复验兜底。
