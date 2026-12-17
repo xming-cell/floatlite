@@ -1,37 +1,51 @@
+use std::path::PathBuf;
 use std::ptr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
-use windows::Win32::System::Threading::GetCurrentProcess;
-use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+use windows::Win32::Foundation::{
+    GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
+use windows::Win32::UI::HiDpi::{
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::Ime::ImmDisableIME;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-    DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, PostMessageW, PostQuitMessage,
-    SetForegroundWindow, TrackPopupMenu, TranslateMessage, HICON, MF_SEPARATOR, MF_STRING, MSG,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_DESTROY, WM_HOTKEY,
-    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WS_OVERLAPPED,
+    AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos,
+    GetMessageW, GetWindowRect, GetWindowThreadProcessId, KillTimer, PostMessageW, PostQuitMessage,
+    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, MF_SEPARATOR,
+    MF_STRING, MSG, SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE,
+    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
 };
 
 use crate::cli::Cli;
 use crate::events::{pop_event, push_event, Event};
 use crate::logging;
+use crate::panel_child;
+use crate::panel_host::PanelHost;
 use crate::platform::{tray, win};
-use crate::ui::{orb, panel};
+use crate::ui::{orb, quick::QuickWindow};
 
 const HOTKEY_ID: i32 = 1;
+const TIMER_ID: usize = 1;
 const MENU_OPEN: u32 = 1;
 const MENU_QUIT: u32 = 2;
+const MUTEX_NAME: &str = "Local\\FloatLite.Shell";
 const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
+/// 子进程从启动到 WebView2 报 ready 的最长容忍时间；超过就按失败兜底处理，避免快窗无限转圈。
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// 进程入口：解析参数、初始化日志，然后进入壳的主流程。
+/// 进程入口：解析参数、初始化日志，然后进入壳的主流程或 `--panel` 子进程流程。
 pub fn run_from_env() {
     let started = Instant::now();
     let cli = match Cli::parse_env() {
@@ -41,18 +55,34 @@ pub fn run_from_env() {
             return;
         }
     };
-    match logging::init(cli.log_file.clone(), started) {
-        Ok(path) => log::info!("shell: log file {}", path.display()),
-        Err(err) => win::error_box("FloatLite", &format!("初始化日志失败：{err}")),
-    }
-    if let Err(err) = run(cli) {
+    let panel_mode = cli.panel;
+    let log_path = match logging::init(cli.log_file.clone(), started) {
+        Ok(path) => {
+            log::info!("shell: log file {}", path.display());
+            Some(path)
+        }
+        Err(err) => {
+            if panel_mode {
+                log::warn!("panel: 初始化日志失败：{err}");
+            } else {
+                win::error_box("FloatLite", &format!("初始化日志失败：{err}"));
+            }
+            None
+        }
+    };
+    if let Err(err) = run(cli, log_path) {
         log::error!("fatal: {err}");
-        win::error_box("FloatLite", &err);
+        if !panel_mode {
+            win::error_box("FloatLite", &err);
+        }
     }
 }
 
-fn run(cli: Cli) -> Result<(), String> {
+fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
     cli.check_runtime_support()?;
+    if cli.panel {
+        return panel_child::run(cli);
+    }
     if let Some(url) = &cli.dev_url {
         log::info!("shell: dev mode, url={url}");
     }
@@ -60,12 +90,25 @@ fn run(cli: Cli) -> Result<(), String> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
+    let mutex_name = win::wide(MUTEX_NAME);
+    let _mutex = unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) }
+        .map_err(|err| format!("创建单实例互斥体失败：{err}"))?;
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        let woke = wake_existing_instance();
+        log::info!("shell: existing instance detected, wake_sent={woke}");
+        return Ok(());
+    }
+
+    // 壳只画快窗、不承载聊天输入：禁用壳进程的输入法，避免第三方 IME（如搜狗 35 MB）注入常驻壳后永不卸载；
+    // 面板子进程不受影响，IME 只在 WebView2 所在进程里加载。
+    let ime_disabled = unsafe { ImmDisableIME(0) }.as_bool();
+    log::info!("shell: ime disabled in shell, ok={ime_disabled}");
+
     let hinstance = win::hinstance();
     let icon = win::load_icon(ICON_BYTES).ok_or_else(|| "解析 assets/icon.ico 失败".to_string())?;
 
     win::register_class("FloatLiteControl", Some(ctrl_wndproc), icon, hinstance)?;
     win::register_class("FloatLiteOrb", Some(orb::wndproc), icon, hinstance)?;
-    win::register_class("FloatLitePanel", Some(panel::wndproc), icon, hinstance)?;
 
     let class = win::wide("FloatLiteControl");
     let title = win::wide("FloatLite");
@@ -108,17 +151,27 @@ fn run(cli: Cli) -> Result<(), String> {
         )
         .is_ok()
     };
-    log::info!("shell: windows ready (tray={tray_added}, hotkey={hotkey_ok})");
+    let timer_ok = unsafe { SetTimer(Some(ctrl_hwnd), TIMER_ID, 1000, None) != 0 };
+    log::info!("shell: windows ready (tray={tray_added}, hotkey={hotkey_ok}, timer={timer_ok})");
 
+    let idle_timeout = Duration::from_secs(cli.panel_idle_seconds);
     let mut state = State {
         ctrl_hwnd,
         orb_hwnd,
-        panel: None,
+        quick: None,
+        host: None,
+        open: false,
+        hidden_at: None,
         icon,
         tray_added,
         hotkey_ok,
-        dev_url: cli.dev_url,
-        devtools: cli.devtools,
+        timer_ok,
+        hinstance,
+        cli,
+        main_thread: unsafe { GetCurrentThreadId() },
+        idle_timeout,
+        opened_at: None,
+        log_path,
     };
 
     let mut msg = MSG::default();
@@ -148,15 +201,39 @@ fn run(cli: Cli) -> Result<(), String> {
     Ok(())
 }
 
+fn wake_existing_instance() -> bool {
+    unsafe {
+        let class = win::wide("FloatLiteControl");
+        let title = win::wide("FloatLite");
+        let Ok(hwnd) = FindWindowW(PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr())) else {
+            return false;
+        };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != 0 {
+            let _ = AllowSetForegroundWindow(pid);
+        }
+        PostMessageW(Some(hwnd), win::WM_APP_OPEN, WPARAM(0), LPARAM(0)).is_ok()
+    }
+}
+
 struct State {
     ctrl_hwnd: HWND,
     orb_hwnd: HWND,
-    panel: Option<panel::Panel>,
+    quick: Option<QuickWindow>,
+    host: Option<PanelHost>,
+    open: bool,
+    hidden_at: Option<Instant>,
+    opened_at: Option<Instant>,
+    log_path: Option<PathBuf>,
     icon: HICON,
     tray_added: bool,
     hotkey_ok: bool,
-    dev_url: Option<String>,
-    devtools: bool,
+    timer_ok: bool,
+    hinstance: windows::Win32::Foundation::HINSTANCE,
+    cli: Cli,
+    main_thread: u32,
+    idle_timeout: Duration,
 }
 
 impl State {
@@ -164,73 +241,294 @@ impl State {
         match event {
             Event::TogglePanel => {
                 log::debug!("event: TogglePanel");
-                if self.panel.is_some() {
-                    self.close_panel();
+                if self.open {
+                    self.close_panel("toggle");
                 } else {
                     self.open_panel();
                 }
             }
-            Event::OpenPanel => self.open_panel(),
-            Event::ClosePanel => self.close_panel(),
-            Event::DragPanel => {
-                if let Some(panel) = &self.panel {
-                    panel.begin_drag();
+            Event::OpenPanel => {
+                log::debug!("event: OpenPanel");
+                self.open_panel();
+            }
+            Event::ClosePanel => {
+                log::debug!("event: ClosePanel");
+                self.close_panel("request");
+            }
+            Event::RetryPanel => self.retry_panel(),
+            Event::OpenLog => self.open_log(),
+            Event::ChildMessage { pid, message } => {
+                if self.host.as_ref().is_some_and(|host| host.pid() == pid) {
+                    self.handle_child(message);
                 }
             }
-            Event::Ping => {
-                if let Some(panel) = &self.panel {
-                    panel.ping();
+            Event::ChildExited { pid } => {
+                if self.host.as_ref().is_some_and(|host| host.pid() == pid) {
+                    log::warn!("panel: child exited pid={pid}");
+                    self.host = None;
+                    if self.open {
+                        self.hidden_at = None;
+                        self.opened_at = None;
+                        if let Some(quick) = &self.quick {
+                            quick.set_error();
+                        }
+                    }
                 }
             }
+            Event::Tick => self.tick(),
             Event::ShowMenu => self.show_menu(),
             Event::Quit => *running = false,
         }
     }
 
+    fn handle_child(&mut self, message: crate::core::protocol::ChildToShell) {
+        use crate::core::protocol::ChildToShell;
+        match message {
+            ChildToShell::Ready => {
+                if let Some(host) = self.host.as_mut() {
+                    host.ready = true;
+                }
+                log::info!("panel: child ready");
+                if self.open {
+                    if let Some(host) = self.host.as_mut() {
+                        let pid = host.pid();
+                        unsafe {
+                            let _ = AllowSetForegroundWindow(pid);
+                        }
+                        host.show();
+                    }
+                } else if let Some(host) = self.host.as_mut() {
+                    host.hide();
+                    self.hidden_at = Some(Instant::now());
+                }
+            }
+            ChildToShell::Shown => {
+                if self.open {
+                    if let Some(quick) = &self.quick {
+                        quick.hide();
+                    }
+                    self.hidden_at = None;
+                    self.opened_at = None;
+                    log::info!("panel: shown");
+                }
+            }
+            ChildToShell::CloseRequested => self.close_panel("panel"),
+            ChildToShell::Failed { message } => {
+                log::error!("panel: child failed: {message}");
+                self.fail_open("child failed");
+            }
+        }
+    }
+
     fn open_panel(&mut self) {
-        if self.panel.is_some() {
-            self.focus_panel();
+        if self.open {
             return;
         }
-        let started = Instant::now();
-        log::info!("panel: open begin");
-        match panel::Panel::open(self.orb_hwnd, self.dev_url.as_deref(), self.devtools) {
-            Ok(panel) => {
-                log::info!(
-                    "panel: webview ready in {} ms",
-                    started.elapsed().as_millis()
-                );
-                self.panel = Some(panel);
-                self.focus_panel();
-                log::info!("panel: shown in {} ms", started.elapsed().as_millis());
-            }
-            Err(err) => {
-                log::error!("panel: open failed: {err}");
-                win::error_box("FloatLite", &err);
+        if self.quick.is_none() {
+            match QuickWindow::create(self.hinstance) {
+                Ok(quick) => self.quick = Some(quick),
+                Err(err) => {
+                    log::error!("quick: create failed: {err}");
+                    win::error_box("FloatLite", &err);
+                    return;
+                }
             }
         }
-    }
-
-    fn focus_panel(&self) {
-        if let Some(panel) = &self.panel {
-            panel.focus();
-        }
-    }
-
-    fn close_panel(&mut self) {
-        if self.panel.is_none() {
-            return;
-        }
         let started = Instant::now();
-        log::info!("panel: close begin");
-        // drop 会先销毁 WebView2 控制器，再销毁面板窗口。
-        drop(self.panel.take());
-        // WebView2 退出后宿主堆里仍留有已释放但未归还 OS 的页面（私有提交约 30+ MB）。
-        // 主动修剪工作集，让常驻壳的私有工作集回到 1 MB 级；页面转入备用列表，内存压力下可回收。
+        let rect = self.panel_rect();
+        let dpi = unsafe { GetDpiForWindow(self.orb_hwnd).max(96) };
+        self.open = true;
+        self.hidden_at = None;
+        self.opened_at = Some(started);
+        if let Some(quick) = &self.quick {
+            quick.set_loading();
+            quick.show_at(rect, dpi);
+        }
+        log::info!(
+            "panel: open begin rect=({},{} {}x{}) dpi={dpi}",
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top
+        );
+        if self.host.is_none() {
+            match PanelHost::spawn(&self.cli, self.main_thread) {
+                Ok(host) => self.host = Some(host),
+                Err(err) => {
+                    log::error!("panel: spawn failed: {err}");
+                    self.opened_at = None;
+                    if let Some(quick) = &self.quick {
+                        quick.set_error();
+                    }
+                    return;
+                }
+            }
+        }
+        if let Some(host) = self.host.as_mut() {
+            host.prepare(rect, dpi);
+            if host.ready {
+                let pid = host.pid();
+                unsafe {
+                    let _ = AllowSetForegroundWindow(pid);
+                }
+                host.show();
+            }
+        }
+        log::debug!(
+            "panel: open dispatched in {} us",
+            started.elapsed().as_micros()
+        );
+    }
+
+    fn panel_rect(&self) -> crate::core::layout::Rect {
+        use crate::core::layout;
+        let mut orb_rect = RECT::default();
         unsafe {
-            let _ = EmptyWorkingSet(GetCurrentProcess());
+            let _ = GetWindowRect(self.orb_hwnd, &mut orb_rect);
         }
-        log::info!("panel: closed in {} ms", started.elapsed().as_millis());
+        let dpi = unsafe { GetDpiForWindow(self.orb_hwnd).max(96) };
+        let (width, height) = layout::panel_size(dpi);
+        let gap = layout::scale(dpi, layout::PANEL_GAP);
+        let mut work = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        unsafe {
+            let monitor = MonitorFromWindow(self.orb_hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                work = info.rcWork;
+            }
+        }
+        let (x, y) = layout::panel_position(
+            layout::Rect {
+                left: orb_rect.left,
+                top: orb_rect.top,
+                right: orb_rect.right,
+                bottom: orb_rect.bottom,
+            },
+            layout::Rect {
+                left: work.left,
+                top: work.top,
+                right: work.right,
+                bottom: work.bottom,
+            },
+            width,
+            height,
+            gap,
+        );
+        layout::Rect {
+            left: x,
+            top: y,
+            right: x + width,
+            bottom: y + height,
+        }
+    }
+
+    fn close_panel(&mut self, reason: &str) {
+        if !self.open {
+            return;
+        }
+        self.open = false;
+        self.opened_at = None;
+        if let Some(quick) = &self.quick {
+            quick.hide();
+        }
+        if let Some(host) = self.host.as_mut() {
+            host.hide();
+        }
+        self.hidden_at = Some(Instant::now());
+        log::info!(
+            "panel: closed ({reason}), idle timeout={}s",
+            self.idle_timeout.as_secs()
+        );
+        if self.idle_timeout.is_zero() {
+            self.destroy_host("idle timeout 0");
+        }
+    }
+
+    fn tick(&mut self) {
+        if self.open
+            && self
+                .opened_at
+                .is_some_and(|opened| opened.elapsed() >= STARTUP_TIMEOUT)
+        {
+            log::error!(
+                "panel: child startup timed out after {} ms",
+                STARTUP_TIMEOUT.as_millis()
+            );
+            self.fail_open("startup timeout");
+        }
+        if !self.open && self.host.is_some() {
+            if let Some(hidden_at) = self.hidden_at {
+                if hidden_at.elapsed() >= self.idle_timeout {
+                    self.destroy_host("idle timeout");
+                }
+            }
+        }
+    }
+
+    fn destroy_host(&mut self, reason: &str) {
+        if let Some(mut host) = self.host.take() {
+            log::info!("panel: destroying child pid={} ({reason})", host.pid());
+            host.shutdown();
+        }
+        self.hidden_at = None;
+    }
+
+    /// 失败兜底：立刻丢弃 host（Drop 强杀子进程及其 WebView2），原生快窗切到可重试的错误态。
+    fn fail_open(&mut self, reason: &str) {
+        if let Some(host) = self.host.take() {
+            log::warn!("panel: aborting child pid={} ({reason})", host.pid());
+            drop(host);
+        }
+        self.hidden_at = None;
+        self.opened_at = None;
+        if self.open {
+            if let Some(quick) = &self.quick {
+                quick.set_error();
+            }
+        }
+    }
+
+    fn retry_panel(&mut self) {
+        if !self.open {
+            return;
+        }
+        log::info!("panel: retry requested");
+        if let Some(host) = self.host.take() {
+            log::warn!("panel: aborting child pid={} (retry)", host.pid());
+            drop(host);
+        }
+        self.open = false;
+        self.hidden_at = None;
+        self.open_panel();
+    }
+
+    fn open_log(&mut self) {
+        let path = self
+            .log_path
+            .clone()
+            .unwrap_or_else(logging::default_log_path);
+        let op = win::wide("open");
+        let file = win::wide(&path.to_string_lossy());
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(op.as_ptr()),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        let ok = result.0 as isize > 32;
+        log::info!("shell: open log {} ok={ok}", path.display());
     }
 
     fn show_menu(&mut self) {
@@ -266,7 +564,12 @@ impl State {
     }
 
     fn shutdown(&mut self) {
-        self.close_panel();
+        self.open = false;
+        if let Some(quick) = &self.quick {
+            quick.hide();
+        }
+        self.destroy_host("shutdown");
+        self.quick = None;
         if self.tray_added {
             tray::remove(self.ctrl_hwnd, self.icon);
             self.tray_added = false;
@@ -276,6 +579,12 @@ impl State {
                 let _ = UnregisterHotKey(None, HOTKEY_ID);
             }
             self.hotkey_ok = false;
+        }
+        if self.timer_ok {
+            unsafe {
+                let _ = KillTimer(Some(self.ctrl_hwnd), TIMER_ID);
+            }
+            self.timer_ok = false;
         }
         unsafe {
             let _ = DestroyWindow(self.orb_hwnd);
@@ -302,6 +611,15 @@ unsafe extern "system" fn ctrl_wndproc(
                 WM_RBUTTONUP => push_event(Event::ShowMenu),
                 _ => {}
             }
+            LRESULT(0)
+        }
+        win::WM_APP_OPEN => {
+            log::info!("shell: wake requested by another instance");
+            push_event(Event::OpenPanel);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == TIMER_ID => {
+            push_event(Event::Tick);
             LRESULT(0)
         }
         WM_DESTROY => {

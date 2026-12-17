@@ -11,6 +11,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 /// 托盘回调发给隐藏控制窗口的自定义消息。
 pub(crate) const WM_APP_TRAY: u32 = WM_APP + 1;
+/// 子进程输出线程唤醒主消息循环的线程消息（不发给窗口）。
+pub(crate) const WM_APP_WAKE: u32 = WM_APP + 2;
+/// 第二个壳实例请求已有实例打开面板。
+pub(crate) const WM_APP_OPEN: u32 = WM_APP + 3;
 
 /// 转成以 NUL 结尾的 UTF-16。调用方必须让返回值活得比使用它的 Win32 调用更久。
 pub(crate) fn wide(text: &str) -> Vec<u16> {

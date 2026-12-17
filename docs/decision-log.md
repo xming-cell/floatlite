@@ -143,3 +143,24 @@
 - 为什么：用户要求把跨应用的“选中即问”纳入路线，但该能力需要全局输入钩子 / UI Automation / 剪贴板监听和原生浮窗，若塞进 002 会破坏“静态视觉片不改 Rust”的边界；先以展示板锁定交互，再在 003–005 的能力就绪后单独排期，避免在不稳定的面板架构上返工。
 - 代价：006 的落地时间后移；在此期间 selection 稿只是规范，不可被当成已实现功能。006 的全局钩子与隐私边界需要在开工前单独写 SPEC 评审。
 - 重审触发：若 003 的原生快窗方案改变（例如改为纯 Rust 原生 UI），或 004 的 AI 引擎接口定型后无法支持“追问带入选区”的轻量链路，则重审 006 的依赖与形态。
+
+## D016 · 003 面板迁出为 `--panel` 子进程，壳只保留原生快窗与托盘
+
+- 日期：2026-12-17
+- 决定：
+  1. 面板 WebView2 从常驻壳移出，由同一 exe 的 `--panel` 子进程承载；壳与子进程通过 stdin/stdout 行 JSON 协议通信（壳→子 `prepare{rect,dpi}` / `show` / `hide` / `quit`；子→壳 `ready` / `shown` / `close_requested` / `failed{message}`），协议在 `src/core/protocol.rs` 纯函数编解码并严格校验字段；
+  2. 热键/点击后在 ≤150 ms 内显示原生 GDI 快窗（`FloatLiteQuick`，20px 圆角 `SetWindowRgn`、瓷白松石 token 映射）：加载态 QW-1 负责首帧，失败态 QW-3 提供“重试 / 查看日志 / 退出 FloatLite”按钮且完全不依赖 WebView；WebView2 就绪（`shown`）后收起快窗；
+  3. 隐藏面板时向子进程发 `hide`，子进程执行 `TrySuspend` + `EmptyWorkingSet` 修剪工作集保活；默认空闲 180 s（`--panel-idle-seconds`，允许 0..=3600）后由壳彻底销毁子进程，超时前重开复用现有子进程；子进程失败、启动超过 10 s 未 ready、意外退出均走 QW-3 兜底并清理子进程；
+  4. 内嵌前端改用自定义协议 `floatlite://localhost/index.html` 加载，替代 `with_html`；裁剪 WebView2 浏览器参数关闭后台联网/更新/扩展/sync/崩溃上报等；壳启动时 `ImmDisableIME` 避免第三方输入法注入常驻壳；
+  5. 单实例互斥体 `Local\FloatLite.Shell`，第二实例通过 `WM_APP_OPEN` 唤醒已有实例打开面板后以退出码 0 退出；
+  6. 前端按 002 视觉稿实现：骨架屏（QW-2）→ 就绪空态，`__floatliteShown` 后至少保留 180 ms 骨架屏。
+- 为什么：
+  - 001 实测热键→面板 1.0–2.0 s、关闭后壳 PrivateBytes ~36 MB 不回落；把 WebView2 移出可让常驻壳回到 ~11–12 MB WS / ~2 MB Private，并让面板可独立销毁与崩溃隔离。
+  - 原生快窗解决 150 ms 首帧目标且失败态不依赖 WebView2；`--panel` 子进程边界让后续裁剪/替换渲染层不需改动壳与托盘。
+  - 实测 2026-12-17：快窗首帧 `latency.ps1 -Direct` 中位 2.5 ms（热键模式 12.6 ms）；空闲壳 WS 10.89 MB / Private 1.64 MB、空闲销毁后 12.46 MB / 2.04 MB、`webview2=0`；单实例、失败重试/退出、空闲销毁均验证通过。
+- 代价 / 遗留：
+  - 打开面板时内存仍以 WebView2/msedgewebview2 为主（实测 WS 399.96 MB / Private 192.82 MB，子进程仅 WS 20.99 MB / Private 3.2 MB；挂起后 Private 190.67 MB 不回落），未达到 001 提出的 ≤80 MB 打开预算；
+  - 保留 WebView2 面板子进程方案（空闲超时即彻底销毁），暂不切纯 Rust 原生 GPU UI——004 需要 WebView2 的对话/富文本渲染能力；复评触发：004 完成后若对话/长文档体验仍无法接受，或 WebView2 启动/内存不可控，再评估纯 Rust 原生 UI 或其他渲染方案；
+  - 挂起只修剪工作集，Private 内存要等空闲销毁子进程才回收；依赖系统 WebView2 Runtime；子进程与壳共用日志文件（以 `panel:` / `shell:` 前缀区分）。
+  - 顺带完成 D012 留待 003 验证的窗口圆角落地：快窗与面板子进程窗口均用 20px 圆角 `SetWindowRgn`。
+- 重审触发：004 对话/长文档落地后复评打开内存；若需要无 WebView2 运行环境、或后端需要直接操作面板 DOM 之外的原生 UI，则重审子进程协议与渲染层选择。

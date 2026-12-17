@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+use crate::core::protocol::ChildToShell;
+
 /// 所有窗口过程只做一件事：把事件压进这个队列。
 /// 真正的状态变更只在主消息循环里串行执行，避免重入与嵌套消息泵。
 #[derive(Debug)]
@@ -8,10 +10,13 @@ pub(crate) enum Event {
     TogglePanel,
     OpenPanel,
     ClosePanel,
-    DragPanel,
-    Ping,
+    RetryPanel,
+    OpenLog,
     ShowMenu,
     Quit,
+    ChildMessage { pid: u32, message: ChildToShell },
+    ChildExited { pid: u32 },
+    Tick,
 }
 
 static EVENTS: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());

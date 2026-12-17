@@ -182,3 +182,35 @@
   - 006 全系统划词仍未实现，视觉边界见 `selection.html`；
   - 主题切换、热键录制、语言、数据导出、首次引导、托盘/悬浮球菜单、003 快窗均为静态规范；
   - exe 的 RT_ICON 嵌入与 001 蓝色悬浮球仍未改；`--panel` 子进程与快窗落地属于 003。
+
+## 2026-12-17 · 003 · 面板架构重构与启动/内存优化
+
+- 用时：约 4 小时（实现、门禁、延迟/内存/单实例/失败兜底/空闲超时实测与截图收尾）
+- 结果：完成，tag `slice-003`；该 tag 原先指向早期 orphan 提交 1922c32，本次移动到 003 完成提交（未推送远端）。
+- 交付：
+  - 同 exe `--panel` 子进程：`src/panel_host.rs`（拉取、stdin/stdout 线程、退出宽限 2 s）、`src/panel_child.rs`（独立窗口 + wry WebView2、`TrySuspend` + `EmptyWorkingSet`、自定义协议 `floatlite://localhost/index.html`、裁剪浏览器参数）；壳不再承载 WebView2，启动时 `ImmDisableIME`；
+  - 行 JSON 协议 `src/core/protocol.rs`：壳→子 `prepare{rect,dpi}` / `show` / `hide` / `quit`，子→壳 `ready` / `shown` / `close_requested` / `failed{message}`；严格字段校验、消息截断、单元测试；
+  - 原生 GDI 快窗 `src/ui/quick.rs`（`FloatLiteQuick`）：QW-1 加载态/QW-3 失败兜底、20px 圆角、按 DPI 缩放、spinner 定时器、重试/查看日志/退出按钮、`SetWindowRgn`；
+  - `src/app.rs`：快窗与子进程调度、失败兜底（`child failed` / `spawn failed` / 启动超时 10 s）、重试、打开日志、无残留清理；单实例互斥体 `Local\FloatLite.Shell` + `WM_APP_OPEN` 唤醒；
+  - `src/cli.rs`：`--panel`、`--panel-idle-seconds`（0..=3600，默认 180）；`latency.ps1` 默认窗口类改为 `FloatLiteQuick`；
+  - 前端：`App.vue` 重写为骨架屏→就绪空态（引入 `design/kit.css`），移除 Draft/__floatliteDraft；`__floatliteShown` 后保留 180 ms 骨架屏；保留拖动/关闭/Esc/输入聚焦；
+  - 单元测试 18 → 27；证据截图 `docs/shots/003-{quick,panel,panel-hot,error}.png`。
+- 实测证据（2026-12-17，2560×1600@144DPI，release）：
+  - 门禁：完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（27 tests passed、fmt/clippy 通过、前端 dist 110.59 kB / gzip 36.07 kB、release 构建 8.14 s）。
+  - 快窗延迟：`latency.ps1 -Direct -Iterations 9 -Json`：iterations_ms [30.1, 3.1, 2.8, 2.5, 2.1, 2.5, 2.3, 2.3, 1.8]，first 30.1、median 2.5、p90 30.1、pass=true；热键模式 5 次：[23.1, 8.2, 20.3, 12.6, 6.3]，first 23.1、median 12.6、p90 23.1、pass=true。
+  - 冷打开：child spawned → child initialized 372 ms → page load → webview ready 426 ms → child ready → shown 16 ms，全程约 0.45 s；热重开 shown 21 ms。
+  - 内存（`mem.ps1`）：空闲壳 1 进程 WS 10.89 MB / Private 1.64 MB / webview2=0；打开 7 进程 WS 399.96 MB / Private 192.82 MB（子进程 WS 20.99 MB / Private 3.2 MB）；关闭挂起后 WS 334.77 MB / Private 190.67 MB（壳 WS 1.04 MB，只修剪工作集）；热重开 WS 376.3 MB / Private 202.82 MB；`--panel-idle-seconds 2`：隐藏 3.5 s 后仅剩壳 WS 12.46 MB / Private 2.04 MB、webview2=0，壳存活。
+  - 单实例：第二实例 `shell: existing instance detected, wake_sent=true` 后 exit 0；原壳收 `shell: wake requested by another instance` 后打开面板。
+  - 失败兜底：`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向不存在目录 → 子进程 `ERROR panel: fatal: 创建 WebView2 失败：… HRESULT(0x80070002)`；壳 `ERROR panel: child failed` + `WARN panel: aborting child pid=… (child failed)`；快窗切 QW-3（`003-error.png`）；真实鼠标点“重试”→ `panel: retry requested` → 再 spawn → 再次失败；点“退出 FloatLite”→ 退出码 0、`shell: shutdown complete`；无残留子进程。
+  - 截图：`003-quick.png`（QW-1 原生快窗）、`003-panel.png`（空态）、`003-panel-hot.png`（热重开）、`003-error.png`（QW-3 失败兜底）。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. PowerShell `PostMessageW(hwnd, WM_LBUTTONDOWN, 1, MAKELPARAM(x,y))` 模拟点击快窗无任何动作；改用真实鼠标 `SetProcessDPIAware` + `SetCursorPos` + `mouse_event(2/4)` 才触发重试/退出；点击测试用真实输入；
+  2. `ProcessStartInfo UseShellExecute=false` 启动的 GUI 子进程继承 stdout 管道句柄，外部 `powershell -File script.ps1 | Out-String` 会一直等 EOF 挂起；脚本先结束 app 或输出到文件；
+  3. `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向不存在目录可稳定模拟 WebView2 初始化失败（0x80070002）；
+  4. 快窗失败态也必须在原生 GDI 中完成文案与按钮，不能依赖 WebView；
+  5. `__floatliteShown` 到达时页面早已加载完，骨架屏会 0 ms 闪切；`App.vue` 延迟 180 ms 再切就绪。
+- 遗留：
+  - 打开面板内存仍以 WebView2 为主（私有 ~192.8 MB、WS ~400 MB），未达到 ≤80 MB 初始预算；003 保留 WebView2 面板子进程方案（空闲超时彻底销毁），若 004 体验无法接受再评估纯 Rust 原生 UI（D016 复评触发）；
+  - 挂起只修剪工作集，Private 不回落；
+  - exe RT_ICON、桌面/开始菜单快捷方式未做；悬浮球仍为 001 蓝色三点；
+  - 面板正文仅空态与输入框占位，无 AI 对话/历史/设置（004）。

@@ -165,3 +165,11 @@
 - 原因：`.frame` 固定高度，消息列表的底部 `padding-bottom` 只有 164px，不足以容纳展开的 `.menu`。
 - 修复：该场景的 `.hover-panel .messages` 底部留白增大到 276px；菜单完整显示。
 - 如何避免回退：静态展示向上弹出的菜单时，给容器预留足够底部空间；改完重新截图检查菜单四边。
+
+## 003 实测排障记录（快窗点击 / PowerShell 管道 / WebView2 失败模拟 / 骨架屏）
+
+- **PowerShell 向快窗 PostMessage 模拟鼠标点击无效**：`PostMessageW(hwnd, WM_LBUTTONDOWN, 1, MAKELPARAM(x,y))` 返回 true、窗口可见、坐标与布局一致，但快窗无任何动作（日志无 `panel: retry requested` / 关闭事件）。改用真实输入——`SetProcessDPIAware` → `SetCursorPos(x, y)` → `mouse_event(2)`（按下）+ `mouse_event(4)`（抬起）——后重试/退出按钮均生效。原因未完全定位（疑似 DPI 虚拟化坐标或该消息未被当作真实点击处理）；测试快窗交互一律用真实鼠标输入，并先确认窗口 rect 为物理像素。
+- **PowerShell 脚本启动 GUI 应用导致 `| Out-String` 永久挂起**：用 `ProcessStartInfo UseShellExecute=false` 启动的 floatlite 会继承 stdout 管道句柄；外部 `powershell -File script.ps1 | Out-String` 在脚本结束时仍等 EOF，直到 app 被杀死。规避：测试脚本先结束 app，或把脚本输出重定向/写入文件再单独读取。
+- **稳定模拟 WebView2 初始化失败**：启动前设置环境变量 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=C:\\does-not-exist-floatlite`（指向不存在目录）。子进程日志出现 `ERROR panel: fatal: 创建 WebView2 失败：WebView2 error: WindowsError(Error { code: HRESULT(0x80070002), message: "系统找不到指定的文件。" })`；壳随之 `panel: child failed` + `panel: aborting child pid=… (child failed)`，快窗切 QW-3。该场景下错误文案与按钮必须在原生 GDI 中绘制，不能依赖 WebView。
+- **骨架屏 0 ms 闪切**：`__floatliteShown` 由子进程在页面加载完成后调用，`App.vue` 立即切 ready 会让 QW-2 骨架屏来不及显示；改为收到 `__floatliteShown` 后延迟 180 ms 再切空态（`revealTimer`，组件卸载时清除）。
+- **日志文件共用**：壳与面板子进程写同一个日志文件，按 `shell:` / `panel:` 前缀区分；`--panel-idle-seconds 2` 时可见 `panel: closed (toggle), idle timeout=2s` → `hidden` → `suspended (generation N)` → `destroying child pid=… (idle timeout)` → `quit requested` → `exiting` 的完整顺序。

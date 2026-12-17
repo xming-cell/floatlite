@@ -3,6 +3,7 @@
     [int]$ThresholdMs = 150,
     [string]$Exe = 'target\release\floatlite.exe',
     [int]$TimeoutMs = 5000,
+    [string]$WindowClass = 'FloatLiteQuick',
     [switch]$Direct,
     [switch]$Json
 )
@@ -16,7 +17,7 @@ if (-not (Test-Path $Exe)) {
     exit 2
 }
 if (Get-Process -Name 'floatlite' -ErrorAction SilentlyContinue) {
-    Write-Host '检测到已有 floatlite 进程在运行。latency.ps1 会启动自己的实例；请先退出已有实例（当前无单实例保护，热键会冲突）。' -ForegroundColor Red
+    Write-Host '检测到已有 floatlite 进程在运行。latency.ps1 会启动自己的实例；请先退出已有实例。' -ForegroundColor Red
     exit 2
 }
 
@@ -60,7 +61,7 @@ $proc = $null
 $pollSleepMs = 1
 
 function Get-PanelVisible {
-    $hwnd = [FloatLiteNative]::FindWindowW('FloatLitePanel', [NullString]::Value)
+    $hwnd = [FloatLiteNative]::FindWindowW($WindowClass, [NullString]::Value)
     if ($hwnd -eq [IntPtr]::Zero) { return $false }
     return [FloatLiteNative]::IsWindowVisible($hwnd)
 }

@@ -1,0 +1,541 @@
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::io::{BufRead, BufReader, Write};
+use std::num::NonZeroIsize;
+use std::ptr;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Instant;
+
+use raw_window_handle::{HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+use webview2_com::TrySuspendCompletedHandler;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    PostThreadMessageW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
+    TranslateMessage, HTCAPTION, HWND_TOPMOST, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE, WM_NCLBUTTONDOWN, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+use windows_core::Interface;
+use wry::http::{Response, StatusCode};
+use wry::{
+    MemoryUsageLevel, PageLoadEvent, Theme, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
+};
+
+use crate::cli::Cli;
+use crate::core::ipc::{parse_command, Command};
+use crate::core::layout::{self, Rect};
+use crate::core::protocol::{decode_shell, encode_child, ChildToShell, ShellToChild};
+use crate::platform::win;
+
+const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
+const INDEX_HTML: &[u8] = include_bytes!("../frontend/dist/index.html");
+const INDEX_URL: &str = "floatlite://localhost/index.html";
+/// 保留 wry 默认关闭的特色功能，再关掉后台联网/更新/扩展/sync 等用不到的能力。
+const BROWSER_ARGS: &str = concat!(
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
+    "--disable-background-networking --disable-component-update --disable-default-apps ",
+    "--disable-sync --disable-extensions --disable-domain-reliability --disable-breakpad ",
+    "--no-first-run --no-default-browser-check --disable-background-mode ",
+    "--disable-client-side-phishing-detection --metrics-recording-only"
+);
+
+enum Incoming {
+    Message(ShellToChild),
+    Eof,
+}
+
+struct ChildState {
+    hwnd: HWND,
+    webview: WebView,
+    ready: bool,
+    visible: bool,
+    pending_show: bool,
+    generation: u64,
+    started: Instant,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<ChildState>> = const { RefCell::new(None) };
+    static PENDING: RefCell<Vec<Command>> = const { RefCell::new(Vec::new()) };
+    static LATE_READY: Cell<bool> = const { Cell::new(false) };
+}
+
+struct HwndTarget(HWND);
+
+impl HasWindowHandle for HwndTarget {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, raw_window_handle::HandleError> {
+        let raw_handle = NonZeroIsize::new(self.0 .0 as isize)
+            .ok_or(raw_window_handle::HandleError::Unavailable)?;
+        let mut handle = Win32WindowHandle::new(raw_handle);
+        handle.hinstance = NonZeroIsize::new(win::hinstance().0 as isize);
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(handle)) })
+    }
+}
+
+/// `--panel` 子进程入口：自带隐藏面板窗口和 WebView2，经标准流受壳控制。
+pub(crate) fn run(cli: Cli) -> Result<(), String> {
+    match run_inner(&cli) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            log::error!("panel: fatal: {err}");
+            emit(ChildToShell::Failed {
+                message: err.clone(),
+            });
+            Err(err)
+        }
+    }
+}
+
+fn run_inner(cli: &Cli) -> Result<(), String> {
+    cli.check_runtime_support()?;
+    let started = Instant::now();
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    let hinstance = win::hinstance();
+    let icon = win::load_icon(ICON_BYTES).unwrap_or(HICON_NULL);
+    win::register_class("FloatLitePanel", Some(wndproc), icon, hinstance)?;
+
+    let class = win::wide("FloatLitePanel");
+    let title = win::wide("FloatLite");
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            PCWSTR(class.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            WS_POPUP | WS_CLIPCHILDREN,
+            0,
+            0,
+            layout::PANEL_WIDTH,
+            layout::PANEL_HEIGHT,
+            None,
+            None,
+            Some(hinstance),
+            None,
+        )
+    }
+    .map_err(|err| format!("创建面板窗口失败：{err}"))?;
+
+    let target = HwndTarget(hwnd);
+    let dev_url = cli.dev_url.clone();
+    let devtools = cli.devtools;
+    let builder = WebViewBuilder::new()
+        .with_custom_protocol("floatlite".to_string(), |_id, request| {
+            let path = request.uri().path();
+            if path == "/" || path == "/index.html" {
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header("Content-Type", "text/html; charset=utf-8")
+                    .header("Cache-Control", "no-store")
+                    .body(Cow::Borrowed(INDEX_HTML))
+                    .unwrap()
+            } else {
+                Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .header("Content-Type", "text/plain; charset=utf-8")
+                    .body(Cow::Borrowed(&b"not found"[..]))
+                    .unwrap()
+            }
+        })
+        .with_ipc_handler(|request| {
+            if let Some(command) = parse_command(request.body()) {
+                PENDING.with(|queue| queue.borrow_mut().push(command));
+            } else {
+                log::warn!("ipc: 忽略未知或非法命令");
+            }
+        })
+        .with_on_page_load_handler(|event, url| match event {
+            PageLoadEvent::Started => log::info!("panel: page load started {url}"),
+            PageLoadEvent::Finished => on_page_finished(&url),
+        })
+        .with_devtools(devtools || dev_url.is_some())
+        .with_visible(false)
+        .with_focused(false)
+        .with_hotkeys_zoom(false)
+        .with_background_color((0xEE, 0xF1, 0xED, 0xFF))
+        .with_additional_browser_args(BROWSER_ARGS)
+        .with_browser_accelerator_keys(false)
+        .with_default_context_menus(false)
+        .with_theme(Theme::Light);
+    let builder = match &dev_url {
+        Some(url) => {
+            log::info!("panel: loading dev url {url}");
+            builder.with_url(url)
+        }
+        None => builder.with_url(INDEX_URL),
+    };
+    let webview = match builder.build(&target) {
+        Ok(webview) => webview,
+        Err(err) => {
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            return Err(format!("创建 WebView2 失败：{err}"));
+        }
+    };
+    log::info!(
+        "panel: child initialized in {} ms",
+        started.elapsed().as_millis()
+    );
+    #[cfg(debug_assertions)]
+    if devtools {
+        webview.open_devtools();
+    }
+
+    STATE.with(|cell| {
+        *cell.borrow_mut() = Some(ChildState {
+            hwnd,
+            webview,
+            ready: false,
+            visible: false,
+            pending_show: false,
+            generation: 0,
+            started,
+        });
+    });
+    if LATE_READY.with(|flag| flag.replace(false)) {
+        STATE.with(|cell| {
+            if let Some(state) = cell.borrow_mut().as_mut() {
+                state.on_page_finished();
+            }
+        });
+    }
+
+    let main_thread = unsafe { GetCurrentThreadId() };
+    let (in_tx, in_rx) = mpsc::channel::<Incoming>();
+    thread::Builder::new()
+        .name("panel-stdin".to_string())
+        .spawn(move || read_stdin(in_tx, main_thread))
+        .map_err(|err| format!("启动面板输入线程失败：{err}"))?;
+
+    let mut running = true;
+    let mut msg = MSG::default();
+    while running {
+        let status = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        if status.0 <= 0 {
+            break;
+        }
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        while let Ok(incoming) = in_rx.try_recv() {
+            match incoming {
+                Incoming::Message(message) => {
+                    STATE.with(|cell| {
+                        if let Some(state) = cell.borrow_mut().as_mut() {
+                            state.handle_shell(message, &mut running);
+                        }
+                    });
+                }
+                Incoming::Eof => {
+                    log::info!("panel: stdin closed, exiting");
+                    running = false;
+                }
+            }
+        }
+        let commands: Vec<Command> = PENDING.with(|queue| queue.borrow_mut().drain(..).collect());
+        for command in commands {
+            STATE.with(|cell| {
+                if let Some(state) = cell.borrow_mut().as_mut() {
+                    state.handle_command(command);
+                }
+            });
+        }
+    }
+
+    let state = STATE.with(|cell| cell.borrow_mut().take());
+    drop(state);
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+    log::info!("panel: exiting");
+    Ok(())
+}
+
+const HICON_NULL: windows::Win32::UI::WindowsAndMessaging::HICON =
+    windows::Win32::UI::WindowsAndMessaging::HICON(ptr::null_mut());
+
+fn read_stdin(tx: mpsc::Sender<Incoming>, main_thread: u32) {
+    let stdin = std::io::stdin();
+    let mut reader = BufReader::new(stdin.lock());
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => {
+                let _ = tx.send(Incoming::Eof);
+                wake(main_thread);
+                break;
+            }
+            Ok(_) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                match decode_shell(trimmed) {
+                    Some(message) => {
+                        let _ = tx.send(Incoming::Message(message));
+                        wake(main_thread);
+                    }
+                    None => log::warn!("panel: 忽略无法识别的壳命令"),
+                }
+            }
+            Err(err) => {
+                log::warn!("panel: 读取标准输入失败：{err}");
+                let _ = tx.send(Incoming::Eof);
+                wake(main_thread);
+                break;
+            }
+        }
+    }
+}
+
+fn wake(main_thread: u32) {
+    unsafe {
+        let _ = PostThreadMessageW(main_thread, win::WM_APP_WAKE, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn emit(message: ChildToShell) {
+    let line = encode_child(&message);
+    let stdout = std::io::stdout();
+    let mut lock = stdout.lock();
+    if lock
+        .write_all(line.as_bytes())
+        .and_then(|_| lock.flush())
+        .is_err()
+    {
+        log::warn!("panel: 写入标准输出失败");
+    }
+}
+
+fn on_page_finished(url: &str) {
+    log::info!("panel: page load finished {url}");
+    let applied = STATE.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        match borrow.as_mut() {
+            Some(state) => {
+                state.on_page_finished();
+                true
+            }
+            None => false,
+        }
+    });
+    if !applied {
+        LATE_READY.with(|flag| flag.set(true));
+    }
+}
+
+impl ChildState {
+    fn on_page_finished(&mut self) {
+        if self.ready {
+            return;
+        }
+        self.ready = true;
+        log::info!(
+            "panel: webview ready in {} ms",
+            self.started.elapsed().as_millis()
+        );
+        emit(ChildToShell::Ready);
+        if self.pending_show {
+            self.do_show();
+        }
+    }
+
+    fn handle_shell(&mut self, message: ShellToChild, running: &mut bool) {
+        match message {
+            ShellToChild::Prepare { rect, dpi } => self.prepare(rect, dpi),
+            ShellToChild::Show => self.do_show(),
+            ShellToChild::Hide => self.do_hide(),
+            ShellToChild::Quit => {
+                log::info!("panel: quit requested");
+                *running = false;
+            }
+        }
+    }
+
+    fn prepare(&mut self, rect: Rect, dpi: u32) {
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        log::info!(
+            "panel: prepare {width}x{height} at {},{} dpi={dpi}",
+            rect.left,
+            rect.top
+        );
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                None,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+        apply_round_region(self.hwnd, width, height, dpi);
+    }
+
+    fn do_show(&mut self) {
+        if !self.ready {
+            self.pending_show = true;
+            return;
+        }
+        self.pending_show = false;
+        self.generation += 1;
+        let started = Instant::now();
+        if let Err(err) = self.webview.set_visible(true) {
+            log::warn!("panel: set_visible(true) 失败：{err}");
+        }
+        if let Ok(view) = self.webview.webview().cast::<ICoreWebView2_3>() {
+            unsafe {
+                let _ = view.Resume();
+            }
+        }
+        if let Err(err) = self
+            .webview
+            .set_memory_usage_level(MemoryUsageLevel::Normal)
+        {
+            log::warn!("panel: set_memory_usage_level(Normal) 失败：{err}");
+        }
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_SHOW);
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+        if let Err(err) = self.webview.focus() {
+            log::warn!("panel: webview focus 失败：{err}");
+        }
+        self.visible = true;
+        log::info!("panel: shown in {} ms", started.elapsed().as_millis());
+        emit(ChildToShell::Shown);
+        if let Err(err) = self
+            .webview
+            .evaluate_script("window.__floatliteShown && window.__floatliteShown()")
+        {
+            log::warn!("panel: 通知前端已显示失败：{err}");
+        }
+    }
+
+    fn do_hide(&mut self) {
+        self.pending_show = false;
+        self.visible = false;
+        self.generation += 1;
+        let generation = self.generation;
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+        if let Err(err) = self.webview.set_visible(false) {
+            log::warn!("panel: set_visible(false) 失败：{err}");
+        }
+        if let Err(err) = self.webview.set_memory_usage_level(MemoryUsageLevel::Low) {
+            log::warn!("panel: set_memory_usage_level(Low) 失败：{err}");
+        }
+        match self.webview.webview().cast::<ICoreWebView2_3>() {
+            Ok(view) => {
+                let handler =
+                    TrySuspendCompletedHandler::create(Box::new(move |error, successful| {
+                        error?;
+                        let suspended = successful;
+                        let current = STATE
+                            .with(|cell| cell.borrow().as_ref().map(|state| state.generation))
+                            == Some(generation);
+                        if suspended && current {
+                            unsafe {
+                                let _ = EmptyWorkingSet(GetCurrentProcess());
+                            }
+                            log::info!("panel: suspended (generation {generation})");
+                        } else if !current {
+                            // 挂起完成时面板已被重新显示：再 Resume 一次，避免停在挂起状态。
+                            STATE.with(|cell| {
+                                if let Some(state) = cell.borrow().as_ref() {
+                                    if let Ok(view) =
+                                        state.webview.webview().cast::<ICoreWebView2_3>()
+                                    {
+                                        unsafe {
+                                            let _ = view.Resume();
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                        Ok(())
+                    }));
+                if let Err(err) = unsafe { view.TrySuspend(&handler) } {
+                    log::warn!("panel: TrySuspend 请求失败：{err}");
+                }
+            }
+            Err(err) => log::warn!("panel: 当前 WebView2 不支持 TrySuspend：{err}"),
+        }
+        unsafe {
+            let _ = EmptyWorkingSet(GetCurrentProcess());
+        }
+        log::info!("panel: hidden");
+    }
+
+    fn handle_command(&mut self, command: Command) {
+        log::info!("ipc: {command:?}");
+        match command {
+            Command::Close => emit(ChildToShell::CloseRequested),
+            Command::Ping => {
+                let _ = self.webview.evaluate_script(
+                    "window.__floatliteReceive && window.__floatliteReceive('pong')",
+                );
+            }
+            Command::Drag => unsafe {
+                let _ = ReleaseCapture();
+                SendMessageW(
+                    self.hwnd,
+                    WM_NCLBUTTONDOWN,
+                    Some(WPARAM(HTCAPTION as usize)),
+                    Some(LPARAM(0)),
+                );
+            },
+        }
+    }
+}
+
+/// 与原生快窗共用 20px 逻辑圆角，避免面板窗口是直角而快窗是圆角。
+fn apply_round_region(hwnd: HWND, width: i32, height: i32, dpi: u32) {
+    let radius = ((20 * dpi.max(96) + 48) / 96) as i32;
+    let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2) };
+    if region.0.is_null() {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowRgn(hwnd, Some(region), true);
+    }
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_CLOSE => {
+            emit(ChildToShell::CloseRequested);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}

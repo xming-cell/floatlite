@@ -1,114 +1,58 @@
-# SPEC · 002 界面视觉设计（视觉基线 + 静态稿）
+# SPEC · 003 面板架构重构与启动/内存优化
 
 ## 一句话目标
-在 420×600 逻辑像素面板（144 DPI 下实际约 630×900）这一真实约束内，先确定 FloatLite 的视觉语言，再产出可落地的设计 token 与关键界面静态稿，让后续 003 面板重构和 004 AI 对话“按稿施工”，不再边写功能边改风格。
+把 WebView2 面板迁出常驻壳：同 exe 的 `--panel` 子进程承载面板，热键/点击先显示原生快窗（QW-1/QW-3），再异步接续 WebView2；关闭后短时挂起保活，空闲超时彻底销毁子进程；补齐单实例、启动超时与失败兜底。
 
 ## 为什么现在做
-- 用户希望尽早确定视觉方向和基础元素（字距、颜色、Logo 等），避免功能完成后返工。
-- dev 模式（Vite + `--dev-url`）已打通：改前端无需重编 exe，适合快速试视觉。
-- 视觉片不改 Rust 和窗口架构，与 003 的面板进程重构完全解耦；两片不会互相卡住。
+- 001 实测：热键→面板可见 1.3–2.0 s（中位 1183.7 ms，目标 ≤150 ms）；关闭后常驻壳 PrivateBytes 仍约 36 MB；打开面板时私有工作集约 114 MB、WorkingSet 388–408 MB。
+- 002 已定下瓷白松石视觉与 003 快窗规范（QW-1 加载 / QW-2 接续 / QW-3 失败兜底）；003 首次按稿落地快窗与空态界面。
+- 004 AI 对话需要常驻壳保持轻量，面板可独立销毁/重建；面板子进程也为崩溃隔离和后续裁剪 WebView2 参数留出边界。
 
-## 主稿形式（2026-12-16 已确认）
-- 采用：仓库内静态 HTML/CSS 稿，放 `frontend/design/`，用现有 Vite dev server 直接预览（`/design/...`）或直接打开文件；颜色、间距、字号、圆角用 CSS 变量集中定义，Logo 用内联 SVG。
- 过程：首轮 3 个 420×600 方向稿（`a.html` 极光 / `b.html` 宣纸 / `c.html` 终端）被用户否决（颜色不是主要问题，组件设计过于套路、廉价），改为先看组件。产出 `sheet-01.html` 精密仪器 / `sheet-02.html` 瓷白松石 / `sheet-03.html` 墨绿黄铜 / `sheet-04.html` 瑞士红白四套研究稿：每张 13 件组件（按 420 px 面板宽度绘制）+ 7 色色板；`index.html` 为最终视觉基线图集。
- 选型结果（2026-12-16）：**默认主题 = `sheet-02.html` 瓷白松石（组件 02 + 配色 02）**；`sheet-01` / `sheet-03` / `sheet-04` 保留为后续扩展主题，本片不实现主题切换。最终交付：`tokens.css` / `kit.css` / `board.css`、5 张 420×600 主稿（`screens/empty|chat|history|settings|ai.html`）、`screens/states.html`（8 个状态）、`screens/native.html`（Logo / 托盘 / 桌面与应用图标 / 悬浮球 / 003 快窗边界）和 `frontend/design/README.md`。
-评审修订（2026-12-16 反馈，2026-12-17 收尾）：窗口 20px 圆角 + 细描边、输入区 20px 圆角、删除空态快捷 chips、输入区加号菜单（上传文件或图片 / 截图提问）、修复输入框焦点方框穿模、新增 AI 配置屏（从设置进入；仅视觉提案，不接收明文密钥）。
- 图标修订（2026-12-17 第 6 项反馈）：补设计桌面 / 应用图标，沿用扁平主标识（松石圆角方块 + 白色气泡，无渐变/描边/三点）；重写 `scripts/gen_icon.py`，生成 9 档 `assets/icon.ico`（16–128 32bpp DIB + 256 PNG，≤16 去透明边距）；界面内 `.mark` 气泡比例统一为构造规范的 16 / 24。
-
-## 做完能演示什么
- 1. 4 套组件与配色研究稿（`sheet-01..04.html`，每套 13 件组件 + 7 色色板）与总览图集 `index.html`，可在浏览器直接查看与并排对比。
- 2. 用户选定默认主题后，产出该方向的完整视觉基线：
-   - design tokens：颜色（背景/表面/文字/强调/成功/错误）、字体与字号、行高、字距、间距、圆角、阴影/描边、动效时长；
-   - Logo / 图标规范：悬浮球（64 逻辑像素）、托盘图标、面板内的小标记；给出尺寸、配色、SVG 或绘制参数；
-   - 关键界面/状态：面板主界面、对话态占位、加载/错误态、按钮/输入框/卡片等基础组件。
-3. `frontend/design/README.md` 记录选型结论、tokens 用法与状态清单；选定方向写入 `LOG.md`。
+## 做什么
+1. **同 exe 双角色**：`--panel` 子进程。壳与子进程通过 stdin/stdout 行 JSON 交互（壳→子：`prepare{rect,dpi}` / `show` / `hide` / `quit`；子→壳：`ready` / `shown` / `close_requested` / `failed{message}`），`src/core/protocol.rs` 纯函数编解码 + 单元测试；子进程 `CREATE_NO_WINDOW`，stdout 读线程推事件到主线程队列。
+2. **壳不承载 WebView2**：壳只保留原生快窗、悬浮球、托盘、热键；启动时 `ImmDisableIME` 避免第三方输入法注入常驻壳；单实例互斥体 `Local\FloatLite.Shell`，第二实例唤醒已有实例打开面板后退出（`WM_APP_OPEN`）。
+3. **原生快窗**（`FloatLiteQuick`，新增 `src/ui/quick.rs`）：按 002 的 QW-1/QW-3 用 Win32 GDI 自绘（20px 圆角 `SetWindowRgn`、按 DPI 缩放、细描边、瓷白松石 token 映射）；加载态包含 spinner、标题、快捷键提示；失败态包含“面板内容未能加载”提示、重试 / 查看日志 / 退出 FloatLite 按钮，所有操作不依赖 WebView。
+4. **面板子进程**（`src/panel_child.rs`，取代旧 `src/ui/panel.rs`）：独立窗口（圆角 region）；wry + WebView2；内嵌前端改用自定义协议 `floatlite://localhost/index.html`（替代 `with_html`）；裁剪浏览器参数（关闭后台联网/更新/扩展/sync/崩溃上报等）；隐藏时 `TrySuspend` + `EmptyWorkingSet` 修剪工作集；关闭空闲超时后退出。
+5. **生命周期**：打开 → 快窗立即显示 + 拉起子进程并 `prepare` → 子进程 `ready`/`shown` 后收起快窗；热键/关闭 → 子进程隐藏并挂起 → 默认空闲 180 s（`--panel-idle-seconds`，0..=3600）销毁子进程，壳存活；超时前重开复用现有子进程，之后重新拉起。子进程失败/退出 → 壳清理并在快窗显示错误态（可重试、查看日志、退出）；启动超过 10 s 未 ready 也按失败处理（启动超时）。
+6. **前端按稿**：`frontend/src/App.vue` 重写为骨架屏（QW-2）→ 就绪空态（empty.html 视觉，标题栏/新会话输入区/状态栏），`main.ts` 引入 `design/kit.css`；移除旧的 Draft 协议与 `__floatliteDraft`；`__floatliteShown` 后至少保留 180 ms 骨架屏再切就绪；保留标题栏拖动、关闭、Esc、输入聚焦。
+7. **脚本与测试**：`latency.ps1` 默认窗口类改为 `FloatLiteQuick`（测快窗首帧）；`--panel-idle-seconds` 解析、协议编解码等单元测试（18 → 27 个）；无残留子进程；失败兜底与单实例实测。
 
 ## 不做什么
-- 不改 `src/`（Rust）、窗口行为、IPC、WebView2 生命周期（属于 003）。
-- 不接 AI 对话/SSE/设置/持久化（属于 004/005）。
-- 不在本片实现新的悬浮球 GDI 绘制；悬浮球仍为 001 的蓝色三点。托盘 / 窗口图标随第 6 项修订更新 `assets/icon.ico`，通过现有 `include_bytes!` 生效，未改 Rust 代码；exe 自身 RT_ICON 嵌入留给 003。
-- 不做多主题/浅色深色切换（默认只定一个主题，除非选型包含主题系统）。
-- 不引入 UI 组件库、外部字体、外部图片/CDN（沿用 D002）。
+- 不接 AI 对话 / SSE / 历史持久化 / 设置（004）；不接截图 / OCR / ASR / LLM worker（005）；不做全系统划词（006）。
+- 不重画悬浮球（仍为 001 的蓝色三点）；不改托盘菜单项；不做主题切换、热键录制、首次引导。
+- 不向 exe 嵌入 RT_ICON 资源（环境无 rc.exe，仍遗留）；不改桌面/开始菜单快捷方式。
+- 不把面板改成纯 Rust 原生聊天 UI；本片继续用 WebView2 作为面板渲染器。
+- 不改变 420×600 逻辑尺寸、悬浮球定位/工作区夹紧规则；不新增外部字体、图片、CDN 或 UI 组件库。
 
-## 验收
-| # | 验收项 | 预期 |
-|---|--------|------|
-| 1 | 静态稿可预览 | `pnpm --dir frontend dev` 后打开 `http://127.0.0.1:5173/design/<file>`，无控制台错误，420×600 面板框正确 |
- | 2 | 组件与配色选型 | 至少 4 套组件/配色稿供选；用户分别明确“组件用第几张、配色用第几张”，并记入 LOG；未选定不算完成 |
-| 3 | tokens 完整 | 颜色/字号/字距/行高/间距/圆角/阴影/动效时长集中定义，静态稿实际引用 |
-| 4 | 关键界面齐全 | 主界面 + 对话占位 + 加载/错误态 + 基础组件（按钮/输入/卡片） |
-| 5 | 视觉元素 | 颜色、字距、Logo/图标规范都有明确值，标注逻辑尺寸（420×600；球 64） |
-| 6 | 约束 | 无外部网络资源；无 UI 库；无 Rust 改动；`frontend/src` 行为不变 |
-| 7 | 门禁 | 完整 `scripts/check.ps1` 退出 0 且输出 `CHECK OK`（仅在静态稿落库后） |
+## 验收与证据
+| # | 验收项 | 预期 | 结果 | 证据 |
+|---|--------|------|------|------|
+| 1 | 壳不承载 WebView2 | 空闲壳 1 进程、`webview2=0`；关闭/销毁后无残留 | ✅ | `mem.ps1`：空闲壳 WS 10.89 MB / Private 1.64 MB；打开面板时 `mem.ps1` 显示壳 + 子进程 + 6 个 msedgewebview2；空闲超时销毁后仅剩壳 WS 12.46 MB / Private 2.04 MB、`webview2=0`。 |
+| 2 | 快窗首帧延迟 | 热键→快窗可见 ≤150 ms | ✅ | `latency.ps1 -Direct -Iterations 9 -Json`：首帧 30.1 ms、中位 2.5 ms、p90 30.1 ms、pass=true；热键模式 5 次：首帧 23.1 ms、中位 12.6 ms、p90 23.1 ms、pass=true。 |
+| 3 | 冷打开接续 | 快窗立即可见，WebView2 随后接续，骨架屏可见 | ✅ | 冷打开日志：child spawned → child initialized 372 ms → prepare → page load → webview ready 426 ms → child ready → shown 16 ms，全程约 0.45 s；截图 `docs/shots/003-quick.png`（QW-1）、`003-panel.png`（空态）、`003-panel-hot.png`（热重开）。 |
+| 4 | 挂起与空闲销毁 | 隐藏后挂起；空闲超时杀子进程与全部 msedgewebview2，壳存活 | ✅ | `--panel-idle-seconds 2` 实测：隐藏后 1 s 仍有 7 进程（壳 WS 1.43 MB）；约 3.5 s 后仅 1 个 floatlite 进程、`webview2=0`；日志 `panel: suspended (generation 2)` → `panel: destroying child pid=22800 (idle timeout)` → `panel: quit requested` → `panel: exiting`。 |
+| 5 | 失败兜底 | WebView2 初始化失败时壳不崩、显示 QW-3、可重试/查看日志/退出 | ✅ | 设 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向不存在目录：日志 `ERROR panel: fatal: 创建 WebView2 失败：… HRESULT(0x80070002)`、`panel: child failed`、`panel: aborting child pid=… (child failed)`；截图 `docs/shots/003-error.png`；无子进程残留。真实鼠标点击“重试”→ `panel: retry requested` → 再次 spawn → 再次失败；点击“退出 FloatLite”→ 壳退出码 0、日志 `shell: shutdown complete`。 |
+| 6 | 单实例 | 第二实例唤醒已有实例后退出 | ✅ | 第二实例日志 `shell: existing instance detected, wake_sent=true` 并退出（exit 0）；原壳收 `shell: wake requested by another instance` 后打开面板。 |
+| 7 | 界面视觉按稿 | 快窗/空态/失败态与 002 视觉基线一致 | ✅ | `docs/shots/003-quick.png`、`003-panel.png`、`003-panel-hot.png`、`003-error.png` 已目视核对（630×900@144DPI）。 |
+| 8 | 门禁 | 完整 `scripts/check.ps1` 退出 0 且输出 `CHECK OK` | ✅ | 2026-12-17 最终运行：27 tests passed、fmt/clippy 通过、前端 dist 110.59 kB / gzip 36.07 kB、release 构建 8.14 s → 退出码 0、`CHECK OK`。 |
 
-## 验收记录（2026-12-16）
+### 内存实测（2026-12-17，2560×1600@144DPI，release）
+- 空闲壳：1 进程、WS 10.89 MB、Private 1.64 MB、`webview2=0`。
+- 打开面板：7 进程（壳 + 子进程 + 6 个 msedgewebview2）、WS 399.96 MB、Private 192.82 MB（面板子进程 WS 20.99 MB / Private 3.2 MB）。
+- 关闭挂起后：WS 334.77 MB、Private 190.67 MB（挂起只修剪工作集，Private 不回落）；热重开：WS 376.3 MB、Private 202.82 MB。
+- 空闲超时销毁后：1 进程、WS 12.46 MB、Private 2.04 MB、`webview2=0`（壳存活）。
 
-| # | 结果 | 证据 |
-|---|------|------|
-| 1 | ✅ | Vite dev server + Edge headless CDP：5 张主稿（含 AI 配置）在 420×600 下 `scrollWidth/Height=420/600`、无越界、控制台错误 0；展示板与图集同样无错误（见 `LOG.md` / `frontend/design/README.md`）。 |
-| 2 | ✅ | 用户评审四套研究稿后选择 **组件 02 + 配色 02（瓷白松石）** 为默认主题；选择过程与四套稿记录在 `LOG.md`、`frontend/design/README.md` 与 D011。 |
-| 3 | ✅ | `tokens.css` 集中定义颜色/字号/行高/字距/字重/间距/尺寸/圆角/阴影/动效；5 张主稿、2 张展示板与 `index.html` 实际引用 `var(--…)`；原始色值只在 `tokens.css` 与选型历史 `sheet-0N.html`。 |
-| 4 | ✅ | 5 张 420×600 主稿（空态/对话/历史/设置/AI 配置）+ 8 状态展示板 + 原生层规范；另保留四套 13 组件研究稿。 |
-| 5 | ✅ | tokens 给出颜色、字距、字号、间距、圆角、动效的明确值；`native.html` 给出 Logo（24 网格 / 圆角 8 / 最小 16）、托盘 16–32、桌面 / 应用图标（256 母版、9 档）、悬浮球 64 与 003 快窗边界；面板 420×600。 |
-| 6 | ✅ | 无外部字体/图片/CDN/UI 库；未改 `src/`、`frontend/src/`、`Cargo.toml`；工作树改动为静态稿、截图与文档，加上 `assets/icon.ico` 与 `scripts/gen_icon.py`。 |
-| 7 | ✅ | 2026-12-16 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build 成功）。 |
+**结论**：启动延迟与常驻/空闲内存目标达成；面板打开期间的内存仍以 WebView2/msedgewebview2 为主，未达到 ≤80 MB 的初始预算。003 保留 WebView2 面板子进程方案（空闲超时即彻底销毁），不在本片切纯 Rust 原生 UI；复评触发点见 D016 与 `SLICES.md` 004。
 
 ## 涉及文件
- - 新增：`frontend/design/`（静态稿、`tokens.css`、`kit.css`、`board.css`、研究稿、`README.md`）、`docs/shots/002-*.png`
- - 更新：`SLICES.md`、`SPEC.md`、`LOG.md`、`README.md`、`AGENTS.md`、`TROUBLESHOOTING.md`、`docs/decision-log.md`
- - 阅读：`DEV.md`（dev 模式启动/查看）
-- 不改：`src/`、`Cargo.toml`、`frontend/src/`
+- 新增：`src/panel_host.rs`（子进程管理与 stdio 线程）、`src/panel_child.rs`（`--panel` 进程：窗口、WebView2、协议、挂起）、`src/core/protocol.rs`（协议编解码）、`src/ui/quick.rs`（原生快窗）、`docs/shots/003-{quick,panel,panel-hot,error}.png`。
+- 删除：`src/ui/panel.rs`（旧壳内 WebView2 面板）。
+- 更新：`src/app.rs`（快窗/子进程调度、失败兜底、重试/退出/查看日志/启动超时、单实例、IME）、`src/cli.rs`（`--panel`、`--panel-idle-seconds`）、`src/events.rs`、`src/lib.rs`、`src/ui/mod.rs`、`src/core/{mod,layout}.rs`、`src/platform/win.rs`、`frontend/src/{App.vue,main.ts,env.d.ts}`、`scripts/latency.ps1`、`Cargo.toml` / `Cargo.lock`、`docs/shots/`、根文档 `README.md` / `AGENTS.md` / `SLICES.md` / `SPEC.md` / `LOG.md` / `TROUBLESHOOTING.md` / `DEV.md`、`docs/decision-log.md`（D016）。
 
-## 风险
-1. 设计稿和实现漂移：tokens 和组件名在静态稿与 Vue 中保持一致，003/004 开工前先对稿。
-2. 悬浮球/托盘是 Rust 原生层绘制：CSS 不能直接复用，需要把色彩、尺寸、路径/矢量图写清楚；落地另做并实测。
-3. 字体度量：只用系统字体（Segoe UI Variable / Microsoft YaHei UI 等），并保留 fallback；不要依赖外部字体。
-4. 预览范围：`frontend/design/*.html` 不被 `frontend/index.html` 引用时不会进 `vite build` 产物；收工时确认 dist 大小未受影响。
-
-## 评审修订验收（2026-12-16 反馈，2026-12-17 复测）
-
-- 5 项修订均已落到静态稿：窗口/输入区圆角、删除快捷 chips、焦点穿模修复、AI 配置屏、加号菜单（含 S8 展开态）。
-- 复测：5 张主稿 420×600、`scroll 420×600`、无越界、控制台错误 0；`states.html` 1380×1719（8 状态）；`native.html` 1380×1105；`index.html` 1440×2165、11 张图全部加载、16 个链接可用、0 错误。
-- 完整 `scripts/check.ps1`：退出码 0、`CHECK OK`（前端构建 68.65 kB，18 tests passed，release build 7.26 s）。
-
-- 用户反馈：桌面 / 应用图标还没有设计（旧版本为蓝渐变圆 + 白色气泡 + 三颗蓝点）。
-- 交付：`scripts/gen_icon.py` 重写并生成 `assets/icon.ico`（118657 bytes / 9 entries；16–128 32bpp DIB、256 PNG）与 `frontend/design/preview/app-icon/*.png`；`screens/native.html` 新增 07 桌面 / 应用图标卡（256 母版、9 档、桌面 48 / 开始菜单 32 / 任务栏 24 场景）；`.mark` 气泡比例统一为 16 / 24，`kit.css`、`sheet-02.html`、`index.html`、`native.html` 同步。
-- 实测：`native.html` 1380×1483；5 张主稿 420×600；`states.html` 1380×1719；`sheet-02.html` 1380×1108；`index.html` 1440×2165，11 张图片全部加载、16 个链接、0 控制台错误；`gen_icon.py` 重跑输出 SHA-256 `6812652a94fa…` 一致，ICO 9 档尺寸 16–256。
-- 完整 `scripts/check.ps1`（2026-12-17）：退出码 0、`CHECK OK`（前端 dist/index.html 68.65 kB / gzip 27.53 kB，18 tests passed，release 构建 9.29 s）。未改 `src/`、`frontend/src/`、`Cargo.toml`。
-- 本修订未改 `src/`、`frontend/src/`、`Cargo.toml`；`slice-002` tag 仍指向原始 002 提交，不移动已推送 tag。
-
-## 图标修订验收（2026-12-17 第 6 项反馈）
-
-- 交付：`scripts/gen_icon.py` 重写并生成 `assets/icon.ico`（当时 118657 bytes / 9 entries；16–128 32bpp DIB、256 PNG）与 `frontend/design/preview/app-icon/*.png`；`screens/native.html` 新增 07 桌面 / 应用图标卡；`.mark` 气泡比例统一为 16/24。
-- 实测：`native.html` 1380×1483；5 张主稿 420×600；`states.html` 1380×1719；`sheet-02.html` 1380×1108；`index.html` 1440×2165（11 图 / 16 链接 / 0 错误）；`gen_icon.py` 重跑 SHA-256 `6812652a94fa…` 一致；完整 `scripts/check.ps1` → `CHECK OK`。
-- 结论：通过。该外观随后在“补充设计”中改为双气泡（D014）；9 档尺寸、DIB/PNG 结构、留白规则不变。
-
-## 补充设计（2026-12-17）
-
-### 为什么 / 做什么
-
-- 用户补充要求补齐 002 的视觉缺口：划词与追问、内容排版与消息操作、输入与附件、错误/反馈、历史搜索与管理、设置扩展、首次引导、托盘/悬浮球菜单、003 快窗、应用图标实验室；同时为全系统划词预留 006 切片。
-- 新增 10 张展示板（均 `frontend/design/screens/`）：`selection.html`、`content.html`、`input.html`、`feedback.html`、`history-more.html`、`settings-more.html`、`onboarding.html`、`menus.html`、`quick-window.html`、`icon-lab.html`；`settings.html` 增补设置项并可滚动；`native.html` 图标/托盘区同步双气泡；`index.html` 新增“补充设计”一节收录 10 张板。
-- 应用图标由单气泡改为双气泡（主气泡路径保留、新增右上小气泡；`--accent` 不变）；`scripts/gen_icon.py` 默认输出 `assets/icon.ico`，四候选在 `preview/app-icon-candidates/`，旧稿备份在 `preview/app-icon-v1/`。
-- 006“全系统划词”写入 `SLICES.md`：工具条 + 追问卡片、单次动作不入历史、依赖 003/004/005，视觉边界即 `selection.html`。
-
-### 验收
-
-| # | 验收项 | 结果 |
-|---|--------|------|
-| 1 | 10 张补充展示板可预览 | ✅ Edge headless CDP（file://）实测，无控制台错误、无坏图；尺寸：selection 1380×1282、content 1380×966、input 1380×1298、feedback 1380×1070、history-more 1380×1600、settings-more 1380×1620、onboarding 1380×1130、menus 1380×965、quick-window 1380×1216、icon-lab 1380×1166。 |
-| 2 | 主稿/状态/原生层复测 | ✅ 5 张主稿 420×600；`settings.html` 设置项增补后可滚动，重渲染 840×1200（DPR2）；`states.html` 1380×1719；`native.html` 1380×1501；`sheet-02.html` 1380×1108。 |
-| 3 | 图集与证据 | ✅ `index.html` 1440×5454，21 张图片全部加载、27 个链接、0 控制台错误；`docs/shots/002-overview.png` 与 `002-selection/content/input/feedback/history-more/settings-more/onboarding/menus/quick-window/icon-lab.png` 已更新，`002-screen-settings.png` 与 `002-native.png` 已同步。 |
-| 4 | 图标 | ✅ `gen_icon.py` 重跑输出 `assets/icon.ico` 119335 bytes / 9 entries / variant=double-bubble，SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090`；9 档 `preview/app-icon/*.png` 更新。 |
-| 5 | 约束 | ✅ 未改 `src/`、`frontend/src/`、`Cargo.toml`；未接入真实功能；未引入外部字体/图片/CDN/UI 库；新增 CSS 只使用 `tokens.css` 变量。 |
-| 6 | 门禁 | ✅ 2026-12-17 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 68.65 kB / gzip 27.53 kB，18 tests passed，release 构建 9.92 s）。 |
-
-### 不做什么
-
-- 不实现 006 的全局钩子/划词工具条；不实现主题切换、热键录制、数据导出、首次引导逻辑；不改 exe 的 RT_ICON 嵌入与 001 蓝色悬浮球。
-- 不移动 `slice-002` tag；本次作为 002 的后续提交。
-
-### 涉及文件
-
-- 新增：`frontend/design/screens/{selection,content,input,feedback,history-more,settings-more,onboarding,menus,quick-window,icon-lab}.html`、`preview/screen-*.png`（10 张新板）、`docs/shots/002-{selection,content,input,feedback,history-more,settings-more,onboarding,menus,quick-window,icon-lab}.png`、`preview/app-icon-candidates/**`、`preview/app-icon-v1/**`。
-- 更新：`frontend/design/{index.html,tokens.css,kit.css,board.css,README.md}`、`screens/{settings,native}.html`、`scripts/gen_icon.py`、`assets/icon.ico`、`docs/shots/002-overview.png` 等，以及根 `README.md` / `AGENTS.md` / `SLICES.md` / `SPEC.md` / `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md`（D014、D015）。
+## 风险 / 遗留
+1. 面板打开期间 WebView2 内存仍高（私有 ~192.8 MB、WS ~400 MB）；如果 004 对话/长文档体验仍无法接受，再评估纯 Rust 原生 UI 或其他渲染方案。
+2. `--dev-url` / `--devtools` 仍仅 debug 支持；dev 模式最终在面板子进程中生效，需继续通过 `cargo run -- --dev-url ...` 验证。
+3. exe 文件图标（RT_ICON）与悬浮球视觉尚未按 002 更新；快捷方式未创建。
+4. 挂起只修剪工作集，Private 内存不回落；依赖 180 s 空闲超时销毁子进程回收。
+5. 依赖系统 WebView2 Runtime；初始化失败时走快窗失败兜底，但功能不可用。
+6. 子进程日志与壳共用同一日志文件，日志中 `panel:` / `shell:` 前缀区分来源。

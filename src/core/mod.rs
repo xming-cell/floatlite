@@ -1,3 +1,4 @@
 pub(crate) mod geometry;
 pub(crate) mod ipc;
 pub(crate) mod layout;
+pub(crate) mod protocol;

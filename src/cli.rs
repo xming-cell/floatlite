@@ -1,11 +1,28 @@
 use std::path::PathBuf;
 
-/// 命令行参数。目前只有调试向的开关；`--panel` 等切片 002 的参数以后加在这里。
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) const DEFAULT_PANEL_IDLE_SECONDS: u64 = 180;
+pub(crate) const MAX_PANEL_IDLE_SECONDS: u64 = 3600;
+
+/// 命令行参数。`--panel` 只由壳进程内部拉起子进程时使用。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Cli {
     pub(crate) dev_url: Option<String>,
     pub(crate) devtools: bool,
     pub(crate) log_file: Option<PathBuf>,
+    pub(crate) panel: bool,
+    pub(crate) panel_idle_seconds: u64,
+}
+
+impl Default for Cli {
+    fn default() -> Self {
+        Self {
+            dev_url: None,
+            devtools: false,
+            log_file: None,
+            panel: false,
+            panel_idle_seconds: DEFAULT_PANEL_IDLE_SECONDS,
+        }
+    }
 }
 
 impl Cli {
@@ -33,6 +50,21 @@ impl Cli {
                     cli.dev_url = Some(value);
                 }
                 "--devtools" => cli.devtools = true,
+                "--panel" => cli.panel = true,
+                "--panel-idle-seconds" => {
+                    let value = iter
+                        .next()
+                        .ok_or_else(|| "--panel-idle-seconds 缺少秒数".to_string())?;
+                    let seconds = value
+                        .parse::<u64>()
+                        .map_err(|_| format!("--panel-idle-seconds 不是有效秒数：{value}"))?;
+                    if seconds > MAX_PANEL_IDLE_SECONDS {
+                        return Err(format!(
+                            "--panel-idle-seconds 超出范围 0..={MAX_PANEL_IDLE_SECONDS}：{value}"
+                        ));
+                    }
+                    cli.panel_idle_seconds = seconds;
+                }
                 "--log-file" => {
                     let value = iter
                         .next()
@@ -78,12 +110,17 @@ mod tests {
             "--dev-url",
             "http://127.0.0.1:5173/",
             "--devtools",
+            "--panel",
+            "--panel-idle-seconds",
+            "2",
             "--log-file",
             "out/floatlite.log",
         ]))
         .unwrap();
         assert_eq!(cli.dev_url.as_deref(), Some("http://127.0.0.1:5173/"));
         assert!(cli.devtools);
+        assert!(cli.panel);
+        assert_eq!(cli.panel_idle_seconds, 2);
         assert_eq!(cli.log_file, Some(PathBuf::from("out/floatlite.log")));
     }
 
@@ -91,7 +128,28 @@ mod tests {
     fn defaults_to_embedded_frontend() {
         let cli = Cli::parse(Vec::<String>::new()).unwrap();
         assert_eq!(cli, Cli::default());
+        assert!(!cli.panel);
+        assert_eq!(cli.panel_idle_seconds, 180);
         assert!(cli.check_runtime_support().is_ok());
+    }
+
+    #[test]
+    fn accepts_panel_idle_seconds_boundaries() {
+        for (value, expected) in [("0", 0), ("3600", 3600)] {
+            let cli = Cli::parse(args(&["--panel-idle-seconds", value])).unwrap();
+            assert_eq!(cli.panel_idle_seconds, expected);
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_panel_idle_seconds() {
+        for value in ["-1", "abc", "3601", "999999999999999999999"] {
+            assert!(
+                Cli::parse(args(&["--panel-idle-seconds", value])).is_err(),
+                "{value} 应被拒绝"
+            );
+        }
+        assert!(Cli::parse(args(&["--panel-idle-seconds"])).is_err());
     }
 
     #[test]

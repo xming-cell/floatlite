@@ -3,6 +3,8 @@ mod cli;
 mod core;
 mod events;
 mod logging;
+mod panel_child;
+mod panel_host;
 mod platform;
 mod ui;
 

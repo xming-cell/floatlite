@@ -42,14 +42,15 @@ cargo run -- --devtools
 ## 目录地图
 
 - `src/lib.rs` 库入口；`src/main.rs` 薄入口
-- `src/app.rs` 消息循环、`State`、托盘菜单、全局热键、事件分发、退出
-- `src/cli.rs` 参数解析（`--dev-url` / `--devtools` / `--log-file`）；`src/events.rs` 事件队列；`src/logging.rs` 文件日志
-- `src/core/` 纯函数：`geometry.rs`（悬浮球几何）、`layout.rs`（面板定位）、`ipc.rs`（命令白名单）
+- `src/app.rs` 消息循环、`State`、托盘菜单、全局热键、快窗/子进程调度、单实例、失败兜底与退出
+- `src/cli.rs` 参数解析（`--dev-url` / `--devtools` / `--log-file` / `--panel` / `--panel-idle-seconds`）；`src/events.rs` 事件队列；`src/logging.rs` 文件日志
+- `src/panel_host.rs` 壳侧子进程管理与 stdio 行 JSON 线程；`src/panel_child.rs` `--panel` 子进程（独立窗口、WebView2、自定义协议、挂起）
+- `src/core/` 纯函数：`geometry.rs`（悬浮球几何）、`layout.rs`（面板定位）、`ipc.rs`（命令白名单）、`protocol.rs`（壳↔子进程协议）
 - `src/platform/win.rs` wide/hinstance/register_class/error_box/load_icon；`src/platform/tray.rs` `Shell_NotifyIconW` 包装
-- `src/ui/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）；`src/ui/panel.rs` 面板窗口 + wry WebView2 生命周期 + IPC
+- `src/ui/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）；`src/ui/quick.rs` 原生快窗（QW-1 加载 / QW-3 失败兜底，GDI 自绘）
 - `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML）；`frontend/design/` 002 视觉基线静态稿、tokens、原生层规范与 10 张补充展示板
 - `assets/icon.ico` 内嵌图标；`scripts/gen_icon.py` 生成脚本
-- `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→面板可见延迟
+- `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→快窗首帧延迟（默认窗口类 `FloatLiteQuick`）
 - `DEV.md` 本地 dev 模式速查（启动、HMR、日志、停止）；`docs/shots/` 验收截图；`docs/decision-log.md`
 
 ## 一次会话一个切片
@@ -60,4 +61,4 @@ cargo run -- --devtools
 
 ## 当前状态
 
-切片 001（原生壳 + 可销毁面板骨架）与切片 002（界面视觉设计，静态视觉基线）均已完成，tag `slice-001` / `slice-002`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS，不改 Rust；2026-12-16 评审修订已落稿（20px 圆角窗口/输入区、去快捷 chips、加号菜单、AI 配置屏，现为 5 屏 + 8 状态）。2026-12-17 补充设计已落稿：10 张展示板（划词 / 内容 / 输入 / 反馈 / 历史 / 设置 / 引导 / 菜单 / 003 快窗 / 图标实验室）、应用图标改为双气泡，图集收录 21 图 / 27 链接。001 的前置工具链/分层改造已完成（未单独打 tag）：`check.ps1` 参数化、`latency.ps1`、Vite dev 模式 + `--dev-url`/`--devtools`、文件日志、`src/` 分层与 18 个单元测试。**下一片 003 = 面板架构重构与启动/内存优化**（原 002：独立 `--panel` 子进程、原生快窗、挂起/超时销毁）；AI 对话为 004，感知/推理 worker 为 005，全系统划词为 006（排在 005 之后）。详见 `SLICES.md` / `frontend/design/README.md` / `LOG.md`。
+切片 001（原生壳 + 可销毁面板骨架）、002（界面视觉设计，静态视觉基线）与 003（面板架构重构与启动/内存优化）均已完成，tag `slice-001` / `slice-002` / `slice-003`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS；2026-12-16 评审修订已落稿（20px 圆角窗口/输入区、去快捷 chips、加号菜单、AI 配置屏，5 屏 + 8 状态），2026-12-17 补充设计落稿（10 张展示板，应用图标改为双气泡，图集 21 图 / 27 链接）。003 已完成：WebView2 面板迁出为同 exe `--panel` 子进程（stdin/stdout 行 JSON 协议），原生 GDI 快窗（QW-1 加载 / QW-3 失败兜底，20px 圆角，实测首帧中位 2.5 ms）、隐藏 `TrySuspend` + 空闲 180 s（`--panel-idle-seconds`）后彻底销毁子进程、自定义协议加载内嵌前端、单实例唤醒、启动超时与失败重试/查看日志/退出兜底、前端骨架屏→空态；27 个单元测试，完整 `check.ps1` → `CHECK OK`。实测空闲壳 WS 10.89 MB / Private 1.64 MB，空闲销毁后 12.46 MB / 2.04 MB；打开面板仍以 WebView2 为主（WS 399.96 MB / Private 192.82 MB，未达 ≤80 MB 初始预算，保留 WebView2 方案，复评见 D016）。遗留：exe RT_ICON 嵌入、悬浮球仍为 001 蓝色三点。**下一片 004 = AI 对话**（Rust 原生引擎 + 轻量展示）；感知/推理 worker 为 005，全系统划词为 006（排在 005 之后）。详见 `SLICES.md` / `SPEC.md` / `LOG.md`。

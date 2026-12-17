@@ -6,6 +6,21 @@ pub(crate) struct Rect {
     pub(crate) bottom: i32,
 }
 
+pub(crate) const PANEL_WIDTH: i32 = 420;
+pub(crate) const PANEL_HEIGHT: i32 = 600;
+pub(crate) const PANEL_GAP: i32 = 12;
+
+/// 把逻辑像素按 DPI 缩放；96 DPI 视为基线。
+pub(crate) fn scale(dpi: u32, logical: i32) -> i32 {
+    let dpi = i64::from(dpi.max(96));
+    ((i64::from(logical) * dpi + 48) / 96) as i32
+}
+
+/// 面板逻辑尺寸 420x600，按 DPI 换算成物理像素。
+pub(crate) fn panel_size(dpi: u32) -> (i32, i32) {
+    (scale(dpi, PANEL_WIDTH), scale(dpi, PANEL_HEIGHT))
+}
+
 /// 面板优先放在悬浮球左侧；左侧放不下改右侧；最后限制在工作区内。
 pub(crate) fn panel_position(
     orb: Rect,
@@ -62,5 +77,19 @@ mod tests {
         let orb = rect(-100, 800, -4, 900);
         let work = rect(-1920, -200, 0, 880);
         assert_eq!(panel_position(orb, work, 420, 600, 12), (-532, 280));
+    }
+
+    #[test]
+    fn scales_panel_size_by_dpi() {
+        assert_eq!(panel_size(96), (420, 600));
+        assert_eq!(panel_size(120), (525, 750));
+        assert_eq!(panel_size(144), (630, 900));
+        assert_eq!(panel_size(192), (840, 1200));
+    }
+
+    #[test]
+    fn clamps_absurd_dpi_to_baseline() {
+        assert_eq!(scale(1, 420), 420);
+        assert_eq!(scale(0, 44), 44);
     }
 }

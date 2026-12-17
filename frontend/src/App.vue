@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
-const bridgeState = ref<'idle' | 'waiting' | 'ok' | 'missing'>('idle')
+const loading = ref(true)
+let revealTimer: number | null = null
+const draft = ref('')
+const composerFocused = ref(false)
+const textarea = ref<HTMLTextAreaElement | null>(null)
 
 function send(payload: Record<string, unknown>) {
   window.ipc?.postMessage(JSON.stringify(payload))
@@ -18,13 +22,17 @@ function onTitlebarMouseDown(event: MouseEvent) {
   send({ cmd: 'drag' })
 }
 
-function testBridge() {
-  if (!window.ipc) {
-    bridgeState.value = 'missing'
-    return
-  }
-  bridgeState.value = 'waiting'
-  send({ cmd: 'ping' })
+function focusDraft() {
+  const el = textarea.value
+  if (!el) return
+  el.focus()
+  const end = el.value.length
+  el.setSelectionRange(end, end)
+}
+
+function onSend() {
+  if (!draft.value.trim()) return
+  // 对话能力在 004 接入；本片只保留输入与桥接。
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -33,261 +41,367 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+function markShown() {
+  if (!loading.value) return
+  // 接续 QW-2 骨架屏至少一帧，再把内容层切到就绪空态。
+  revealTimer = window.setTimeout(() => {
+    revealTimer = null
+    loading.value = false
+    nextTick(focusDraft)
+  }, 180)
+}
+
 onMounted(() => {
   window.__floatliteReceive = (message: string) => {
     if (message === 'pong') {
-      bridgeState.value = 'ok'
+      // 桥接自检回包；本片无需额外状态。
     }
+  }
+  window.__floatliteShown = () => {
+    markShown()
   }
   window.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
+  if (revealTimer !== null) {
+    window.clearTimeout(revealTimer)
+    revealTimer = null
+  }
   window.removeEventListener('keydown', onKeydown)
   delete window.__floatliteReceive
+  delete window.__floatliteShown
 })
 </script>
 
 <template>
-  <div class="shell">
+  <main class="panel" aria-label="FloatLite 面板 · 新会话">
     <header class="titlebar" @mousedown="onTitlebarMouseDown">
       <div class="brand">
-        <span class="logo" aria-hidden="true"></span>
-        <span class="name">FloatLite</span>
-        <span class="tag">原生壳 + 按需面板</span>
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z" />
+          </svg>
+        </span>
+        <span class="wordmark">FloatLite</span>
+        <span class="brand-state"><span class="dot"></span>{{ loading ? '加载中' : '就绪' }}</span>
       </div>
-      <button class="close" type="button" aria-label="关闭面板" title="关闭面板（Esc）" @click="closePanel">×</button>
+      <div class="bar-actions">
+        <template v-if="!loading">
+          <button class="icon-btn" type="button" aria-label="历史" title="历史">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </button>
+          <button class="icon-btn" type="button" aria-label="设置" title="设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h9M18 7h2M4 17h2M11 17h9" />
+              <circle cx="15.5" cy="7" r="2" />
+              <circle cx="8.5" cy="17" r="2" />
+            </svg>
+          </button>
+        </template>
+        <button class="icon-btn" type="button" aria-label="关闭" title="关闭" @click="closePanel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
     </header>
 
-    <main class="content">
-      <section class="card">
-        <h1>常驻壳在运行</h1>
-        <ul class="facts">
-          <li><span>悬浮球</span><strong>已显示 · 可拖动</strong></li>
-          <li><span>托盘</span><strong>已驻留</strong></li>
-          <li><span>全局热键</span><strong>Ctrl + Shift + Space</strong></li>
-        </ul>
-      </section>
+    <div class="view">
+      <template v-if="loading">
+        <div class="quick-skeleton" aria-label="内容加载中">
+          <div class="skeleton-msg">
+            <span class="skeleton-avatar"></span>
+            <div class="skeleton-lines">
+              <span class="skeleton-line" style="width: 36%;"></span>
+              <span class="skeleton-line" style="width: 72%;"></span>
+              <span class="skeleton-line" style="width: 58%;"></span>
+            </div>
+          </div>
+          <div class="skeleton-msg">
+            <span class="skeleton-avatar" style="border-radius: 50%;"></span>
+            <div class="skeleton-lines">
+              <span class="skeleton-line" style="width: 26%;"></span>
+              <span class="skeleton-line" style="width: 82%;"></span>
+              <span class="skeleton-line" style="width: 64%;"></span>
+              <span class="skeleton-line" style="width: 44%;"></span>
+            </div>
+          </div>
+          <div class="skeleton-box">
+            <span class="skeleton-line" style="width: 88%;"></span>
+            <span class="skeleton-line" style="width: 56%;"></span>
+            <span class="skeleton-line" style="width: 30%;"></span>
+          </div>
+        </div>
+      </template>
+      <template v-else>
+        <div class="empty-screen">
+          <div class="empty-hero">
+            <div class="empty-kicker">新会话</div>
+            <h1 class="empty-title">把问题<br />写在这里。</h1>
+            <p class="empty-sub">可以是一句话，也可以是一段还没整理好的文字。</p>
+          </div>
+          <div class="empty-spacer"></div>
+        </div>
+        <div class="composer-dock empty-composer">
+          <div class="composer" :class="{ 'is-focus': composerFocused }" role="group" aria-label="输入区">
+            <textarea
+              ref="textarea"
+              v-model="draft"
+              class="composer-input"
+              rows="1"
+              placeholder="问点什么，或者粘贴一段文字…"
+              aria-label="输入消息"
+              @focus="composerFocused = true"
+              @blur="composerFocused = false"
+            ></textarea>
+            <div class="composer-bar">
+              <div class="composer-tools">
+                <details class="plus-menu">
+                  <summary class="plus-btn" title="添加内容" aria-label="添加内容">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </summary>
+                  <div class="plus-pop" role="menu" aria-label="添加内容">
+                    <div class="plus-head">添加</div>
+                    <button class="plus-item" type="button" role="menuitem">
+                      <span class="plus-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 16V5" />
+                          <path d="M8 9l4-4 4 4" />
+                          <path d="M5 15v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+                        </svg>
+                      </span>
+                      <span class="plus-main">
+                        <span class="plus-title">上传文件或图片</span>
+                        <span class="plus-sub">文本、PDF、图片</span>
+                      </span>
+                    </button>
+                    <button class="plus-item" type="button" role="menuitem">
+                      <span class="plus-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M4 8V5a1 1 0 0 1 1-1h3" />
+                          <path d="M16 4h3a1 1 0 0 1 1 1v3" />
+                          <path d="M20 16v3a1 1 0 0 1-1 1h-3" />
+                          <path d="M8 20H5a1 1 0 0 1-1-1v-3" />
+                          <circle cx="12" cy="12" r="2.5" />
+                        </svg>
+                      </span>
+                      <span class="plus-main">
+                        <span class="plus-title">截图提问</span>
+                        <span class="plus-sub">截取屏幕区域后提问</span>
+                      </span>
+                    </button>
+                  </div>
+                </details>
+              </div>
+              <button
+                class="send-btn"
+                type="button"
+                aria-label="发送"
+                title="发送"
+                :disabled="!draft.trim()"
+                @click="onSend"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5M6 11l6-6 6 6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
 
-      <section class="card">
-        <h2>按需面板</h2>
-        <p class="desc">这块界面由 WebView2 承载；关闭面板即销毁 WebView2 进程，只留下原生壳。</p>
-        <button class="action" type="button" :disabled="bridgeState === 'waiting'" @click="testBridge">
-          {{ bridgeState === 'waiting' ? '等待 Rust 响应…' : '测试 Rust 桥接' }}
-        </button>
-        <p class="bridge" :data-state="bridgeState">
-          <template v-if="bridgeState === 'idle'">桥接尚未测试</template>
-          <template v-else-if="bridgeState === 'waiting'">JS → Rust 已发送，等待回包</template>
-          <template v-else-if="bridgeState === 'ok'">Rust 桥接正常（JS → Rust → JS）</template>
-          <template v-else>当前环境没有 IPC 通道（请从桌面壳打开）</template>
-        </p>
-      </section>
-
-      <section class="next">
-        <span class="dot"></span>
-        <span>下一片：002 面板启动与内存优化（规划见 SLICES.md；AI 对话在其后）</span>
-      </section>
-    </main>
-  </div>
+    <footer class="statusbar">
+      <span class="status-left">
+        <span class="dot"></span>{{ loading ? '内容载入中' : '就绪' }}
+      </span>
+      <span v-if="loading" class="status-right"><kbd>Esc</kbd></span>
+      <span v-else class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span>
+    </footer>
+  </main>
 </template>
 
 <style>
-:root {
-  color-scheme: dark;
-  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-}
-
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 html,
 body,
 #app {
+  width: 100%;
   height: 100%;
   margin: 0;
-  background: transparent;
+  padding: 0;
 }
 
 body {
   overflow: hidden;
   user-select: none;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-base-l);
+  line-height: var(--lh-normal);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
 }
 
-.shell {
+#app {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  border: 1px solid #2a2f3a;
-  border-radius: 0;
-  background:
-    radial-gradient(120% 80% at 100% 0%, rgba(59, 130, 246, 0.18), transparent 55%),
-    #0f1218;
-  color: #e7e9ee;
 }
 
-.titlebar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 8px 0 14px;
-  border-bottom: 1px solid #1f2530;
-  background: rgba(15, 18, 24, 0.86);
-  flex: none;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.logo {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #8fb8ff, #3b82f6 55%, #1d4ed8);
-  box-shadow: 0 0 10px rgba(59, 130, 246, 0.55);
-  flex: none;
-}
-
-.name {
-  font-weight: 600;
-  letter-spacing: 0.2px;
-}
-
-.tag {
-  padding: 2px 8px;
-  border: 1px solid #2b3445;
-  border-radius: 999px;
-  color: #93a0b5;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.close {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #9aa4b5;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.close:hover {
-  background: #242b38;
-  color: #fff;
-}
-
-.content {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  overflow: auto;
-}
-
-.card {
-  padding: 14px;
-  border: 1px solid #222a37;
-  border-radius: 12px;
-  background: rgba(20, 24, 33, 0.86);
-}
-
-h1 {
-  margin: 0 0 10px;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-h2 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.facts {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.facts li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12px;
-  color: #8f9bb0;
-}
-
-.facts strong {
-  color: #dfe5ef;
-  font-weight: 500;
-  text-align: right;
-}
-
-.desc {
-  margin: 0 0 12px;
-  color: #93a0b5;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.action {
+.panel {
   width: 100%;
-  padding: 9px 12px;
-  border: 1px solid #2f6fdc;
-  border-radius: 9px;
-  background: linear-gradient(180deg, #3b82f6, #2f6fdc);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
+  height: 100%;
+}
+
+button,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
   cursor: pointer;
 }
 
-.action:disabled {
-  opacity: 0.65;
-  cursor: progress;
+svg {
+  display: block;
 }
 
-.bridge {
-  margin: 10px 0 0;
-  color: #8f9bb0;
-  font-size: 12px;
+.composer-input {
+  user-select: text;
 }
 
-.bridge[data-state='ok'] {
-  color: #6ee7a8;
-}
-
-.bridge[data-state='missing'] {
-  color: #f3a56b;
-}
-
-.next {
+.quick-skeleton {
+  flex: 1;
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 4px 2px;
-  color: #7d899c;
-  font-size: 11px;
-  line-height: 1.5;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px 16px;
+  min-height: 0;
 }
 
-.dot {
-  width: 6px;
-  height: 6px;
-  margin-top: 5px;
-  border-radius: 50%;
-  background: #3b82f6;
+.skeleton-msg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.skeleton-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--surface-3);
   flex: none;
+}
+
+.skeleton-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+}
+
+.skeleton-box {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: var(--stroke) solid var(--border);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+}
+
+.skeleton-box .skeleton-line {
+  height: 9px;
+}
+
+.empty-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 54px 32px 0;
+}
+
+.empty-hero {
+  position: relative;
+}
+
+.empty-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  letter-spacing: var(--ls-eyebrow);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.empty-kicker::before {
+  content: "";
+  width: 18px;
+  height: var(--stroke);
+  background: var(--accent);
+}
+
+.empty-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-5xl);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-hero);
+  letter-spacing: var(--ls-normal);
+  color: var(--text);
+}
+
+.empty-sub {
+  margin: 16px 0 0;
+  max-width: 300px;
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+  color: var(--muted);
+}
+
+.empty-spacer {
+  flex: 1;
+}
+
+.empty-composer {
+  padding-top: 0;
+}
+
+.empty-composer .composer {
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 </style>

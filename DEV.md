@@ -2,7 +2,7 @@
 
 > 给自己用的操作手册；所有命令都在仓库根目录 `D:\MyFiles\projects\floatlite` 下执行。
 > 需要：Windows 10/11、Node + pnpm、Rust（`cargo` 在 `%USERPROFILE%\.cargo\bin`）、WebView2 Runtime。
-> 规则提醒：常驻壳只允许 Rust + Win32；dev 模式只有 debug 构建支持，release 会拒绝 `--dev-url`。
+> 规则提醒：常驻壳只允许 Rust + Win32；dev 模式只有 debug 构建支持，release 会拒绝 `--dev-url`。003 起 WebView2 在壳拉起的 `--panel` 子进程里运行，`--dev-url` / `--devtools` 会由壳透传给子进程。
 
 ## 0. 首次准备（每台机器一次）
 
@@ -36,9 +36,9 @@ cargo run -- --dev-url http://127.0.0.1:5173/
 
 | 想看什么 | 怎么做 |
 |---|---|
-| 壳内实时改样式 | 改 `frontend/src/App.vue` 等并保存；Vite HMR 约 1–2 秒后自动刷新面板，不用重启 exe |
+| 实时改样式 | 改 `frontend/src/App.vue` 等并保存；Vite HMR 约 1–2 秒后自动刷新面板子进程里的页面，不用重启 exe |
 | 只看界面（不测 IPC） | 浏览器打开 `http://127.0.0.1:5173/`；没有 `window.ipc`，点“测试 Rust 桥接”显示“当前环境没有 IPC 通道”是正常的 |
-| 看 DOM/Console/Network | 启动改成 `cargo run -- --dev-url http://127.0.0.1:5173/ --devtools`，打开面板时会弹出 DevTools 窗口；Console 里 `window.ipc` 应存在 |
+| 看 DOM/Console/Network | 启动改成 `cargo run -- --dev-url http://127.0.0.1:5173/ --devtools`，打开面板时由面板子进程弹出 DevTools 窗口；Console 里 `window.ipc` 应存在 |
 | 设计静态稿（002 产出后） | Vite 运行时打开 `http://127.0.0.1:5173/design/<文件名>.html`；纯静态页面，不需要壳，也无需 IPC |
 
 验证桥接：面板里点“测试 Rust 桥接”，界面显示“Rust 桥接正常（JS → Rust → JS）”，并且日志出现 `ipc: Ping`。
@@ -52,15 +52,23 @@ cargo run -- --dev-url http://127.0.0.1:5173/
 Get-Content "$env:LOCALAPPDATA\FloatLite\logs\floatlite.log" -Wait -Tail 10 -Encoding UTF8
 ```
 
-正常顺序大致是：
+正常顺序大致是（壳与 `--panel` 子进程共用日志文件，用 `shell:` / `panel:` 前缀区分）：
 
 ```text
 shell: log file ...
-windows ready (tray=true, hotkey=true)
-panel: creating window (...)
-loading dev url http://127.0.0.1:5173/
-webview ready in ... ms
-shown in ... ms
+shell: ime disabled in shell, ok=true
+shell: windows ready (tray=true, hotkey=true, timer=true)
+hotkey: Ctrl+Shift+Space
+panel: open begin rect=(...) dpi=...
+panel: child spawned pid=...
+panel: child initialized in ... ms
+panel: prepare 630x900 at ...,... dpi=...
+panel: page load started http://127.0.0.1:5173/
+panel: page load finished http://127.0.0.1:5173/
+panel: webview ready in ... ms
+panel: child ready
+panel: shown in ... ms
+panel: shown
 ipc: Ping
 ```
 
@@ -73,7 +81,7 @@ cargo run -- --dev-url http://127.0.0.1:5173/ --log-file .\dev.log
 
 ## 4. 停止与清理
 
-- 关面板：面板 X / `Esc` / 再按一次热键；面板关掉后壳仍在托盘。
+- 关面板：面板 X / `Esc` / 再按一次热键；面板关掉后壳仍在托盘。003 起面板子进程先隐藏并挂起保活，默认空闲 180 s（`--panel-idle-seconds` 可调）后彻底销毁；期间热重开直接复用，超时后重新拉起。
 - 退程序：托盘图标右键 → “退出 FloatLite”；或结束 `cargo run`（终端 B `Ctrl+C`）。
 - 停 Vite：终端 A `Ctrl+C`。
 - 确认无残留：
@@ -82,7 +90,7 @@ cargo run -- --dev-url http://127.0.0.1:5173/ --log-file .\dev.log
 Get-Process floatlite -ErrorAction SilentlyContinue
 ```
 
-（正常应无输出；面板打开期间有 `msedgewebview2` 子进程，关面板/退程序后应消失。）
+（正常应无输出；面板打开期间有 `floatlite` 壳 + `--panel` 子进程 + `msedgewebview2`，退程序或空闲超时销毁后应全部消失；只关面板时子进程会挂起保活到超时。）
 
 ## 5. 常见问题
 
@@ -94,4 +102,5 @@ Get-Process floatlite -ErrorAction SilentlyContinue
 - **热键没反应**：壳里是否已注册热键（日志 `windows ready (tray=true, hotkey=true)`）；是否有另一个 FloatLite 在跑。
 - **日志看不到**：检查 `$env:LOCALAPPDATA` 路径；或启动时加 `--log-file` 指定路径。
 - **测试桥接按钮显示“当前环境没有 IPC 通道”**：在纯浏览器里打开时是预期行为；必须用壳的 WebView2。
-
+- **快窗一直停在“正在唤醒面板”或变成失败态**：检查 `panel:` 日志。子进程 `webview ready` 超过 10 s 未就绪会按启动超时进入 QW-3 失败态；可点“重试”或“查看日志”，或检查 WebView2 Runtime / `--dev-url` 地址是否可访问。
+- **关掉面板后 `floatlite --panel` 进程还在**：这是隐藏挂起保活，默认 180 s 空闲后才销毁；想快速验证销毁可加 `--panel-idle-seconds 2`。
