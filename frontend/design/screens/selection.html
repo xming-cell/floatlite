@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 划词与追问</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.doc-top { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-bottom: var(--stroke) solid var(--border-soft); background: var(--surface-2); font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); }
+.doc-dots { display: flex; gap: 4px; margin-right: 6px; }
+.doc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.doc-body { padding: 16px; font-size: var(--fs-base-l); line-height: var(--lh-relaxed); color: var(--text-soft); }
+.doc-body p { margin: 0 0 12px; }
+.doc-body p:last-child { margin-bottom: 0; }
+.sel-anchor { position: relative; padding-top: 48px; }
+.sel-anchor .sel-toolbar { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
+.ask-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ask-head b { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); color: var(--text); }
+.ask-head .tag { margin-left: auto; height: 19px; padding: 0 7px; font-size: var(--fs-2xs); }
+.ask-context { padding: 16px; background: var(--canvas); }
+.ask-context .doc-body { padding: 0 0 38px; }
+.ask-context .ask-card { position: relative; }
+.sel-state { padding: 14px 16px; }
+.sel-state + .sel-state { border-top: var(--stroke) solid var(--border-soft); }
+.sel-state-label { margin-bottom: 8px; font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.sel-status { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: var(--stroke) solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+.sel-status.is-error { border-color: var(--danger-line); background: var(--surface-error); }
+.sel-status.is-warn { border-color: var(--warn-line); background: var(--warn-soft); }
+.sel-status-icon { flex: none; margin-top: 1px; color: var(--muted); }
+.sel-status.is-error .sel-status-icon { color: var(--danger); }
+.sel-status.is-warn .sel-status-icon { color: var(--warn); }
+.sel-status-icon svg { width: 15px; height: 15px; }
+.sel-status-main { flex: 1; min-width: 0; }
+.sel-status-main b { display: block; font-size: var(--fs-sm-l); font-weight: var(--fw-semibold); line-height: var(--lh-snug); color: var(--text); }
+.sel-status.is-error .sel-status-main b { color: var(--danger-ink); }
+.sel-status.is-warn .sel-status-main b { color: var(--warn); }
+.sel-status-main span { display: block; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }
+.sel-meta { font-size: var(--fs-xs-l); color: var(--muted); }
+.sel-tool.is-busy { color: var(--accent); }
+.flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.flow-step { padding: 12px; border: var(--stroke) solid var(--border-soft); border-radius: var(--r-lg); background: var(--surface-2); }
+.flow-step em { display: block; margin-bottom: 5px; font-family: var(--font-mono); font-size: var(--fs-2xs); font-style: normal; letter-spacing: var(--ls-label); color: var(--accent); }
+.flow-step b { display: block; font-size: var(--fs-base); font-weight: var(--fw-semibold); color: var(--text); }
+.flow-step span { display: block; margin-top: 2px; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }
+.flow-note { margin: 12px 0 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+</style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / SELECTION</div>
+      <div class="title-row"><h1>划词与追问</h1><span class="en">Selection &amp; ask</span></div>
+      <p class="desc">在任意应用里选中文本后出现的轻工具条：选中样式、AI 搜索 / 翻译 / 总结 / 复制，以及把原文带进面板的追问卡片。单次动作不留会话，追问进入面板并计入历史。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--text)"></i><b>TEXT</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--danger)"></i><b>DANGER</b></div>
+      <div class="sw"><i style="background: var(--border)"></i><b>BORDER</b></div>
+    </div>
+  </header>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SEL-1</span><span class="demo-name">选中样式 + 工具条</span><span class="tag">任意应用</span></div>
+      <div class="frame">
+        <div class="demo-surface">
+          <div class="doc-top"><span class="doc-dots"><i></i><i></i><i></i></span><span>周报草稿 · 外部应用</span></div>
+          <div class="doc-body">
+            <p>本周的重点是</p>
+            <div class="sel-anchor">
+              <div class="sel-toolbar has-caret" role="toolbar" aria-label="划词工具条">
+                <button class="sel-tool is-ai" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="5.5"/><path d="M20 20l-3.6-3.6"/><path d="M11 8.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>AI 搜索</button>
+                <button class="sel-tool" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h9M5 12h7M5 18h5"/><path d="M14 14l5 5M19 14l-5 5"/></svg>翻译</button>
+                <button class="sel-tool" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M5 12h10M5 17h7"/></svg>总结</button>
+                <span class="sel-sep" aria-hidden="true"></span>
+                <button class="sel-tool" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/><path d="M12 9v5M9.5 11.5h5"/></svg>追问</button>
+                <button class="sel-tool" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>复制</button>
+              </div>
+              <p><span class="sel-highlight">把面板打开时的等待时间压缩到 150 毫秒以内</span>，并保证关闭后不再残留 WebView2。</p>
+            </div>
+            <p>先量首帧，再谈优化；所有调整都要有实测证据。</p>
+          </div>
+        </div>
+      </div>
+      <p class="state-note">松石 16% 选中底色 + 1px 选中描边；工具条 28px 按钮、14px 圆角、白色半透明底，向下的小三角指向选区。出现在选区上方 8px，按下 Esc 或点击外部即收起。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SEL-2</span><span class="demo-name">追问卡片</span><span class="tag">进入面板</span></div>
+      <div class="frame">
+        <div class="demo-surface">
+          <div class="ask-context">
+            <div class="doc-body">
+              <p>本周的重点是</p>
+              <p><span class="sel-highlight">把面板打开时的等待时间压缩到 150 毫秒以内</span>，并保证关闭后不再残留 WebView2。</p>
+            </div>
+            <div class="ask-card">
+              <div class="ask-head"><span class="mark sm" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><b>追问</b><span class="tag accent">计入历史</span></div>
+              <p class="ask-quote"><b>引用选中内容：</b>“把面板打开时的等待时间压缩到 150 毫秒以内…”</p>
+              <div class="ask-field">
+                <textarea rows="2" placeholder="就这段内容继续追问…" aria-label="追问内容"></textarea>
+                <button class="send-btn" type="button" aria-label="发送追问" title="发送追问"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+              </div>
+              <div class="ask-foot"><span>原文引用会一并带入面板</span><span>Ctrl ↵ 发送</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="state-note">追问先弹出小卡片：上方引用选区，下方输入问题，不打断当前应用。发送后进入面板并写入历史；AI 搜索 / 翻译 / 总结 / 复制只在工具条就地完成，不新增会话。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SEL-3</span><span class="demo-name">工具条状态</span><span class="tag">加载 / 错误 / 未配置 / 复制</span></div>
+      <div class="frame">
+        <div class="demo-surface">
+          <div class="sel-state">
+            <div class="sel-state-label">加载中</div>
+            <div class="sel-toolbar" role="status" aria-label="AI 搜索加载中">
+              <span class="sel-tool is-busy"><span class="spinner" aria-hidden="true"></span>AI 搜索中…</span>
+              <span class="sel-sep" aria-hidden="true"></span>
+              <span class="sel-meta">可继续操作，结果见下方</span>
+            </div>
+          </div>
+          <div class="sel-state">
+            <div class="sel-state-label">错误</div>
+            <div class="sel-status is-error">
+              <span class="sel-status-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16h.01"/></svg></span>
+              <div class="sel-status-main"><b>AI 搜索失败</b><span>网络不可用，选区文本已保留</span></div>
+              <button class="link-btn" type="button">重试</button>
+            </div>
+          </div>
+          <div class="sel-state">
+            <div class="sel-state-label">未配置</div>
+            <div class="sel-status is-warn">
+              <span class="sel-status-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg></span>
+              <div class="sel-status-main"><b>尚未配置 AI</b><span>填写接口地址、模型和密钥后可用</span></div>
+              <button class="link-btn" type="button">去配置</button>
+            </div>
+          </div>
+          <div class="sel-state">
+            <div class="sel-state-label">复制成功</div>
+            <div class="sel-toolbar" role="status" aria-label="已复制">
+              <span class="sel-tool is-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>已复制</span>
+              <span class="sel-sep" aria-hidden="true"></span>
+              <span class="sel-meta">已复制到剪贴板，1.5 秒后恢复</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="state-note">工具条在状态切换时不换位、不跳动；加载与完成都留在同一位置，错误与未配置提供“重试 / 去配置”出口。</p>
+    </article>
+  </div>
+  <section style="margin-top: 30px;">
+    <div class="board-subhead"><h2>追问进入面板</h2><span class="en">Ask lands in the panel</span><span class="tag accent">计入历史</span></div>
+    <div class="demo-grid">
+      <article class="demo-card">
+        <div class="demo-head"><span class="demo-id">SEL-4</span><span class="demo-name">面板中的追问会话</span><span class="tag">新会话</span></div>
+        <div class="frame">
+          <div class="panel" aria-label="追问进入面板后的对话">
+            <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot"></span>就绪</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+            <div class="view">
+              <div class="messages">
+                <div class="day-divider">刚刚</div>
+                <div class="msg-user"><span class="msg-role">你</span><span>选中的这段“把面板打开时的等待时间压缩到 150 毫秒以内”，为什么要先量首帧？</span></div>
+                <div class="msg-ai">
+                  <div class="msg-role-row"><span class="mark sm" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="msg-role">FloatLite</span><span class="msg-time">14:36</span></div>
+                  <div class="msg-body">
+                    <p>因为“首帧”是用户真正看到窗口出现的时刻。先确认它，才能判断后续等待是花在 WebView2 加载，还是花在窗口创建。</p>
+                    <p>如果首帧已经超过 150 ms，再优化页面渲染也不会改善第一眼的感受。</p>
+                  </div>
+                  <div class="msg-actions"><button class="link-btn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>复制</button><button class="link-btn muted" type="button">继续追问</button></div>
+                </div>
+              </div>
+              <div class="composer-dock"><div class="composer is-focus" role="group" aria-label="输入区"><textarea class="composer-input" rows="1" placeholder="继续追问…" aria-label="输入消息"></textarea><div class="composer-bar"><div class="composer-tools"></div><button class="send-btn" type="button" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div></div></div>
+            </div>
+            <footer class="statusbar"><span class="status-left"><span class="dot"></span>已保存到历史</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+          </div>
+        </div>
+        <p class="state-note">追问发送后自动打开面板；标题显示“追问”来源，会话进入历史列表，可继续多轮。没有配置 AI 时先落到配置页。</p>
+      </article>
+      <article class="demo-card" style="grid-column: span 2;">
+        <div class="demo-head"><span class="demo-id">SEL-5</span><span class="demo-name">会话与历史的边界</span><span class="tag">规则</span></div>
+        <div class="demo-surface pad">
+          <div class="flow">
+            <div class="flow-step"><em>01</em><b>选中文本</b><span>外部应用中的选区，不复制到剪贴板</span></div>
+            <div class="flow-step"><em>02</em><b>点击工具</b><span>单次动作 Tooltip 式结果；或打开追问卡片</span></div>
+            <div class="flow-step"><em>03</em><b>追问入历史</b><span>原文引用 + 问题作为一条新会话</span></div>
+            <div class="flow-step"><em>04</em><b>面板继续</b><span>多轮回答、复制、重新生成都沿用现有会话</span></div>
+          </div>
+          <p class="flow-note"><strong>不计入历史：</strong>AI 搜索、翻译、总结、复制这些一次性动作只在工具条就地展示结果，关闭即清除；<strong>计入历史：</strong>只有“追问”发送后才会创建/写入会话。历史列表可据此区分“划词追问”和普通会话。</p>
+          <div class="sel-toolbar" style="margin-top: 14px;">
+            <span class="sel-tool is-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>剪贴板保持原样</span>
+            <span class="sel-sep" aria-hidden="true"></span>
+            <span class="sel-meta">选区快照只存在于内存，工具条关闭即释放</span>
+          </div>
+        </div>
+        <p class="state-note">划词是 006 的入口；本页只定义视觉与交互提案，不包含全局钩子、选区捕获或 AI 请求实现。</p>
+      </article>
+    </div>
+  </section>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 划词与追问</span>
+    <span>静态视觉提案 · 全局钩子与实现留给 006</span>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 输入与附件</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.composer-input.is-multiline { height: auto; min-height: 86px; overflow: hidden; }
+.composer-count { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--faint); }
+.state-caption { margin-bottom: 8px; font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.ctx-area { position: relative; min-height: 330px; padding: 14px; background: var(--canvas); display: flex; flex-direction: column; justify-content: flex-end; }
+.ctx-area .menu { position: absolute; left: 22px; bottom: 148px; width: 206px; z-index: 4; }
+.drop-note { margin: 8px 2px 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+.attach-panel .messages { padding: 14px 16px 0; }
+</style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / INPUT</div>
+      <div class="title-row"><h1>输入与附件</h1><span class="en">Composer &amp; attachments</span></div>
+      <p class="desc">输入区的全部状态：多行输入、发送与停止的切换、附件上传 / 完成 / 失败 / 删除、文件拖拽覆盖层，以及输入框上的右键菜单。发送按钮只在有内容时点亮。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--text)"></i><b>TEXT</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--danger)"></i><b>DANGER</b></div>
+      <div class="sw"><i style="background: var(--border)"></i><b>BORDER</b></div>
+    </div>
+  </header>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">INP-1</span><span class="demo-name">多行输入</span><span class="tag">发送可用</span></div>
+      <div class="frame">
+        <div class="panel" aria-label="多行输入状态">
+          <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot"></span>就绪</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="历史" title="历史"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+          <div class="view">
+            <div class="messages">
+              <div class="day-divider">今天</div>
+              <div class="msg-user"><span class="msg-role">你</span><span>帮我拟一段发布说明的草稿。</span></div>
+              <div class="msg-ai">
+                <div class="msg-role-row"><span class="mark sm" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="msg-role">FloatLite</span><span class="msg-time">14:32</span></div>
+                <div class="msg-body"><p>可以。先给一句总览，再列出三条改动；每一条都带一个可验证的数字或行为。</p></div>
+              </div>
+            </div>
+            <div class="composer-dock">
+              <div class="composer is-focus" role="group" aria-label="多行输入区">
+                <textarea class="composer-input is-multiline" rows="4" aria-label="输入消息">请帮我写一段发布说明：
+1. 面板首帧目标 150 ms
+2. 关闭后不残留 WebView2
+3. 托盘仍可重新打开</textarea>
+                <div class="composer-bar">
+                  <div class="composer-tools"><button class="plus-btn" type="button" aria-label="添加内容" title="添加内容"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span class="tag">草稿</span></div>
+                  <span class="composer-count">3 行 · 86 字</span>
+                  <button class="send-btn" type="button" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <footer class="statusbar"><span class="status-left"><span class="dot"></span>Enter 发送 · Shift ↵ 换行</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+        </div>
+      </div>
+      <p class="state-note">输入区随内容增高（最多 5 行后内部滚动）；有内容时发送按钮变实心松石色，发送后输入区回到 42px。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">INP-2</span><span class="demo-name">附件列表</span><span class="tag">上传 / 完成 / 失败</span></div>
+      <div class="frame">
+        <div class="panel attach-panel" aria-label="附件输入状态">
+          <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">对话</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+          <div class="view">
+            <div class="messages"><div class="msg-user"><span class="msg-role">你</span><span>这几个文件一起看一下，重点核对第二份。</span></div></div>
+            <div class="composer-dock">
+              <div class="composer is-focus" role="group" aria-label="带附件的输入区">
+                <div class="attachments">
+                  <div class="attachment">
+                    <span class="attachment-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l4.5-4.5 3 3L15 13l4 4"/></svg></span>
+                    <div class="attachment-main"><div class="attachment-name">屏幕截图 2026-12-17 1432.png</div><div class="attachment-meta">PNG · 248 KB · 已添加</div></div>
+                    <button class="icon-btn xs" type="button" aria-label="移除附件" title="移除附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                  </div>
+                  <div class="attachment is-uploading">
+                    <span class="attachment-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4"/></svg></span>
+                    <div class="attachment-main"><div class="attachment-name">会议纪要.pdf</div><div class="attachment-meta"><span class="spinner" aria-hidden="true"></span>上传中 64%</div><div class="progress" role="progressbar" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100"><i style="width: 64%;"></i></div></div>
+                    <button class="icon-btn xs" type="button" aria-label="取消上传" title="取消上传"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                  </div>
+                  <div class="attachment is-error">
+                    <span class="attachment-thumb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4"/></svg></span>
+                    <div class="attachment-main"><div class="attachment-name">设计稿导出.zip</div><div class="attachment-meta">文件超过 20 MB，未添加</div></div>
+                    <button class="link-btn" type="button">重试</button>
+                    <button class="icon-btn xs" type="button" aria-label="移除附件" title="移除附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+                  </div>
+                </div>
+                <textarea class="composer-input is-multiline" rows="2" placeholder="可以补充你想让我重点关注的地方…" aria-label="输入消息"></textarea>
+                <div class="composer-bar"><div class="composer-tools"><button class="plus-btn" type="button" aria-label="添加内容" title="添加内容"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span class="tag accent">2 个可用</span></div><button class="send-btn" type="button" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+              </div>
+            </div>
+          </div>
+          <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>3 个附件 · 1 个上传中</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+        </div>
+      </div>
+      <p class="state-note">附件在输入区上方逐行排列，单行 30px 缩略图 + 文件名 + 状态；上传中显示进度与取消，失败行用危险色边框并提供“重试”，每行都可单独移除。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">INP-3</span><span class="demo-name">发送 ↔ 停止</span><span class="tag">生成中</span></div>
+      <div class="demo-surface pad">
+        <div class="state-caption">输入完成 · 可发送</div>
+        <div class="composer is-focus" role="group" aria-label="可发送输入区">
+          <textarea class="composer-input is-multiline" rows="2" aria-label="输入消息">请把第二点再展开一下。</textarea>
+          <div class="composer-bar"><div class="composer-tools"><button class="plus-btn" type="button" aria-label="添加内容" title="添加内容"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><button class="send-btn" type="button" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+        </div>
+        <div class="state-caption" style="margin-top: 18px;">生成中 · 发送变为停止</div>
+        <div class="composer" role="group" aria-label="生成中输入区">
+          <textarea class="composer-input is-multiline" rows="2" placeholder="回答生成中…" aria-label="输入消息" disabled></textarea>
+          <div class="composer-bar"><div class="composer-tools"><span class="brand-state"><span class="spinner"></span>生成中…</span></div><button class="send-btn stop" type="button" aria-label="停止生成" title="停止生成"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg></button></div>
+        </div>
+      </div>
+      <div class="demo-head" style="margin-top: 22px;"><span class="demo-id">INP-4</span><span class="demo-name">输入框右键菜单</span><span class="tag">原生菜单</span></div>
+      <div class="demo-surface ctx-area">
+        <div class="composer is-focus" role="group" aria-label="输入框右键菜单">
+          <textarea class="composer-input is-multiline" rows="2" aria-label="输入消息">把刚才那三条重新排一下顺序。</textarea>
+          <div class="composer-bar"><div class="composer-tools"><button class="plus-btn" type="button" aria-label="添加内容" title="添加内容"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div><button class="send-btn" type="button" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+        </div>
+        <div class="menu" role="menu" aria-label="输入框右键菜单">
+          <div class="menu-item"><span>剪切</span><span class="menu-shortcut">Ctrl X</span></div>
+          <div class="menu-item"><span>复制</span><span class="menu-shortcut">Ctrl C</span></div>
+          <div class="menu-item"><span>粘贴</span><span class="menu-shortcut">Ctrl V</span></div>
+          <div class="menu-sep"></div>
+          <div class="menu-item"><span>全选</span><span class="menu-shortcut">Ctrl A</span></div>
+          <div class="menu-item is-danger"><span>清空输入</span></div>
+        </div>
+      </div>
+      <p class="state-note">发送后同位置切换为停止（方形图标、透明底）；右键菜单由原生壳提供，复制 / 粘贴 / 全选与清空输入沿用系统习惯。</p>
+    </article>
+  </div>
+  <div class="demo-grid" style="margin-top: 26px;">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">INP-5</span><span class="demo-name">拖拽覆盖层</span><span class="tag">拖入文件</span></div>
+      <div class="demo-surface pad">
+        <div class="dropzone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5"/><path d="M8 9l4-4 4 4"/><path d="M5 15v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/></svg>
+          <b>松开以添加文件</b>
+          <span>图片、PDF、文本 · 单文件不超过 20 MB</span>
+        </div>
+      </div>
+      <p class="drop-note">文件拖到面板上时，输入区整体变为松石虚线边框的落点；松开即开始上传，拖出或按 Esc 取消。</p>
+    </article>
+    <article class="demo-card" style="grid-column: span 2;">
+      <div class="demo-head"><span class="demo-id">INP-6</span><span class="demo-name">输入区规范</span><span class="tag">规则</span></div>
+      <div class="demo-surface pad">
+        <div class="spec-facts" style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px;">
+          <div style="display:flex; justify-content:space-between; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-soft);"><span style="font-size:var(--fs-xs-l); color:var(--muted);">输入区圆角</span><b style="font-family:var(--font-mono); font-size:var(--fs-xs-l);">20px</b></div>
+          <div style="display:flex; justify-content:space-between; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-soft);"><span style="font-size:var(--fs-xs-l); color:var(--muted);">最小高度 / 最大行数</span><b style="font-family:var(--font-mono); font-size:var(--fs-xs-l);">42px / 5 行</b></div>
+          <div style="display:flex; justify-content:space-between; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-soft);"><span style="font-size:var(--fs-xs-l); color:var(--muted);">发送 / 停止</span><b style="font-family:var(--font-mono); font-size:var(--fs-xs-l);">30px 圆形</b></div>
+          <div style="display:flex; justify-content:space-between; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-soft);"><span style="font-size:var(--fs-xs-l); color:var(--muted);">附件单行</span><b style="font-family:var(--font-mono); font-size:var(--fs-xs-l);">30px 缩略图</b></div>
+          <div style="display:flex; justify-content:space-between; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-soft);"><span style="font-size:var(--fs-xs-l); color:var(--muted);">错误</span><b style="font-family:var(--font-mono); font-size:var(--fs-xs-l);">danger-line + 重试</b></div>
+          <div style="display:flex; justify-content:space-between; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--border-soft);"><span style="font-size:var(--fs-xs-l); color:var(--muted);">快捷键</span><b style="font-family:var(--font-mono); font-size:var(--fs-xs-l);">Enter / Shift ↵</b></div>
+        </div>
+        <p class="state-note" style="margin-top: 12px;">输入区从不主动抢占焦点；文件拖拽与附件只属于 005 的输入扩展，发送 / 停止属于 004。</p>
+      </div>
+    </article>
+  </div>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 输入与附件</span>
+    <span>静态视觉提案 · 004 / 005 实现</span>
+  </footer>
+</main>
+</body>
+</html>

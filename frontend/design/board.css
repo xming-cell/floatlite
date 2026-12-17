@@ -13,3 +13,26 @@ body.board-page { margin: 0; background: var(--canvas); color: var(--text); font
 .board-palette .sw i { display: block; height: 24px; border-radius: var(--r-md); border: var(--stroke) solid var(--border); margin-bottom: 5px; }
 .board-palette .sw b { display: block; font-family: var(--font-mono); font-size: 8px; letter-spacing: var(--ls-label); color: var(--muted); font-weight: var(--fw-medium); }
 .board-palette .sw code { display: block; font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--text); margin-top: 1px; }
+
+/* Shared board frames. states.html repeats a subset inline for its own layout. */
+.state-grid, .demo-grid { display: grid; grid-template-columns: repeat(3, 420px); gap: 26px 24px; align-items: start; }
+.state-card, .demo-card { min-width: 0; }
+.state-head, .demo-head { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-bottom: 8px; }
+.state-id, .demo-id { font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-label); color: var(--accent); }
+.state-name, .demo-name { font-size: var(--fs-md); font-weight: var(--fw-semibold); letter-spacing: var(--ls-tight); color: var(--text); }
+.state-head .tag, .demo-head .tag { margin-left: auto; height: 19px; padding: 0 7px; font-size: var(--fs-2xs); }
+.frame { position: relative; width: 420px; border-radius: var(--r-window); box-shadow: var(--shadow-card); }
+.frame .panel { width: 100%; }
+.frame .view { flex: none; }
+.frame .messages { flex: none; }
+.frame .history-body { flex: none; }
+.frame .composer-dock { padding-bottom: 12px; }
+.state-note, .demo-note { margin: 9px 2px 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+.demo-surface { position: relative; border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden; }
+.demo-surface.pad { padding: var(--sp-14); }
+.demo-stack { display: flex; flex-direction: column; gap: var(--sp-10); }
+.demo-paper { padding: var(--sp-16); background: var(--surface); }
+.board-subhead { display: flex; align-items: baseline; gap: var(--sp-10); margin: var(--sp-8) 0 var(--sp-12); }
+.board-subhead h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-normal); color: var(--text); }
+.board-subhead .en { font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.board-subhead .tag { margin-left: auto; height: 19px; padding: 0 7px; font-size: var(--fs-2xs); }

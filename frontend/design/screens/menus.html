@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 托盘与悬浮球菜单</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.menu-demo { display: flex; flex-direction: column; gap: 12px; }
+.tray-demo { display: flex; flex-direction: column; gap: 0; border: var(--stroke) solid var(--border-soft); border-radius: var(--r-lg); background: var(--surface-2); overflow: hidden; }
+.tray-demo-top { padding: 12px 14px; font-size: var(--fs-xs-l); color: var(--muted); }
+.tray-demo-menu { display: flex; justify-content: flex-end; padding: 0 14px 10px; }
+.tray-demo-menu .menu { width: 236px; }
+.tray-demo-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; height: 38px; padding: 0 14px; border-top: var(--stroke) solid var(--border); background: var(--demo-taskbar-light); }
+.tray-demo-bar .mark-img { display: block; border-radius: 4px; }
+.tray-ghost { width: 12px; height: 12px; border-radius: 3px; background: var(--demo-taskbar-ink-light); opacity: .5; }
+.orb-demo { display: flex; align-items: center; gap: 18px; padding: 8px 0; }
+.orb { width: var(--orb-size); height: var(--orb-size); border-radius: var(--r-pill); display: grid; place-items: center; background: var(--orb-fill); color: var(--accent-ink); flex: none; box-shadow: var(--shadow-orb); transition: transform var(--dur-orb) var(--ease), box-shadow var(--dur-orb) var(--ease), filter var(--dur-orb) var(--ease); }
+.orb svg { width: 58px; height: 58px; fill: currentColor; }
+.orb.hover { box-shadow: var(--shadow-orb-hover); transform: translateY(-2px); }
+.orb.pressed { box-shadow: var(--shadow-orb-pressed); transform: translateY(1px) scale(.97); filter: brightness(.96); }
+.orb-item { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; }
+.orb-item code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; white-space: nowrap; }
+.orb-row { display: flex; justify-content: space-between; gap: 8px; padding: 10px 0 2px; }
+.orb-caption { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.orb-caption .menu { flex: none; }
+.orb-caption-left { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.orb-caption-left code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }
+.tooltip-demo { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--r-md); background: var(--surface); border: var(--stroke) solid var(--border); box-shadow: var(--shadow-card); font-size: var(--fs-2xs-l); color: var(--text-soft); white-space: nowrap; }
+.rules-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--text); }
+.rules-list li b { font-weight: var(--fw-semibold); }
+.menu-note { margin: 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+.flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.flow-step { padding: 12px; border: var(--stroke) solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
+.flow-step b { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text); }
+.flow-step b i { font-style: normal; font-family: var(--font-mono); font-size: 10px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
+.flow-step span { display: block; margin-top: 4px; font-size: var(--fs-xs-l); color: var(--muted); line-height: var(--lh-snug); }
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 26px; }
+  </style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / MENUS</div>
+      <div class="title-row"><h1>托盘与悬浮球菜单</h1><span class="en">Tray &amp; orb menus</span></div>
+      <p class="desc">常驻主体在面板未创建时也能完成操作：托盘右键菜单覆盖打开、新建、设置、AI 配置、检查更新与退出；悬浮球承担唤起与快捷入口。菜单全部由 Rust / Win32 弹出，不启动 WebView2。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--text)"></i><b>TEXT</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--danger)"></i><b>DANGER</b></div>
+      <div class="sw"><i style="background: var(--border)"></i><b>BORDER</b></div>
+    </div>
+  </header>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">MEN-1</span><span class="demo-name">托盘右键菜单</span><span class="tag">原生菜单</span></div>
+      <div class="demo-surface pad">
+        <div class="tray-demo">
+          <div class="tray-demo-top">通知区域 · 右键 FloatLite 图标</div>
+          <div class="tray-demo-menu">
+            <div class="menu" role="menu" aria-label="托盘菜单">
+              <div class="menu-item"><span>打开面板</span><span class="menu-shortcut">Ctrl+Shift+Space</span></div>
+              <div class="menu-item"><span>新建会话</span><span class="menu-shortcut">Ctrl+N</span></div>
+              <div class="menu-sep"></div>
+              <div class="menu-item"><span>设置…</span></div>
+              <div class="menu-item"><span>AI 配置…</span></div>
+              <div class="menu-item"><span>检查更新</span></div>
+              <div class="menu-sep"></div>
+              <div class="menu-item"><span>隐藏悬浮球</span></div>
+              <div class="menu-item is-danger"><span>退出 FloatLite</span><span class="menu-shortcut">Alt+F4</span></div>
+            </div>
+          </div>
+          <div class="tray-demo-bar"><span class="tray-ghost"></span><span class="tray-ghost"></span><span class="tray-ghost"></span><img class="mark-img" src="../preview/app-icon/16.png" width="16" height="16" alt="FloatLite 托盘图标"></div>
+        </div>
+        <p class="menu-note" style="margin-top: 12px;">“新建会话”在面板未创建时先创建面板，再以新会话打开；“退出”会同时销毁面板与悬浮球，不留下 msedgewebview2 或子进程。</p>
+      </div>
+      <p class="state-note">托盘菜单是常驻壳唯一总入口：面板销毁后仍可用；菜单不展示历史记录，避免在原生层展开业务数据。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">MEN-2</span><span class="demo-name">悬浮球右键菜单</span><span class="tag">快捷入口</span></div>
+      <div class="demo-surface pad">
+        <div class="orb-caption">
+          <div class="orb-caption-left">
+            <span class="orb" style="--orb-size: 64px; --orb-fill: var(--accent);" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+            <code>右键悬浮球</code>
+          </div>
+          <div class="menu" role="menu" aria-label="悬浮球菜单">
+            <div class="menu-item"><span>打开面板</span><span class="menu-shortcut">单击</span></div>
+            <div class="menu-item"><span>新建会话</span></div>
+            <div class="menu-sep"></div>
+            <div class="menu-item"><span>设置…</span></div>
+            <div class="menu-item"><span>隐藏悬浮球</span></div>
+            <div class="menu-sep"></div>
+            <div class="menu-item is-danger"><span>退出 FloatLite</span></div>
+          </div>
+        </div>
+        <p class="menu-note" style="margin-top: 12px;">隐藏后可在托盘菜单“显示悬浮球”恢复；不提供“关闭悬浮球”这种无法找回的入口。</p>
+      </div>
+      <p class="state-note">悬浮球菜单比托盘菜单更短，只保留当前上下文最常用的动作；退出与隐藏都放在最后并保持足够间距。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">MEN-3</span><span class="demo-name">悬浮球状态</span><span class="tag">64 / 96 px</span></div>
+      <div class="demo-surface pad">
+        <div class="orb-row">
+          <div class="orb-item"><span class="orb" style="--orb-size: 64px; --orb-fill: var(--accent);" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>静息</code></div>
+          <div class="orb-item"><span class="orb hover" style="--orb-size: 64px; --orb-fill: var(--accent);" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>悬停</code></div>
+          <div class="orb-item"><span class="orb pressed" style="--orb-size: 64px; --orb-fill: var(--accent);" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>按下</code></div>
+          <div class="orb-item"><span class="orb drag" style="--orb-size: 64px; --orb-fill: var(--accent);" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>拖动</code></div>
+          <div class="orb-item"><span class="orb open" style="--orb-size: 64px; --orb-fill: var(--accent);" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>展开</code></div>
+        </div>
+        <div style="display:flex; align-items:center; justify-content:center; padding: 18px 0 8px;">
+          <span class="tooltip-demo"><span class="mark" style="width:14px;height:14px;border-radius:4px;" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>FloatLite · 打开面板</span>
+        </div>
+        <p class="menu-note" style="text-align:center;">悬停 320 ms 显示提示；拖动超过 4 px 才进入拖动，不触发单击。</p>
+      </div>
+      <p class="state-note">悬浮球只表达“唤起 / 面板状态”，不带未读角标；DPI 96 时为 64 px，DPI 144 时为 96 px。</p>
+    </article>
+  </div>
+  <div class="two-col">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">MEN-4</span><span class="demo-name">悬浮球交互</span><span class="tag">单击 / 拖动 / 右键</span></div>
+      <div class="demo-surface pad">
+        <div class="flow">
+          <div class="flow-step"><b><i>1</i>单击</b><span>打开面板；面板已打开时收起或恢复到前台。</span></div>
+          <div class="flow-step"><b><i>2</i>拖动</b><span>移动超过 4 px 进入拖动，松手后吸附到最近的屏幕边缘。</span></div>
+          <div class="flow-step"><b><i>3</i>右键</b><span>弹出短菜单；菜单打开时暂停吸附，Esc 关闭。</span></div>
+        </div>
+        <p class="menu-note" style="margin-top: 12px;">悬浮球始终置顶、不出现在任务栏；位置不持久化（001/002 只主屏），重启回到默认位置。</p>
+      </div>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">MEN-5</span><span class="demo-name">菜单规则</span><span class="tag">原生</span></div>
+      <div class="demo-surface pad">
+        <ul class="rules-list">
+          <li><b>原生弹出：</b>托盘与悬浮球菜单由 Rust / Win32 绘制，不创建 WebView2。</li>
+          <li><b>顺序固定：</b>最常用动作在上，破坏性动作（退出 / 隐藏）在最下并用危险色。</li>
+          <li><b>不嵌套：</b>不使用二级子菜单；项数不超过 8 项。</li>
+          <li><b>键盘可达：</b>方向键移动、Enter 执行、Esc 关闭；菜单打开时点击外部只关闭菜单。</li>
+          <li><b>与面板一致：</b>菜单文案、快捷键与设置页 / 历史页保持一致，不新造同义动作。</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 托盘与悬浮球菜单</span>
+    <span>静态视觉提案 · 003 接入原生菜单</span>
+  </footer>
+</main>
+</body>
+</html>

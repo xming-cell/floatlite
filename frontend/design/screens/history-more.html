@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 历史：搜索、重命名与删除</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.frame .panel { height: 600px; }
+.frame .view { flex: 1; min-height: 0; }
+.frame .history-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.hist-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 14px 10px; overflow: hidden; }
+.hist-body .origin-search { margin-bottom: 12px; }
+.hist-body .history-foot { margin-top: auto; padding-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.caption { font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.hist-label { margin: 0 0 6px 6px; font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.hist-group + .hist-group { margin-top: 12px; }
+.history-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding-bottom: 40px; text-align: center; }
+.history-empty b { font-family: var(--font-display); font-size: var(--fs-xl); letter-spacing: var(--ls-normal); font-weight: var(--fw-bold); color: var(--text); }
+.history-empty span { font-size: var(--fs-sm-l); color: var(--muted); }
+.history-empty .mark { margin-bottom: 4px; }
+.history-empty .btn { margin-top: 8px; }
+.search-box .input { padding-right: 34px; }
+.search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+.hl { padding: 0 1px; border-radius: 3px; background: var(--selection-bg); box-shadow: 0 0 0 1px var(--selection-line); color: var(--text); }
+.row-wrap { position: relative; }
+.row-wrap .list-row { padding-right: 6px; }
+.row-wrap .row-more { opacity: 0; }
+.row-wrap:hover .row-more, .row-wrap .list-row.is-selected .row-more { opacity: 1; }
+.row-menu { position: absolute; top: 36px; right: 6px; z-index: 6; width: 190px; }
+.rename-box { display: flex; flex-direction: column; gap: var(--sp-10); }
+.rename-box .input { height: 36px; border-radius: var(--r-lg); }
+.rename-meta { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-xs-l); color: var(--muted); }
+.rename-actions { display: flex; justify-content: flex-end; gap: var(--sp-8); }
+.rules-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--text); }
+.rules-list li b { font-weight: var(--fw-semibold); }
+</style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / HISTORY</div>
+      <div class="title-row"><h1>历史：搜索与管理</h1><span class="en">History search &amp; management</span></div>
+      <p class="desc">历史的完整操作面：搜索有结果与无结果、行内“更多”菜单、重命名和删除确认。搜索只做本地匹配，不调用模型；删除必须经过二次确认。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--text)"></i><b>TEXT</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--danger)"></i><b>DANGER</b></div>
+      <div class="sw"><i style="background: var(--selection-bg)"></i><b>MATCH</b></div>
+    </div>
+  </header>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">HIST-1</span><span class="demo-name">搜索有结果</span><span class="tag">命中高亮</span></div>
+      <div class="frame"><div class="panel" aria-label="历史搜索有结果">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">历史</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="hist-body">
+          <label class="search-box origin-search" aria-label="搜索会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="5.5"/><path d="M20 20l-3.6-3.6"/></svg><input class="input" type="text" value="发布" placeholder="搜索会话…" aria-label="搜索会话" spellcheck="false"><button class="icon-btn xs search-clear" type="button" aria-label="清除搜索" title="清除搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></label>
+          <section class="hist-group">
+            <div class="hist-label">今天</div>
+            <div class="list">
+              <div class="list-row is-selected"><span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span><div class="list-main"><div class="list-title"><mark class="hl">发布</mark>说明草稿</div><div class="list-meta">…帮我拟一段<mark class="hl">发布</mark>说明的草稿… · 5 条消息</div></div><span class="list-trail">14:32</span></div>
+              <div class="list-row"><span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span><div class="list-main"><div class="list-title">面板启动延迟复盘</div><div class="list-meta">…<mark class="hl">发布</mark>前必须复测首帧… · 4 条消息</div></div><span class="list-trail">10:05</span></div>
+            </div>
+          </section>
+          <section class="hist-group">
+            <div class="hist-label">更早</div>
+            <div class="list">
+              <div class="list-row"><span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span><div class="list-main"><div class="list-title">把报错改写成工单</div><div class="list-meta">…<mark class="hl">发布</mark>说明缺少复现步骤… · 3 条消息</div></div><span class="list-trail">昨天</span></div>
+            </div>
+          </section>
+          <div class="history-foot"><span class="history-count">3 个结果 · 标题与消息内容</span><button class="link-btn muted" type="button">清除搜索</button></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>本地匹配 · 不调用模型</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">输入即筛选，命中词在标题和片段中同时高亮；结果按最近时间排序，点击直接进入该会话。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">HIST-2</span><span class="demo-name">搜索无结果</span><span class="tag">空态</span></div>
+      <div class="frame"><div class="panel" aria-label="历史搜索无结果">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">历史</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="hist-body">
+          <label class="search-box origin-search" aria-label="搜索会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="5.5"/><path d="M20 20l-3.6-3.6"/></svg><input class="input" type="text" value="季度预算" placeholder="搜索会话…" aria-label="搜索会话" spellcheck="false"><button class="icon-btn xs search-clear" type="button" aria-label="清除搜索" title="清除搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></label>
+          <div class="history-empty">
+            <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+            <b>没有匹配的会话</b>
+            <span>换个更短的词，或清除搜索后查看全部历史。</span>
+            <button class="btn sm secondary" type="button">清除搜索</button>
+          </div>
+          <div class="history-foot"><span class="history-count">0 个结果 · 共 5 个会话</span><button class="link-btn muted" type="button">查看全部</button></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>本地历史</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">空态不复用结果的空白列表，而是解释原因并给出“清除搜索”这一条明确出口。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">HIST-3</span><span class="demo-name">行菜单</span><span class="tag">更多操作</span></div>
+      <div class="frame"><div class="panel" aria-label="历史行菜单">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">历史</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="hist-body">
+          <label class="search-box origin-search" aria-label="搜索会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="5.5"/><path d="M20 20l-3.6-3.6"/></svg><input class="input" type="text" placeholder="搜索会话…" aria-label="搜索会话"></label>
+          <section class="hist-group">
+            <div class="hist-label">今天</div>
+            <div class="list">
+            <div class="row-wrap">
+              <div class="list-row">
+                <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+                <div class="list-main"><div class="list-title">面板启动延迟复盘</div><div class="list-meta">5 条消息</div></div>
+                <span class="list-trail">14:32</span>
+              </div>
+            </div>
+            <div class="row-wrap">
+              <div class="list-row is-selected">
+                <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+                <div class="list-main"><div class="list-title">发布说明草稿</div><div class="list-meta">5 条消息</div></div>
+                <span class="list-trail">10:05</span><button class="icon-btn xs row-more" type="button" aria-label="更多操作" title="更多操作"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
+              </div>              <div class="menu row-menu" role="menu" aria-label="会话操作">
+                <div class="menu-item"><span>重命名</span></div>
+                <div class="menu-item"><span>复制标题</span></div>
+                <div class="menu-sep"></div>
+                <div class="menu-item is-danger"><span>删除会话…</span></div>
+              </div>
+            </div>
+            <div class="row-wrap">
+              <div class="list-row">
+                <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+                <div class="list-main"><div class="list-title">周会纪要 · 三条待办</div><div class="list-meta">4 条消息</div></div>
+                <span class="list-trail">09:40</span>
+              </div>
+            </div>
+            </div>
+          </section>
+          <section class="hist-group">
+            <div class="hist-label">更早</div>
+            <div class="list">
+            <div class="row-wrap">
+              <div class="list-row">
+                <span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span>
+                <div class="list-main"><div class="list-title">解释一下这段 PowerShell</div><div class="list-meta">2 条消息</div></div>
+                <span class="list-trail">12-14</span>
+              </div>
+            </div>
+            </div>
+          </section>
+          <div class="history-foot"><span class="history-count">5 个会话</span><button class="link-btn danger" type="button">清空历史…</button></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>本地历史</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">每行默认只显示标题、消息数与时间；悬停或选中时出现“⋯”，点开为重命名 / 复制标题 / 删除会话。</p>
+    </article>
+  </div>
+  <div class="demo-grid" style="margin-top: 26px;">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">HIST-4</span><span class="demo-name">重命名</span><span class="tag">行内编辑</span></div>
+      <div class="demo-surface pad">
+        <div class="rename-box">
+          <div class="caption">重命名会话</div>
+          <input class="input is-focus" type="text" value="发布说明草稿" aria-label="会话名称" spellcheck="false" autocomplete="off">
+          <div class="rename-meta"><span>按 Enter 保存 · Esc 取消</span><span>6 / 60</span></div>
+          <div class="rename-actions"><button class="btn sm secondary" type="button">取消</button><button class="btn sm primary" type="button">保存</button></div>
+        </div>
+        <p class="state-note" style="margin-top: 12px;">名称限 1–60 字，去掉首尾空白；空名称不允许保存，不修改消息内容与时间。</p>
+      </div>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">HIST-5</span><span class="demo-name">删除确认</span><span class="tag">破坏性操作</span></div>
+      <div class="frame"><div class="panel" aria-label="删除会话确认">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">历史</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="hist-body">
+          <div class="list">
+            <div class="list-row is-selected"><span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span><div class="list-main"><div class="list-title">发布说明草稿</div><div class="list-meta">5 条消息</div></div><span class="list-trail">10:05</span></div>
+            <div class="list-row"><span class="list-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H9.5L5 20v-3.5H4z"/></svg></span><div class="list-main"><div class="list-title">面板启动延迟复盘</div><div class="list-meta">5 条消息</div></div><span class="list-trail">14:32</span></div>
+          </div>
+        </div></div>
+        <div class="dialog-mask" role="presentation"><div class="dialog" role="alertdialog" aria-labelledby="del-title" aria-describedby="del-desc" aria-modal="true">
+          <h3 id="del-title">删除这个会话？</h3>
+          <p id="del-desc">“发布说明草稿”及其 5 条消息将被永久移除，此操作无法撤销。</p>
+          <div class="dialog-actions"><button class="btn sm secondary" type="button">取消</button><button class="btn sm danger" type="button">删除</button></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>本地历史</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">只有破坏性操作使用模态：背景压暗并保留上下文，默认焦点在“取消”，Esc 与点击遮罩都取消。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">HIST-6</span><span class="demo-name">规则</span><span class="tag">边界</span></div>
+      <div class="demo-surface pad">
+        <ul class="rules-list">
+          <li><b>搜索范围：</b>会话标题与消息正文，本地匹配；不搜索附件内容，不发送到网络。</li>
+          <li><b>高亮：</b>仅标记命中的文字，不用整行底色替代。</li>
+          <li><b>行菜单：</b>“⋯”按钮仅在悬停或选中时出现；键盘聚焦同样可打开。</li>
+          <li><b>重命名：</b>1–60 字，不改变消息与最近时间排序。</li>
+          <li><b>删除：</b>单条删除需确认；“清空历史”同样确认，并提示影响的会话数量。</li>
+          <li><b>不提供：</b>撤销删除、回收站、跨设备同步。</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 历史：搜索与管理</span>
+    <span>静态视觉提案 · 004 实现</span>
+  </footer>
+</main>
+</body>
+</html>

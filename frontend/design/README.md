@@ -10,16 +10,17 @@
 - 002 只做静态视觉稿、tokens 和规范：不改 `src/`、`frontend/src/`、`Cargo.toml`、窗口、托盘或 IPC；不接真实 AI、设置、持久化。
 - 001 的悬浮球仍是蓝色渐变圆 + 三颗白点；本目录中的新悬浮球只是规范，落地另立任务。
 - 2026-12-16 评审修订：窗口改为 20px 圆角（`--r-window`）并加细描边；输入区改为 20px 圆角（`--r-composer`）；删除空态快捷 chips；输入区左下改为圆形加号，展开“上传文件或图片 / 截图提问”；修复输入框焦点方框穿透；新增 AI 配置屏并从设置进入。
- - 2026-12-17 评审修订：新增桌面 / 应用图标：沿用扁平主标识（松石圆角方块 + 白色气泡），无渐变、无描边、无三点；`scripts/gen_icon.py` 生成 9 档 `assets/icon.ico`（16–128 DIB + 256 PNG，≤16 去透明边距）。主标识气泡比例统一为构造规范的 16 / 24，界面内 `.mark` 同步放大气泡。
+- 2026-12-17 图标修订：新增桌面 / 应用图标，初版为扁平主标识（松石圆角方块 + 白色气泡，无渐变/描边/三点）；`scripts/gen_icon.py` 生成 9 档 `assets/icon.ico`（16–128 DIB + 256 PNG，≤16 去透明边距）；主标识气泡比例统一为构造规范的 16 / 24，界面内 `.mark` 同步放大气泡。
+- 2026-12-17 补充设计：应用图标外观改为**双气泡**（保留主气泡路径，右上加一枚小气泡；界面 `.mark` 仍为单气泡）；新增 10 张展示板覆盖划词、内容、输入、反馈、历史、设置、引导、菜单、003 快窗与图标实验室；`settings.html` 增补设置项并可滚动；`native.html` 同步双气泡；`index.html` 收录全部新板；全系统划词列入 006，本目录只给视觉规范。
 
 ## 从这里看
 
-- 入口图集：`index.html`（5 屏主稿、状态板、原生层规范、四套研究稿）。
+- 入口图集：`index.html`（5 屏主稿、状态板、原生层规范、10 张补充设计展示板、四套研究稿）。
 - 主界面（420 × 600）：`screens/empty.html`、`screens/chat.html`、`screens/history.html`、`screens/settings.html`、`screens/ai.html`。
- - 展示板：`screens/states.html`（8 个叠加状态，1380 × 1719）、`screens/native.html`（原生层规范，1380 × 1483）。
+- 展示板：`screens/states.html`（8 个叠加状态，1380 × 1719）、`screens/native.html`（原生层规范，1380 × 1501）；补充设计 10 张均为 1380 宽：`selection.html`（1282）、`content.html`（966）、`input.html`（1298）、`feedback.html`（1070）、`history-more.html`（1600）、`settings-more.html`（1620）、`onboarding.html`（1130）、`menus.html`（965）、`quick-window.html`（1216）、`icon-lab.html`（1166）。
 - 研究稿：`sheet-01.html` … `sheet-04.html`（组件库 + 色板，默认主题为 02）。
 - 本地预览：`pnpm --dir frontend dev` 后打开 `http://127.0.0.1:5173/design/index.html`，或直接打开 `index.html`（无脚本、无外部资源）。
-- 验收证据：`docs/shots/002-overview.png`、`002-screen-*.png`、`002-states.png`、`002-native.png`、`002-components-01..04.png`、`002-component-compare.png`。
+- 验收证据：`docs/shots/002-overview.png`、`002-screen-*.png`、`002-states.png`、`002-native.png`、`002-selection.png` / `002-content.png` / `002-input.png` / `002-feedback.png` / `002-history-more.png` / `002-settings-more.png` / `002-onboarding.png` / `002-menus.png` / `002-quick-window.png` / `002-icon-lab.png`、`002-components-01..04.png`、`002-component-compare.png`。
 
 ## 界面与状态清单
 
@@ -30,7 +31,7 @@
 | 空态 · 新会话 | 编辑式 hero、聚焦态 composer、圆形加号按钮、发送禁用；无快捷 chips |
 | 对话 · 已有内容 | 用户气泡、助手身份（mark + 字标 + 时间）、正文、PowerShell 代码块、复制 / 重新生成、聚焦态 composer |
 | 历史 · 五个会话 | 返回、标题、加号、关闭；搜索框；今天 / 更早分组；5 个示例会话；5 个会话计数与清空入口 |
-| 设置 | 外观（瓷白松石 · 默认）、AI 配置入口、交互（全局热键、打开时聚焦、关闭后立即释放 WebView2）、隐私（凭据管理器说明）、关于（版本 0.0.1 · 常驻壳运行中） |
+| 设置 | 外观（浅色 / 深色 / 系统，主题：瓷白松石默认，墨色仪表 / 黄铜 / 瑞士红白为提案）、AI 配置入口、交互（全局热键、打开时聚焦、关闭后立即释放 WebView2）、语言与数据（简体中文、导出 / 清空历史）、隐私（凭据管理器说明）、关于（0.0.1 / 检查更新）、退出；内容可滚动，底部版本 / Esc 固定；更细的状态见 `settings-more.html` |
 | AI 配置 | 接口类型 / 接口地址 / 模型；Windows 凭据管理器状态与“设置密钥…”入口；测试连接与保存 |
 
 历史、设置与 AI 配置里的列表、开关、字段和按钮都是视觉提案；多会话、设置持久化、供应商/协议、连接测试与保存行为留给后续切片。AI 配置**不包含明文密钥输入框**：密钥只由 Rust 侧通过 Windows 凭据管理器读写，面板只显示状态；生成密钥的操作走原生安全流程。
@@ -50,13 +51,13 @@
 
 ### 原生层规范 `screens/native.html`
 
-1. 主标识构造：24 × 24 网格、圆角 8、白色气泡路径、8 单位安全留白、最小尺寸 16。
+1. 界面标识构造：24 × 24 网格、圆角 8、单气泡路径、8 单位安全留白、最小尺寸 16；应用 / 桌面图标用双气泡，见第 7 项。
 2. 尺寸与锁定组合：16 / 18 / 22 / 24 / 32，mark22 + 字标（衬线 14 / 700 / .02em，间距 8）。
-3. 托盘图标：浅色 / 深色任务栏示例，16 / 20 / 24 / 32，提示文本 FloatLite。
+3. 托盘图标：双气泡（`preview/app-icon/` 的 16 / 20 / 24 / 32），浅色 / 深色任务栏示例，提示文本 FloatLite。
 4. 悬浮球：64 逻辑像素，松石圆 + 白色气泡；静息 / 悬停 / 按下 / 拖动 / 展开五种状态。
 5. 003 快窗边界：与面板共用 420 × 600 rect、20px 窗口圆角、44px 标题栏；热键 → 首帧 ≤ 150ms 是 003 的预算。
 6. Do / Don’t：不旋转、不拉伸、不叠加渐变；不用其他符号替换气泡；不把标识放进多色彩背景。
-7. 桌面 / 应用图标：256 母版、9 档输出（16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256）；桌面 48、开始菜单 32、任务栏 24 的场景示例；资源已落 `assets/icon.ico`。
+7. 桌面 / 应用图标：**双气泡**（主气泡 + 右上小气泡），256 母版、9 档输出（16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256）；桌面 48、开始菜单 32、任务栏 24 的场景示例；资源已落 `assets/icon.ico`（119335 bytes，9 entries，SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090`），exe 自身 RT_ICON 仍待 003。
 
 ### 组件研究稿
 
@@ -64,9 +65,9 @@
 
 ## tokens 与使用规则
 
-- **唯一面向产品的色值来源是 `tokens.css`**。`index.html`、5 张主稿、2 张展示板只引用 `var(--…)`，不写 hex / rgb / rgba。
+- **唯一面向产品的色值来源是 `tokens.css`**。`index.html`、5 张主稿、展示板与补充设计只引用 `var(--…)`，不写 hex / rgb / rgba。
 - 四张 `sheet-0N.html` 是选型历史，各自保留原始主题变量和色板标注（它们正是默认主题 02 的来源）；不要从它们复制新色值到产品页面。
-- 新页面只 link 需要的样式：5 张主稿用 `tokens.css` + `kit.css`；`states.html` / `native.html` 再加 `board.css`；`index.html` 只 link `tokens.css`，其余为仅引用变量的自有内联 CSS。
+- 新页面只 link 需要的样式：5 张主稿用 `tokens.css` + `kit.css`；`states.html` / `native.html` 与补充设计板再加 `board.css`；`index.html` 只 link `tokens.css`，其余为仅引用变量的自有内联 CSS。
 - 默认主题关键值（`tokens.css`）：
 
 | 语义 | token | 值 |
@@ -85,6 +86,7 @@
 - 圆角：`--r-xs: 6px`、`--r-sm: 8px`、`--r-md: 10px`、`--r-lg: 12px`、`--r-xl: 14px`、`--r-2xl: 16px`；窗口 `--r-window: 20px`、输入区 `--r-composer: 20px`；主标识圆角 `--r-mark: 8px`；用户气泡 `--r-bubble-user: 16px 16px 4px 16px`。
 - 动效使用 `--dur-fast`（120ms）/ `--dur-base`（180ms）/ `--ease`；所有页面尊重 `prefers-reduced-motion`。
 - `--demo-*` 只用于展示板（任务栏示例、网格、氛围），不可进入产品壳。
+- 补充设计新增 token：划词 `--selection-bg` / `--selection-line` / `--surface-toolbar`；主题选择器预览 `--theme-instrument-*` / `--theme-brass-*` / `--theme-swiss-*`（仅主题卡片提案，不代表已实现主题切换）；图标实验室桌面场景 `--demo-desk-*`（仅展示用）。
 
 ## 文件清单
 
@@ -98,12 +100,20 @@ frontend/design/
   screens/
     empty.html chat.html history.html settings.html ai.html   5 张 420×600 主稿
     states.html           8 个叠加状态
-    native.html           原生层规范
+    native.html           原生层规范（双气泡图标）
+    selection.html content.html input.html feedback.html history-more.html
+    settings-more.html onboarding.html menus.html quick-window.html icon-lab.html
+                          10 张 1380 宽补充设计展示板
   preview/                index.html 使用的本地缩略图
     screen-empty.png screen-chat.png screen-history.png screen-settings.png screen-ai.png
-    screen-states.png screen-native.png
+    screen-states.png screen-native.png screen-selection.png screen-content.png
+    screen-input.png screen-feedback.png screen-history-more.png screen-settings-more.png
+    screen-onboarding.png screen-menus.png screen-quick-window.png screen-icon-lab.png
     01.png 02.png 03.png 04.png
-    app-icon/                16–256 应用图标 PNG（native.html 使用）
+    app-icon/                采用稿（双气泡）16–256 应用图标 PNG
+    app-icon-v1/             旧版单气泡 9 档备份
+    app-icon-candidates/     4 套图标候选（double-bubble / stack / spark / ring）
+    app-icon/{16..256}.png   采用稿 9 档（native.html / icon-lab.html 使用）
   README.md
 docs/shots/
   002-overview.png                    最终图集（1440×2165）
@@ -113,14 +123,16 @@ docs/shots/
   002-component-compare.png           组件研究稿 2 列总览
 ```
 
-## 已做的验证（2026-12-16，2026-12-17 评审修订后复测）
+## 已做的验证（2026-12-16 初测，2026-12-17 评审修订 / 图标修订 / 补充设计后复测）
 
 - Vite dev server + Edge headless（CDP）在 420×600 实测：5 张主稿（含 AI 配置）`scrollWidth/Height = 420/600`，无越界元素，控制台错误 0。
-- 展示板实测：`states.html` 宽 1380 / 高 1719（8 个状态），`native.html` 宽 1380 / 高 1105，无横向溢出，控制台错误 0。
-- 最终 `index.html` 在 1440 宽实测：页面 1440×2165，11 张图片全部加载（`naturalWidth > 0`），16 个链接可用，无失败请求，控制台错误 0。
+- 初版展示板实测：`states.html` 宽 1380 / 高 1719（8 个状态），`native.html` 宽 1380 / 高 1105，无横向溢出，控制台错误 0。
+- 初版 `index.html` 在 1440 宽实测：页面 1440×2165，11 张图片全部加载（`naturalWidth > 0`），16 个链接可用，无失败请求，控制台错误 0。
 - 完整门禁（2026-12-16）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build；验收记录见 `SPEC.md` / `LOG.md`）。
 - 修订后复跑完整门禁（2026-12-17）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 dist/index.html 68.65 kB、18 tests passed、release build 7.26 s）。
-- 应用图标复测（2026-12-17）：`scripts/gen_icon.py` 输出 `assets/icon.ico` 118657 bytes / 9 entries 与 `preview/app-icon/*.png`；`native.html` 1380×1483；`index.html` 1440×2165，11 张图片全部加载、16 个链接、0 个脚本、控制台错误 0；5 张主稿仍为 420×600。
+- 补充设计复测（2026-12-17，Edge headless CDP，file://）：`settings.html` 840×1200（420×600，DPR2）；`native.html` 1380×1501；`selection` 1380×1282；`content` 1380×966；`input` 1380×1298；`feedback` 1380×1070；`history-more` 1380×1600；`settings-more` 1380×1620；`onboarding` 1380×1130；`menus` 1380×965；`quick-window` 1380×1216；`icon-lab` 1380×1166；`index.html` 1440×5454，21 张图片全部加载、27 个链接、0 控制台错误、`scrollWidth = 1440`。
+- 应用图标复测（2026-12-17，双气泡）：`scripts/gen_icon.py` 输出 `assets/icon.ico` 119335 bytes / 9 entries / SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090` 与 `preview/app-icon/*.png`；旧稿备份 `preview/app-icon-v1/`，4 套候选在 `preview/app-icon-candidates/`。
+- 完整门禁（补充设计后）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 dist/index.html 68.65 kB（gzip 27.53 kB）、cargo fmt/clippy、18 tests passed、release build 9.92 s）。
 
 ## 已知边界
 
@@ -128,6 +140,8 @@ docs/shots/
 - 应用图标资源已更新并被运行时窗口 / 托盘通过 `src/app.rs:32` 的 `include_bytes!` 读取；`target/release/floatlite.exe` 自身仍无 RT_ICON 资源（当前环境无 rc.exe），资源管理器中的 exe 图标嵌入留给 003 的构建资源步骤；桌面 / 开始菜单没有安装指向 floatlite 的快捷方式。
 - 003 的快窗只在原生层规范中给出视觉边界，不包含子进程或 WebView2 生命周期实现。
 - 005 的截图 / OCR / ASR 仅在状态板中预留视觉状态，不包含感知或推理实现。
+- 006 的全系统划词只在 `selection.html` 给出视觉与交互规范；未实现全局钩子、选中文本采集或原生工具条；文本不落盘、不写日志、未确认不发送等要求是后续切片的边界。
+- 设置页的外观模式 / 主题切换、热键录制、语言与数据、检查更新、退出确认，以及引导 / 菜单 / 历史更多 / 反馈 / 输入增强均为视觉提案，不含运行时行为；003 快窗仅视觉边界。
 - AI 配置屏的接口类型 / 地址 / 模型 / 测试连接 / 保存 / 设置密钥都是视觉提案，不含真实网络请求或密钥录入；密钥只由 Rust 侧通过 Windows 凭据管理器处理。
 - 输入区加号菜单是原生 `details` 的静态展开演示，上传文件与截图提问的功能接线在 004 / 005。
 - 本目录不使用外部字体、CDN 或 UI 库；界面图标为内联 SVG，应用图标为 `assets/icon.ico` 生成的本地 PNG 预览。

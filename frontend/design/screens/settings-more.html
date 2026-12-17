@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 设置：外观、热键与数据</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.frame .panel { height: 600px; }
+.settings-body { flex: 1; min-height: 0; padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.sec-label { margin: 2px 2px 6px; display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1; letter-spacing: var(--ls-label); color: var(--muted); text-transform: uppercase; }
+.card { border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-soft); overflow: hidden; }
+.set-row { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 10px 12px; }
+.set-row + .set-row { border-top: var(--stroke) solid var(--border-soft); }
+.set-main { flex: 1; min-width: 0; }
+.set-title { font-size: var(--fs-base-l); font-weight: var(--fw-semibold); line-height: var(--lh-snug); color: var(--text); letter-spacing: var(--ls-tight); }
+.set-sub { margin-top: 1px; font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }
+.set-icon { width: 32px; height: 32px; border-radius: var(--r-lg); background: var(--surface-2); display: grid; place-items: center; color: var(--muted); flex: none; }
+.set-icon svg { width: 15px; height: 15px; }
+.set-block { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.set-block + .set-block { border-top: var(--stroke) solid var(--border-soft); }
+.set-note { margin: 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+.keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.theme-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.theme-meta b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-snug); color: var(--text); }
+.theme-meta span { font-size: var(--fs-xs-l); line-height: var(--lh-snug); color: var(--muted); }
+.caption { font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }
+.hotkey-copy { display: flex; flex-direction: column; gap: 2px; }
+.hotkey-copy b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text); }
+.hotkey-copy span { font-size: var(--fs-xs-l); color: var(--muted); }
+.hotkey-record kbd { border-color: currentColor; color: inherit; background: transparent; }
+.update-stack { display: flex; flex-direction: column; gap: var(--sp-12); }
+.update-row { display: flex; align-items: center; gap: 10px; }
+.update-row .btn { flex: none; }
+.rules-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--text); }
+.rules-list li b { font-weight: var(--fw-semibold); }
+.dialog-copy { font-size: var(--fs-sm); color: var(--muted); }
+</style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / SETTINGS</div>
+      <div class="title-row"><h1>设置：外观、热键与数据</h1><span class="en">Settings, theme &amp; hotkey</span></div>
+      <p class="desc">设置页的补充状态：外观模式与四套主题选择器、热键录制、语言与数据导出、检查更新的进行中 / 成功 / 失败，以及退出确认。主题切换只替换配色 tokens，不改布局。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--text)"></i><b>TEXT</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--theme-instrument-accent)"></i><b>INS</b></div>
+      <div class="sw"><i style="background: var(--theme-brass-accent)"></i><b>BRASS</b></div>
+      <div class="sw"><i style="background: var(--theme-swiss-accent)"></i><b>SWISS</b></div>
+    </div>
+  </header>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SET-1</span><span class="demo-name">外观模式与主题</span><span class="tag">设置 · 外观</span></div>
+      <div class="frame"><div class="panel" aria-label="设置外观与主题">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">设置</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="settings-body">
+          <section>
+            <div class="sec-label"><span>外观</span><span>Appearance</span></div>
+            <div class="card">
+              <div class="set-row">
+                <div class="set-main"><div class="set-title">外观模式</div><div class="set-sub">跟随系统时随 Windows 切换</div></div>
+                <span class="seg" role="group" aria-label="外观模式"><button class="seg-btn is-active" type="button" aria-pressed="true">浅色</button><button class="seg-btn" type="button" aria-pressed="false">深色</button><button class="seg-btn" type="button" aria-pressed="false">系统</button></span>
+              </div>
+              <div class="set-block">
+                <div class="sec-label" style="margin: 0;"><span>主题</span><span>Theme</span></div>
+                <div class="theme-grid" role="radiogroup" aria-label="主题">
+                  <div class="theme-tile is-active" role="radio" aria-checked="true"><span class="theme-preview" aria-hidden="true"></span><span class="theme-meta"><b>瓷白松石</b><span>默认 · 浅色</span></span></div>
+                  <div class="theme-tile" role="radio" aria-checked="false"><span class="theme-preview tp-instrument" aria-hidden="true"></span><span class="theme-meta"><b>墨色仪表</b><span>深色 · 提案</span></span></div>
+                  <div class="theme-tile" role="radio" aria-checked="false"><span class="theme-preview tp-brass" aria-hidden="true"></span><span class="theme-meta"><b>黄铜</b><span>深色 · 提案</span></span></div>
+                  <div class="theme-tile" role="radio" aria-checked="false"><span class="theme-preview tp-swiss" aria-hidden="true"></span><span class="theme-meta"><b>瑞士红白</b><span>浅色 · 提案</span></span></div>
+                </div>
+                <p class="set-note">主题只替换配色 tokens，不改布局；切换后即时生效。</p>
+              </div>
+            </div>
+          </section>
+          <section>
+            <div class="sec-label"><span>AI</span></div>
+            <div class="card">
+              <a class="set-row set-link" href="ai.html" aria-label="打开 AI 配置">
+                <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 4.3L18 9l-4.3 1.7L12 15l-1.7-4.3L6 9l4.3-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg></span>
+                <div class="set-main"><div class="set-title">AI 配置</div><div class="set-sub">服务地址、模型与凭据状态</div></div>
+<svg class="set-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+              </a>
+            </div>
+          </section>
+          <p class="set-note">主题预览只用于选择器缩略图；002 的 420×600 实际窗口稿仍只画瓷白松石。</p>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>版本 0.0.1</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">外观模式为“浅色 / 深色 / 系统”三段；主题四项为 02 瓷白松石加三套提案，选中用松石描边和浅色光晕。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SET-2</span><span class="demo-name">热键录制与语言</span><span class="tag">录制中</span></div>
+      <div class="frame"><div class="panel" aria-label="设置热键录制">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">设置</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="settings-body">
+          <section>
+            <div class="sec-label"><span>交互</span><span>Interaction</span></div>
+            <div class="card">
+              <div class="set-row">
+                <div class="set-main"><div class="set-title">全局热键</div><div class="set-sub">随时唤起或收起面板</div></div>
+                <span class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span>
+              </div>
+              <div class="set-block">
+                <div class="hotkey-record"><span class="hotkey-copy"><b>请按下新的组合键…</b><span>至少包含一个修饰键</span></span><kbd>Esc</kbd></div>
+                <p class="set-note">录制期间旧热键暂停生效；Esc 取消并恢复 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>。</p>
+              </div>
+              <div class="set-row"><div class="set-main"><div class="set-title">打开时聚焦输入框</div><div class="set-sub">面板出现后可以直接输入</div></div><span class="switch on" role="switch" aria-checked="true" aria-label="打开时聚焦输入框"><i></i></span></div>
+              <div class="set-row"><div class="set-main"><div class="set-title">面板关闭后</div><div class="set-sub">立即释放 WebView2，只保留原生壳</div></div><span class="tag accent">立即</span></div>
+            </div>
+          </section>
+          <section>
+            <div class="sec-label"><span>语言</span></div>
+            <div class="card">
+              <div class="set-row">
+                <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg></span>
+                <div class="set-main"><div class="set-title">界面语言</div><div class="set-sub">切换后即时生效，无需重启</div></div>
+                <span class="tag">简体中文</span>
+              </div>
+              <div class="set-block"><p class="set-note">当前只提供简体中文；English 与其他语言随 004 之后评估。</p></div>
+            </div>
+          </section>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>版本 0.0.1</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">热键录制单独占一行：虚线松石框表示正在等待输入，右侧 kbd 提示 Esc 取消；冲突时保留旧值并给出说明。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SET-3</span><span class="demo-name">数据、导出与退出</span><span class="tag">设置 · 数据</span></div>
+      <div class="frame"><div class="panel" aria-label="设置数据与导出">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">设置</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="settings-body">
+          <section>
+            <div class="sec-label"><span>数据与导出</span><span>Data</span></div>
+            <div class="card">
+              <div class="set-row">
+                <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 8l4-4 4 4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg></span>
+                <div class="set-main"><div class="set-title">导出全部历史</div><div class="set-sub">Markdown 文件，位置由你选择</div></div>
+                <button class="btn sm secondary" type="button">导出…</button>
+              </div>
+              <div class="set-row">
+                <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></span>
+                <div class="set-main"><div class="set-title">清空全部历史</div><div class="set-sub">不可恢复；需要二次确认</div></div>
+                <button class="btn sm danger" type="button">清空…</button>
+              </div>
+            </div>
+          </section>
+          <section>
+            <div class="sec-label"><span>关于</span></div>
+            <div class="card">
+              <div class="set-row">
+                <div class="set-main"><div class="set-title">检查更新</div><div class="set-sub">当前版本 0.0.1 · 手动检查</div></div>
+                <span class="tag success">最新</span>
+                <button class="btn sm secondary" type="button">检查更新</button>
+              </div>
+            </div>
+          </section>
+          <section>
+            <div class="sec-label"><span>关闭</span></div>
+            <div class="card">
+              <div class="set-row">
+                <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M15 8l4 4-4 4M19 12H9"/></svg></span>
+                <div class="set-main"><div class="set-title">退出 FloatLite</div><div class="set-sub">常驻壳、托盘与热键一并退出</div></div>
+                <button class="btn sm danger" type="button">退出…</button>
+              </div>
+            </div>
+          </section>
+          <p class="set-note">导出不包含密钥；清空历史不删除凭据与设置。</p>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>版本 0.0.1</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">数据操作使用次级按钮，清空与退出使用危险色按钮；它们都不立即执行，先进入确认对话框。</p>
+    </article>
+  </div>
+  <div class="demo-grid" style="margin-top: 26px;">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SET-4</span><span class="demo-name">检查更新状态</span><span class="tag">手动检查</span></div>
+      <div class="demo-surface pad">
+        <div class="update-stack">
+          <div><div class="caption" style="margin-bottom: 6px;">检查中</div><div class="update-row"><button class="btn secondary sm" type="button" disabled><span class="spinner" aria-hidden="true"></span>检查中…</button><span class="set-sub">正在连接更新服务</span></div></div>
+          <div><div class="caption" style="margin-bottom: 6px;">已是最新</div><div class="alert is-success" style="margin-bottom:0;"><span class="alert-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg></span><div class="alert-main"><b>已是最新版本</b><span>FloatLite 0.0.1 · 官方发布通道</span></div></div></div>
+          <div><div class="caption" style="margin-bottom: 6px;">检查失败</div><div class="alert" style="margin-bottom:0;"><span class="alert-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg></span><div class="alert-main"><b>无法检查更新</b><span>无法连接更新服务，请稍后重试。</span></div><button class="link-btn" type="button">重试</button></div></div>
+        </div>
+      </div>
+      <p class="state-note">只在用户点击“检查更新”时联网；不后台静默下载，不自动重启。检查中按钮禁用，失败可原地重试。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SET-5</span><span class="demo-name">退出确认</span><span class="tag">关闭行为</span></div>
+      <div class="frame"><div class="panel" aria-label="退出 FloatLite 确认">
+  <header class="titlebar"><div class="bar-nav"><button class="icon-btn" type="button" aria-label="返回" title="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><span class="bar-title">设置</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="settings-body">
+          <section>
+            <div class="sec-label"><span>关闭</span><span>Quit</span></div>
+            <div class="card">
+              <div class="set-row">
+                <span class="set-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M15 8l4 4-4 4M19 12H9"/></svg></span>
+                <div class="set-main"><div class="set-title">退出 FloatLite</div><div class="set-sub">常驻壳、托盘与热键一并退出</div></div>
+                <button class="btn sm danger" type="button">退出…</button>
+              </div>
+            </div>
+          </section>
+          <p class="set-note">面板关闭时只销毁 WebView2，常驻壳继续运行；只有“退出 FloatLite”才会结束进程。</p>
+        </div></div>
+        <div class="dialog-mask" role="presentation"><div class="dialog" role="alertdialog" aria-labelledby="quit-title" aria-describedby="quit-desc" aria-modal="true">
+          <h3 id="quit-title">退出 FloatLite？</h3>
+          <p id="quit-desc">常驻壳、托盘图标与全局热键将一并退出，当前会话仍保留在本地。</p>
+          <div class="dialog-actions"><button class="btn sm secondary" type="button">取消</button><button class="btn sm danger" type="button">退出</button></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot muted"></span>版本 0.0.1</span><span class="status-right"><kbd>Esc</kbd><span>关闭</span></span></footer>
+      </div></div>
+      <p class="state-note">关闭窗口按钮与退出应用是两件事：前者释放面板，后者退出常驻壳；退出必须确认，默认焦点在“取消”。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">SET-6</span><span class="demo-name">设置页规则</span><span class="tag">边界</span></div>
+      <div class="demo-surface pad">
+        <ul class="rules-list">
+          <li><b>外观模式：</b>浅色 / 深色 / 跟随系统；与主题正交，后续实现。</li>
+          <li><b>主题：</b>瓷白松石（默认）、墨色仪表、黄铜、瑞士红白；002 只为后三套画选择器缩略预览。</li>
+          <li><b>热键：</b>录制时旧热键暂停，Esc 取消；冲突则保留原值并说明。</li>
+          <li><b>语言：</b>当前仅简体中文，切换不重启。</li>
+          <li><b>数据：</b>导出 Markdown，清空全部历史与删除会话都需确认。</li>
+          <li><b>更新：</b>仅手动检查；不静默下载、不自动重启。</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 设置：外观、热键与数据</span>
+    <span>静态视觉提案 · 后续切片实现</span>
+  </footer>
+</main>
+</body>
+</html>

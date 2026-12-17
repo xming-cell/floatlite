@@ -47,7 +47,7 @@
     <div>
       <div class="sheet-no">FLOATLITE / 002 / NATIVE</div>
       <div class="title-row"><h1>原生层</h1><span class="en">Native specification</span></div>
-      <p class="desc">原生意象与视觉边界：标识、尺寸、托盘、桌面/应用图标、悬浮球与 003 快窗。常驻主体仍是 Rust + Win32；本次只落地图标资源，悬浮球与窗口实现不动。</p>
+      <p class="desc">原生意象与视觉边界：界面标识、尺寸、托盘、桌面/应用图标、悬浮球与 003 快窗。应用图标已改为双气泡，界面内品牌标识仍用单气泡；悬浮球与窗口实现本次不动。</p>
     </div>
     <div class="board-palette" aria-label="主题色板">
   <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
@@ -61,7 +61,7 @@
   </header>
   <div class="native-grid">
 <section class="spec-card">
-  <header class="spec-head"><span class="spec-no">01</span><h2>主标识构造</h2><span class="tag">24 网格</span></header>
+  <header class="spec-head"><span class="spec-no">01</span><h2>界面标识构造</h2><span class="tag">24 网格</span></header>
   <div class="spec-body">
     <div class="diagram-wrap">
       <svg class="mark-diagram" viewBox="-10 -10 44 44" role="img" aria-label="主标识：24 单位圆角方块，圆角 8，白色气泡，四周安全留白 8">
@@ -80,7 +80,7 @@
       <div><span>安全留白</span><b>8</b></div>
       <div><span>最小尺寸</span><b>16 px</b></div>
     </div>
-    <p class="spec-copy">气泡保持 16 单位宽，左上对齐；<strong>任何尺寸都不描边、不加外发光</strong>。</p>
+    <p class="spec-copy">界面内的品牌标识继续使用单气泡 mark，气泡保持 16 单位宽，左上对齐；桌面/托盘/应用图标（07）改用双气泡版本。<strong>任何尺寸都不描边、不加外发光</strong>。</p>
   </div>
 </section>
 <section class="spec-card">
@@ -105,20 +105,20 @@
     <div class="tray-strips">
       <div class="tray-strip light" aria-label="浅色任务栏示意">
         <span class="tray-ghost"></span><span class="tray-ghost"></span><span class="tray-ghost"></span>
-        <span class="mark ms-16" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+        <img src="../preview/app-icon/16.png" width="16" height="16" alt="FloatLite 托盘图标">
       </div>
       <div class="tray-strip dark" aria-label="深色任务栏示意">
         <span class="tray-ghost"></span><span class="tray-ghost"></span><span class="tray-ghost"></span>
-        <span class="mark ms-16" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="tray-ghost"></span>
+        <img src="../preview/app-icon/16.png" width="16" height="16" alt="FloatLite 托盘图标"><span class="tray-ghost"></span>
       </div>
     </div>
     <div class="tray-size-row">
-      <div class="tray-size-item"><span class="mark ms-16" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>16</code></div>
-      <div class="tray-size-item"><span class="mark ms-20" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>20</code></div>
-      <div class="tray-size-item"><span class="mark ms-24" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>24</code></div>
-      <div class="tray-size-item"><span class="mark lg" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><code>32</code></div>
+      <div class="tray-size-item"><img src="../preview/app-icon/16.png" width="16" height="16" alt=""><code>16</code></div>
+      <div class="tray-size-item"><img src="../preview/app-icon/20.png" width="20" height="20" alt=""><code>20</code></div>
+      <div class="tray-size-item"><img src="../preview/app-icon/24.png" width="24" height="24" alt=""><code>24</code></div>
+      <div class="tray-size-item"><img src="../preview/app-icon/32.png" width="32" height="32" alt=""><code>32</code></div>
     </div>
-    <p class="spec-copy">浅色、深色任务栏都用松石底白气泡；悬停提示文本固定为 <strong>FloatLite</strong>。</p>
+    <p class="spec-copy">托盘使用新版双气泡应用图标（16/20/24/32 档）；浅色、深色任务栏都用松石底白气泡，悬停提示文本固定为 <strong>FloatLite</strong>。</p>
   </div>
 </section>
 <section class="spec-card">
@@ -175,8 +175,8 @@
       <div class="rules-col">
         <div class="rules-title"><span class="dot"></span>Do</div>
         <ul>
-          <li>保持 24 网格与 8 单位安全留白。</li>
-          <li>桌面/应用图标与界面标识共用同一构造。</li>
+          <li>界面标识保持 24 网格与 8 单位安全留白。</li>
+          <li>桌面/托盘/应用图标使用双气泡版本（右上小、左下大）。</li>
           <li>浅色任务栏与深色任务栏沿用同一松石底色。</li>
           <li>最小使用尺寸为 16 px。</li>
         </ul>
@@ -187,7 +187,7 @@
           <li>不旋转、拉伸，或叠加渐变。</li>
           <li>不用其他符号替换气泡。</li>
           <li>不把标识放进多彩背景。</li>
-          <li>不给图标叠加渐变、浮雕或投影。</li>
+          <li>不给应用图标叠加渐变、浮雕或投影；也不用双气泡替换界面标识。</li>
         </ul>
       </div>
     </div>
@@ -220,11 +220,11 @@
           <div><span>母版</span><b>256 × 256</b></div>
           <div><span>条目</span><b>9 档</b></div>
           <div><span>圆角</span><b>8 / 24</b></div>
-          <div><span>气泡</span><b>16 / 24</b></div>
+          <div><span>气泡</span><b>2 枚</b></div>
           <div><span>底色</span><b>var(--accent)</b></div>
           <div><span>资源</span><b>icon.ico</b></div>
         </div>
-        <p class="spec-copy">桌面、开始菜单、任务栏与窗口共用这一枚图标；<strong>16 px 去掉透明边距</strong>，气泡占比不缩小，替换旧版蓝渐变圆与三点。</p>
+        <p class="spec-copy">桌面、开始菜单、任务栏与窗口共用这一枚双气泡图标；<strong>16 px 去掉透明边距</strong>，右上小气泡缩放 0.40、左下主气泡缩放 0.80（沿用 24 网格路径），替换 002 图标修订 v1 的单气泡版本。</p>
       </div>
     </div>
     <div class="appicon-strip">
@@ -246,7 +246,7 @@
   </div>
   <footer class="board-foot">
     <span>FloatLite · 002 · 原生层规范</span>
-    <span>应用图标已落 assets/icon.ico · 001 悬浮球仍为蓝色三点</span>
+    <span>应用图标已落 assets/icon.ico（双气泡）· 001 悬浮球仍为蓝色三点</span>
   </footer>
 </main>
 </body>

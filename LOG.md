@@ -152,3 +152,33 @@
 - 遗留：
   - exe 自身图标资源 / 桌面与开始菜单快捷方式留给 003 或独立小任务；
   - 001 悬浮球仍为蓝色三点，未改 Rust；扩展主题切换未实现。
+
+## 2026-12-17 · 002 补充设计（划词 / 边界状态 / 双气泡图标 / 006 排期）
+
+- 用时：约 2 小时（10 张展示板、图标候选与重画、截图与 CDP 验证；图标外观修订沿用本条）
+- 结果：完成；作为 002 的后续提交，不移动已推送的 `slice-002` tag。
+- 补充范围：用户要求补齐 002 的视觉缺口——划词工具条与追问卡片、Markdown/消息操作、输入与附件、错误与反馈、历史搜索与管理、设置扩展、首次引导、托盘/悬浮球菜单、003 快窗首帧、应用图标实验室；并同意将“全系统划词”列为 006（排在 005 之后，依赖 003 原生快窗与 004 AI 引擎）。
+- 交付：
+  - 新增 `frontend/design/screens/selection.html`（SEL-1..5：选中与工具条 AI 搜索/翻译/总结/追问/复制、追问卡片、加载/错误/未配置/复制态、面板追问会话、历史边界）；
+  - 新增 `content.html`（Markdown 标题/引用/表格/链接/分隔线、消息 hover 动作、用户消息操作、长对话回底）；`input.html`（多行输入、附件上传/完成/失败/删除、发送↔停止、输入框右键菜单、拖拽覆盖层）；`feedback.html`（未配置/离线/限流/密钥失效、AI 测试连接三态、Toast、反馈层级与文案规则）；
+  - 新增 `history-more.html`（搜索有/无结果、行菜单、重命名、删除确认）、`settings-more.html`（外观模式/主题切换、热键录制、语言、数据与导出、检查更新、关闭行为确认）；`onboarding.html`（首次启动 3 步、AI 配置引导、权限说明）；`menus.html`（托盘/悬浮球右键菜单、悬浮球五状态）；`quick-window.html`（003 快窗首帧/接续/失败兜底/时序）；`icon-lab.html`（旧→新、9 档、四候选、场景与规则）；
+  - `settings.html` 增补设置项并改为可滚动；`native.html` 图标与托盘区同步双气泡；`index.html` 新增“补充设计”节，收录 10 张新板；`tokens.css` 新增划词/工具条与三套主题预览 token，`kit.css` / `board.css` 补充组件与展示板共享类；
+  - `scripts/gen_icon.py` 改为双气泡主稿：主气泡平移缩放、右上小气泡、两气泡间加松石色间隙；保留 9 档、16x 超采样、DIB/PNG 结构与留白规则；候选 `stack/spark/ring` 与旧稿分别存入 `preview/app-icon-candidates/`、`preview/app-icon-v1/`；
+  - `SLICES.md` 新增 006 全系统划词（含视觉边界、依赖与隐私约束）；`docs/decision-log.md` 新增 D014（双气泡图标）与 D015（002 补充范围 + 006 排期）；`README.md` / `AGENTS.md` / `frontend/design/README.md` 同步。
+- 实测证据：
+  - Edge headless CDP（file://，420×600 主稿 DPR2、展示板 1380、图集 1440）：10 张新板尺寸为 selection 1380×1282、content 1380×966、input 1380×1298、feedback 1380×1070、history-more 1380×1600、settings-more 1380×1620、onboarding 1380×1130、menus 1380×965、quick-window 1380×1216、icon-lab 1380×1166，全部 0 控制台错误、0 坏图；
+  - 主稿/状态/原生层：5 张主稿 420×600（settings 重渲染 840×1200 DPR2），`states.html` 1380×1719，`native.html` 1380×1501，`sheet-02.html` 1380×1108；
+  - `index.html` 1440×5454，21 张图片全部加载（`naturalWidth > 0`），27 个链接，0 控制台错误、0 失败请求；
+  - `gen_icon.py` 重跑输出 `assets/icon.ico` 119335 bytes / 9 entries / variant=double-bubble，SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090`；`preview/app-icon/*.png` 9 档更新；
+  - 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 dist/index.html 68.65 kB / gzip 27.53 kB，18 tests passed，release 构建 9.92 s）；未改 `src/`、`frontend/src/`、`Cargo.toml`。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. 新板骨架屏引用了未定义的 `var(--skeleton)`，背景变透明；改用已有 `--surface-3`；
+  2. QW-3 alert 的图标 SVG 直接做 flex 子项会被拉成巨大图标，需包一层 `<span class="alert-icon">`；
+  3. 固定 600 高的 `.frame` 里 `.view` 不伸展会让内容悬空，需 `.frame .view { flex:1; min-height:0 }`；
+  4. `.orb svg` 的固定 58px 会撑破 `--orb-size: 44px` 的小球，统一到 64px 或让 SVG 跟随容器；
+  5. 图标实验室里 128/256 原尺寸卡片溢出被裁，改为首行 16–64、单独一行展示 128 与 256 按比例预览；
+  6. 静态展示板的 `.messages` 底部留白不足会裁掉向上展开的更多菜单（CNT-2），需加内边距；生成后逐板目测与脚本检查缺一不可。
+- 遗留：
+  - 006 全系统划词仍未实现，视觉边界见 `selection.html`；
+  - 主题切换、热键录制、语言、数据导出、首次引导、托盘/悬浮球菜单、003 快窗均为静态规范；
+  - exe 的 RT_ICON 嵌入与 001 蓝色悬浮球仍未改；`--panel` 子进程与快窗落地属于 003。

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 图标实验室</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.lab-grid { display: grid; grid-template-columns: repeat(3, 420px); gap: 24px; align-items: start; }
+.lab-card { border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-soft); overflow: hidden; min-width: 0; }
+.lab-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 0; }
+.lab-no { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); color: var(--accent); }
+.lab-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: var(--ls-normal); line-height: var(--lh-tight); color: var(--text); }
+.lab-head .tag { margin-left: auto; height: 19px; padding: 0 7px; font-size: var(--fs-2xs); }
+.lab-body { padding: 14px 16px 18px; }
+.lab-copy { margin: 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+.lab-copy strong { font-weight: var(--fw-semibold); color: var(--text-soft); }
+.icon-compare { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; padding: 14px 0 16px; }
+.icon-side { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.icon-side img { width: 112px; height: 112px; display: block; border-radius: 22px; box-shadow: var(--shadow-card); }
+.icon-side code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }
+.icon-arrow { width: 28px; height: 28px; color: var(--muted); }
+.icon-arrow svg { width: 100%; height: 100%; }
+.icon-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin-top: 10px; }
+.icon-facts div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 5px; border-bottom: var(--stroke) solid var(--border-soft); }
+.icon-facts span { font-size: var(--fs-xs-l); color: var(--muted); letter-spacing: var(--ls-tight); }
+.icon-facts b { font-family: var(--font-mono); font-size: var(--fs-xs-l); font-weight: var(--fw-medium); color: var(--text); white-space: nowrap; }
+.icon-sheet { display: flex; align-items: flex-end; justify-content: center; gap: 14px; padding: 16px 0 8px; }
+.icon-size { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.icon-size img { display: block; }
+.icon-size code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }
+.icon-strip { display: flex; align-items: flex-end; justify-content: center; gap: 12px; padding: 10px 0 2px; }
+.icon-mini { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.icon-mini code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }
+.icon-big-row { display: flex; align-items: flex-end; justify-content: center; gap: 18px; padding: 14px 0 2px; }
+.icon-big { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.icon-big img { display: block; }
+.icon-big code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }
+.cand-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cand { padding: 12px 10px 10px; border: var(--stroke) solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); text-align: center; }
+.cand.is-pick { border-color: var(--accent-line); background: var(--accent-soft); }
+.cand-imgs { display: flex; align-items: flex-end; justify-content: center; gap: 8px; min-height: 68px; }
+.cand-imgs img { display: block; }
+.cand b { display: block; margin-top: 8px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text); }
+.cand code { display: block; font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }
+.cand-note { display: block; margin-top: 6px; font-size: var(--fs-2xs-l); line-height: var(--lh-snug); color: var(--muted); }
+.desktop-demo { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.desk-wall { position: relative; display: flex; flex-direction: column; justify-content: space-between; height: 150px; padding: 14px; border-radius: var(--r-lg); background: var(--demo-desk-wall); overflow: hidden; }
+.desk-wall .desk-icon { align-self: flex-start; }
+.desk-icon { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.desk-icon img { display: block; filter: drop-shadow(var(--demo-desk-icon-shadow)); }
+.desk-icon span { font-size: var(--fs-xs-l); font-weight: var(--fw-medium); color: var(--demo-desk-label); line-height: 1; text-shadow: var(--demo-desk-label-shadow); }
+.desk-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; height: 34px; margin: 0 -14px -14px; padding: 0 14px; background: var(--demo-desk-bar); border-top: var(--stroke) solid var(--demo-desk-bar-border); }
+.desk-bar .ghost { width: 11px; height: 11px; border-radius: 3px; background: var(--demo-desk-ghost); opacity: .45; }
+.desk-bar img { display: block; }
+.dark-strip { display: flex; flex-direction: column; gap: 8px; }
+.dark-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 42px; padding: 0 14px; border-radius: var(--r-lg); background: var(--demo-taskbar-dark); }
+.dark-bar .start { display: flex; align-items: center; gap: 8px; color: var(--demo-taskbar-ink-dark); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.dark-bar .start img { display: block; }
+.dark-bar .tray { display: flex; align-items: center; gap: 10px; }
+.dark-bar .ghost { width: 11px; height: 11px; border-radius: 3px; background: var(--demo-taskbar-ink-dark); opacity: .45; }
+.dark-bar img { display: block; }
+.lab-rule { margin: 14px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--text); }
+.lab-rule li b { font-weight: var(--fw-semibold); }
+.span-2 { grid-column: span 2; }
+.span-3 { grid-column: 1 / -1; }
+.lab-wide-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  </style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / ICON LAB</div>
+      <div class="title-row"><h1>图标实验室</h1><span class="en">App icon redesign</span></div>
+      <p class="desc">应用图标从“单气泡平铺”改为“双气泡”：保留松石圆角方块与白气泡，沿用主气泡的 24 网格路径；右上小气泡补出对话语义。9 档 ICO 已重生成，16 px 仍可辨认。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--accent-ink)"></i><b>BUBBLE</b></div>
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--border)"></i><b>BORDER</b></div>
+    </div>
+  </header>
+  <div class="lab-grid">
+    <section class="lab-card">
+      <header class="lab-head"><span class="lab-no">ICON-1</span><h2>旧 → 新</h2><span class="tag">改版</span></header>
+      <div class="lab-body">
+        <div class="icon-compare">
+          <div class="icon-side"><img src="../preview/app-icon-v1/128.png" width="112" height="112" alt="旧版单气泡图标"><code>v1 · 单气泡</code></div>
+          <span class="icon-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="M13 6l6 6-6 6"/></svg></span>
+          <div class="icon-side"><img src="../preview/app-icon/128.png" width="112" height="112" alt="新版双气泡图标"><code>v2 · 双气泡</code></div>
+        </div>
+        <p class="lab-copy"><strong>保留：</strong>松石圆角方块、白色气泡、主气泡路径。<strong>改变：</strong>右上新增一枚小气泡，主气泡略向左下收，形成一主一次的双气泡构图。</p>
+      </div>
+    </section>
+    <section class="lab-card">
+      <header class="lab-head"><span class="lab-no">ICON-2</span><h2>采用稿 9 档</h2><span class="tag">16 – 256</span></header>
+      <div class="lab-body">
+        <div class="icon-sheet" aria-label="应用图标 9 档尺寸">
+          <div class="icon-size"><img src="../preview/app-icon/16.png" width="16" height="16" alt=""><code>16</code></div>
+          <div class="icon-size"><img src="../preview/app-icon/20.png" width="20" height="20" alt=""><code>20</code></div>
+          <div class="icon-size"><img src="../preview/app-icon/24.png" width="24" height="24" alt=""><code>24</code></div>
+          <div class="icon-size"><img src="../preview/app-icon/32.png" width="32" height="32" alt=""><code>32</code></div>
+          <div class="icon-size"><img src="../preview/app-icon/40.png" width="40" height="40" alt=""><code>40</code></div>
+          <div class="icon-size"><img src="../preview/app-icon/48.png" width="48" height="48" alt=""><code>48</code></div>
+          <div class="icon-size"><img src="../preview/app-icon/64.png" width="64" height="64" alt=""><code>64</code></div>
+        </div>
+        <div class="icon-big-row">
+          <span class="icon-big"><img src="../preview/app-icon/128.png" width="128" height="128" alt=""><code>128</code></span>
+          <span class="icon-big"><img src="../preview/app-icon/256.png" width="160" height="160" alt=""><code>256 · PNG 条目 · 按比例预览</code></span>
+        </div>
+      </div>
+    </section>
+    <section class="lab-card">
+      <header class="lab-head"><span class="lab-no">ICON-3</span><h2>规格与输出</h2><span class="tag">icon.ico</span></header>
+      <div class="lab-body">
+        <div class="icon-facts">
+          <div><span>母版</span><b>256 × 256</b></div>
+          <div><span>条目</span><b>9 档</b></div>
+          <div><span>圆角</span><b>8 / 24 · tile</b></div>
+          <div><span>留白</span><b>4% · 16 为 0</b></div>
+          <div><span>主气泡</span><b>1.00 → 0.80</b></div>
+          <div><span>小气泡</span><b>1.00 → 0.40</b></div>
+          <div><span>底色</span><b>#0E7C6B</b></div>
+          <div><span>超采样</span><b>16× LANCZOS</b></div>
+          <div><span>资源大小</span><b>119335 B</b></div>
+          <div><span>256 格式</span><b>PNG 压缩</b></div>
+          <div><span>其余条目</span><b>32bpp DIB</b></div>
+          <div><span>生成</span><b>gen_icon.py</b></div>
+        </div>
+        <p class="lab-copy" style="margin-top: 12px;">同一脚本可重跑校验：默认输出 <strong>assets/icon.ico</strong> 与 preview/app-icon，SHA-256 应保持稳定。</p>
+      </div>
+    </section>
+    <section class="lab-card span-2">
+      <header class="lab-head"><span class="lab-no">ICON-4</span><h2>候选比较</h2><span class="tag">四选一</span></header>
+      <div class="lab-body">
+        <div class="cand-grid">
+          <div class="cand is-pick"><div class="cand-imgs"><img src="../preview/app-icon-candidates/double-bubble/16.png" width="16" height="16" alt=""><img src="../preview/app-icon-candidates/double-bubble/32.png" width="32" height="32" alt=""><img src="../preview/app-icon-candidates/double-bubble/64.png" width="64" height="64" alt=""></div><b>double-bubble</b><code>采用</code><span class="cand-note">两枚白气泡，对话语义最直接；保留松石平铺与主气泡路径。</span></div>
+          <div class="cand"><div class="cand-imgs"><img src="../preview/app-icon-candidates/stack/16.png" width="16" height="16" alt=""><img src="../preview/app-icon-candidates/stack/32.png" width="32" height="32" alt=""><img src="../preview/app-icon-candidates/stack/64.png" width="64" height="64" alt=""></div><b>stack</b><code>备选</code><span class="cand-note">两枚错位叠层松石块；更像“多窗口”，与主标识关联弱。</span></div>
+          <div class="cand"><div class="cand-imgs"><img src="../preview/app-icon-candidates/spark/16.png" width="16" height="16" alt=""><img src="../preview/app-icon-candidates/spark/32.png" width="32" height="32" alt=""><img src="../preview/app-icon-candidates/spark/64.png" width="64" height="64" alt=""></div><b>spark</b><code>备选</code><span class="cand-note">气泡 + 星芒，AI 感强；星芒在 16 px 易糊成噪点。</span></div>
+          <div class="cand"><div class="cand-imgs"><img src="../preview/app-icon-candidates/ring/16.png" width="16" height="16" alt=""><img src="../preview/app-icon-candidates/ring/32.png" width="32" height="32" alt=""><img src="../preview/app-icon-candidates/ring/64.png" width="64" height="64" alt=""></div><b>ring</b><code>备选</code><span class="cand-note">圆形章；与 002 的圆角方块体系不一致，辨识度普通。</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="lab-card">
+      <header class="lab-head"><span class="lab-no">ICON-5</span><h2>桌面与任务栏</h2><span class="tag">实际场景</span></header>
+      <div class="lab-body">
+        <div class="desktop-demo">
+          <div class="desk-wall" aria-label="浅色桌面示意">
+            <div class="desk-icon"><img src="../preview/app-icon/48.png" width="48" height="48" alt=""><span>FloatLite</span></div>
+            <div class="desk-bar"><span class="ghost"></span><span class="ghost"></span><span class="ghost"></span><img src="../preview/app-icon/24.png" width="24" height="24" alt="FloatLite 任务栏图标"></div>
+          </div>
+          <div class="dark-strip">
+            <div class="dark-bar"><span class="start"><img src="../preview/app-icon/32.png" width="32" height="32" alt="">FloatLite</span><span class="tray"><span class="ghost"></span><span class="ghost"></span><img src="../preview/app-icon/16.png" width="16" height="16" alt="FloatLite 托盘图标"></span></div>
+          </div>
+        </div>
+        <p class="lab-copy" style="margin-top: 12px;">桌面 48、开始菜单 32、任务栏 24、通知区 16；深色/浅色底都沿用同一松石底白气泡，不随背景换色。</p>
+      </div>
+    </section>
+    <section class="lab-card span-3">
+      <header class="lab-head"><span class="lab-no">ICON-6</span><h2>使用规则</h2><span class="tag">Do / Don't</span></header>
+      <div class="lab-body lab-wide-layout">
+        <ul class="lab-rule">
+          <li><b>保留：</b>松石圆角方块 + 白色气泡；不换主色，不改主气泡的 24 网格路径。</li>
+          <li><b>小尺寸：</b>16 px 去掉透明边距；气泡仍保持至少 1 px 间隙。</li>
+          <li><b>资源：</b>只从 assets/icon.ico 读取；9 档由 gen_icon.py 生成，不手改单张 PNG。</li>
+          <li><b>场景：</b>桌面、开始菜单、任务栏、托盘共用同一枚图标；界面内品牌标识仍用单气泡 mark。</li>
+        </ul>
+        <ul class="lab-rule">
+          <li><b>不：</b>不给图标叠加渐变、浮雕、投影或外部光晕（桌面快捷方式由系统加投影）。</li>
+          <li><b>不：</b>不用其他符号替换白气泡；不旋转、不拉伸。</li>
+          <li><b>不：</b>把图标放进多彩背景或改动圆角比例。</li>
+          <li><b>未落：</b>exe 目前未嵌入 RT_ICON；桌面/快捷方式图标使用 icon.ico，运行时窗口/托盘从 assets 内嵌读取。</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 图标实验室</span>
+    <span>assets/icon.ico 已更新 · SHA-256 B49E7A11…047090</span>
+  </footer>
+</main>
+</body>
+</html>

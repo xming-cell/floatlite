@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>FloatLite 002 · 003 快窗与首帧</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="../kit.css">
+  <link rel="stylesheet" href="../board.css">
+  <style>
+.frame .panel { height: 600px; }
+.frame .view { flex: 1; min-height: 0; }
+.quick-first { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+.quick-first .mark-lg { width: 56px; height: 56px; border-radius: 16px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: var(--shadow-card); }
+.quick-first .mark-lg svg { width: 30px; height: 30px; fill: currentColor; }
+.quick-first h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--fw-bold); letter-spacing: var(--ls-tight); line-height: var(--lh-snug); color: var(--text); }
+.quick-first p { margin: 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+.quick-first .spinner { margin-top: 4px; }
+.quick-skeleton { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 16px; min-height: 0; }
+.skeleton-msg { display: flex; gap: 10px; align-items: flex-start; }
+.skeleton-avatar { width: 26px; height: 26px; border-radius: 8px; background: var(--surface-3); flex: none; }
+.skeleton-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.skeleton-line { height: 10px; border-radius: var(--r-pill); background: var(--surface-3); }
+.skeleton-box { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: var(--stroke) solid var(--border); border-radius: var(--r-xl); background: var(--surface); }
+.skeleton-box .skeleton-line { height: 9px; }
+.quick-fail { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 24px 22px 16px; }
+.quick-fail .alert { margin: 0; }
+.quick-fail .alert-actions { display: flex; gap: 10px; margin-top: 4px; }
+.quick-fail-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.quick-fail-actions .btn { min-width: 88px; }
+.timeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.tl-step { padding: 12px; border: var(--stroke) solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
+.tl-step b { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text); }
+.tl-step b i { font-style: normal; font-family: var(--font-mono); font-size: 10px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
+.tl-step span { display: block; margin-top: 4px; font-size: var(--fs-xs-l); color: var(--muted); line-height: var(--lh-snug); }
+.tl-step code { display: inline-block; margin-top: 6px; font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--accent); }
+.rules-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--text); }
+.rules-list li b { font-weight: var(--fw-semibold); }
+.quick-note { margin: 12px 0 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }
+  </style>
+</head>
+<body class="board-page">
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="sheet-no">FLOATLITE / 002 / QUICK WINDOW</div>
+      <div class="title-row"><h1>003 快窗与首帧</h1><span class="en">Quick window &amp; first frame</span></div>
+      <p class="desc">热键到“看得见”的预算 ≤ 150 ms：先由 Rust 原生窗画首帧，WebView2 在独立 --panel 子进程里随后接续。快窗与面板共用 420 × 600 与 44 高标题栏，避免尺寸和位置跳动。</p>
+    </div>
+    <div class="board-palette" aria-label="主题色板">
+      <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
+      <div class="sw"><i style="background: var(--surface)"></i><b>SURFACE</b></div>
+      <div class="sw"><i style="background: var(--text)"></i><b>TEXT</b></div>
+      <div class="sw"><i style="background: var(--muted)"></i><b>MUTED</b></div>
+      <div class="sw"><i style="background: var(--accent)"></i><b>ACCENT</b></div>
+      <div class="sw"><i style="background: var(--danger)"></i><b>DANGER</b></div>
+      <div class="sw"><i style="background: var(--border)"></i><b>BORDER</b></div>
+    </div>
+  </header>
+  <div class="demo-grid">
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">QW-1</span><span class="demo-name">快窗首帧</span><span class="tag">≤ 150 ms</span></div>
+      <div class="frame"><div class="panel" aria-label="快窗首帧">
+        <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot"></span>唤醒中</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="quick-first">
+          <span class="mark-lg" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
+          <h2>正在唤醒面板</h2>
+          <p>首帧由原生壳绘制，内容随后接续</p>
+          <span class="spinner" aria-label="正在载入"></span>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot"></span>原生快窗</span><span class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span></footer>
+      </div></div>
+      <p class="state-note">首帧不依赖 WebView：纯色背景、标识、标题栏与“唤醒中”状态，同一尺寸/圆角/位置，随后由真实内容替换。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">QW-2</span><span class="demo-name">WebView 接续</span><span class="tag">骨架屏</span></div>
+      <div class="frame"><div class="panel" aria-label="WebView 接续骨架屏">
+        <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot"></span>加载中</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="quick-skeleton" aria-label="内容加载中">
+          <div class="skeleton-msg"><span class="skeleton-avatar"></span><div class="skeleton-lines"><span class="skeleton-line" style="width: 36%;"></span><span class="skeleton-line" style="width: 72%;"></span><span class="skeleton-line" style="width: 58%;"></span></div></div>
+          <div class="skeleton-msg"><span class="skeleton-avatar" style="border-radius: 50%;"></span><div class="skeleton-lines"><span class="skeleton-line" style="width: 26%;"></span><span class="skeleton-line" style="width: 82%;"></span><span class="skeleton-line" style="width: 64%;"></span><span class="skeleton-line" style="width: 44%;"></span></div></div>
+          <div class="skeleton-box"><span class="skeleton-line" style="width: 88%;"></span><span class="skeleton-line" style="width: 56%;"></span><span class="skeleton-line" style="width: 30%;"></span></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot"></span>内容载入中</span><span class="status-right"><kbd>Esc</kbd></span></footer>
+      </div></div>
+      <p class="state-note">WebView 就绪前的骨架屏沿用会话布局：AI 消息、用户消息、输入框；数据从本地缓存读出后再无水合。</p>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">QW-3</span><span class="demo-name">失败兜底</span><span class="tag">原生可操作</span></div>
+      <div class="frame"><div class="panel" aria-label="快窗失败兜底">
+        <header class="titlebar"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span><span class="wordmark">FloatLite</span><span class="brand-state"><span class="dot danger"></span>不可用</span></div><div class="bar-actions"><button class="icon-btn" type="button" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+        <div class="view"><div class="quick-fail">
+          <div class="alert"><span class="alert-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><path d="M12 16.5h.01"/></svg></span><div class="alert-main"><b>面板内容未能加载</b><span>WebView2 子进程超时或初始化失败。托盘与热键仍然可用。</span><div class="alert-actions"><button class="link-btn" type="button">重试</button><button class="link-btn" type="button">查看日志</button></div></div></div>
+          <div class="quick-fail-actions"><button class="btn secondary" type="button">退出 FloatLite</button><button class="btn primary" type="button">重试</button></div>
+        </div></div>
+        <footer class="statusbar"><span class="status-left"><span class="dot danger"></span>面板不可用</span><span class="status-right">托盘菜单可用</span></footer>
+      </div></div>
+      <p class="state-note">失败只影响内容层：原生快窗仍可关闭、重试或退出；失败后不残留面板子进程与 msedgewebview2，日志给出具体错误码。</p>
+    </article>
+  </div>
+  <div class="demo-grid" style="margin-top: 26px;">
+    <article class="demo-card" style="grid-column: span 2;">
+      <div class="demo-head"><span class="demo-id">QW-4</span><span class="demo-name">从热键到销毁</span><span class="tag">003 时序</span></div>
+      <div class="demo-surface pad">
+        <div class="timeline">
+          <div class="tl-step"><b><i>1</i>热键</b><span>RegisterHotKey 回调，主线程立即创建快窗。</span><code>t0</code></div>
+          <div class="tl-step"><b><i>2</i>首帧</b><span>原生窗显示首帧，不等待子进程。</span><code>≤ 150 ms</code></div>
+          <div class="tl-step"><b><i>3</i>子进程</b><span>--panel 启动，连接 IPC 与本地资源。</span><code>t1</code></div>
+          <div class="tl-step"><b><i>4</i>内容</b><span>WebView2 挂载到同一 rect，接续骨架屏。</span><code>t2</code></div>
+          <div class="tl-step"><b><i>5</i>销毁</b><span>关闭面板、挂起超时或退出即销毁 WebView2 与子进程。</span><code>idle</code></div>
+        </div>
+        <p class="quick-note">预算以 scripts/latency.ps1 实测记录为准；本板只固定视觉边界与失败态，不规定挂起/超时的具体秒数。</p>
+      </div>
+    </article>
+    <article class="demo-card">
+      <div class="demo-head"><span class="demo-id">QW-5</span><span class="demo-name">边界规则</span><span class="tag">不跳动</span></div>
+      <div class="demo-surface pad">
+        <ul class="rules-list">
+          <li><b>同一矩形：</b>快窗、WebView 面板都是 420 × 600、圆角 --r-window、标题栏 44。</li>
+          <li><b>首帧原生：</b>首帧由 Rust 绘制；WebView2 就绪后替换内容层，标题栏不重建。</li>
+          <li><b>不做动画：</b>不做窗口放大/滑动出场，避免 150 ms 内额外掉帧；内容切换近似溶解或直接替换。</li>
+          <li><b>失败可见：</b>失败态必须留在原生快窗里，并提供重试与退出；不能只写日志后消失。</li>
+          <li><b>不测不宣称：</b>≤ 150 ms 为 003 验收目标，002 未改 Rust，不在本片声称达成。</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+  <footer class="board-foot">
+    <span>FloatLite · 002 · 003 快窗与首帧</span>
+    <span>静态视觉提案 · 003 实现并实测</span>
+  </footer>
+</main>
+</body>
+</html>

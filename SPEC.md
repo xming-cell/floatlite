@@ -78,3 +78,37 @@
 - 本修订未改 `src/`、`frontend/src/`、`Cargo.toml`；`slice-002` tag 仍指向原始 002 提交，不移动已推送 tag。
 
 ## 图标修订验收（2026-12-17 第 6 项反馈）
+
+- 交付：`scripts/gen_icon.py` 重写并生成 `assets/icon.ico`（当时 118657 bytes / 9 entries；16–128 32bpp DIB、256 PNG）与 `frontend/design/preview/app-icon/*.png`；`screens/native.html` 新增 07 桌面 / 应用图标卡；`.mark` 气泡比例统一为 16/24。
+- 实测：`native.html` 1380×1483；5 张主稿 420×600；`states.html` 1380×1719；`sheet-02.html` 1380×1108；`index.html` 1440×2165（11 图 / 16 链接 / 0 错误）；`gen_icon.py` 重跑 SHA-256 `6812652a94fa…` 一致；完整 `scripts/check.ps1` → `CHECK OK`。
+- 结论：通过。该外观随后在“补充设计”中改为双气泡（D014）；9 档尺寸、DIB/PNG 结构、留白规则不变。
+
+## 补充设计（2026-12-17）
+
+### 为什么 / 做什么
+
+- 用户补充要求补齐 002 的视觉缺口：划词与追问、内容排版与消息操作、输入与附件、错误/反馈、历史搜索与管理、设置扩展、首次引导、托盘/悬浮球菜单、003 快窗、应用图标实验室；同时为全系统划词预留 006 切片。
+- 新增 10 张展示板（均 `frontend/design/screens/`）：`selection.html`、`content.html`、`input.html`、`feedback.html`、`history-more.html`、`settings-more.html`、`onboarding.html`、`menus.html`、`quick-window.html`、`icon-lab.html`；`settings.html` 增补设置项并可滚动；`native.html` 图标/托盘区同步双气泡；`index.html` 新增“补充设计”一节收录 10 张板。
+- 应用图标由单气泡改为双气泡（主气泡路径保留、新增右上小气泡；`--accent` 不变）；`scripts/gen_icon.py` 默认输出 `assets/icon.ico`，四候选在 `preview/app-icon-candidates/`，旧稿备份在 `preview/app-icon-v1/`。
+- 006“全系统划词”写入 `SLICES.md`：工具条 + 追问卡片、单次动作不入历史、依赖 003/004/005，视觉边界即 `selection.html`。
+
+### 验收
+
+| # | 验收项 | 结果 |
+|---|--------|------|
+| 1 | 10 张补充展示板可预览 | ✅ Edge headless CDP（file://）实测，无控制台错误、无坏图；尺寸：selection 1380×1282、content 1380×966、input 1380×1298、feedback 1380×1070、history-more 1380×1600、settings-more 1380×1620、onboarding 1380×1130、menus 1380×965、quick-window 1380×1216、icon-lab 1380×1166。 |
+| 2 | 主稿/状态/原生层复测 | ✅ 5 张主稿 420×600；`settings.html` 设置项增补后可滚动，重渲染 840×1200（DPR2）；`states.html` 1380×1719；`native.html` 1380×1501；`sheet-02.html` 1380×1108。 |
+| 3 | 图集与证据 | ✅ `index.html` 1440×5454，21 张图片全部加载、27 个链接、0 控制台错误；`docs/shots/002-overview.png` 与 `002-selection/content/input/feedback/history-more/settings-more/onboarding/menus/quick-window/icon-lab.png` 已更新，`002-screen-settings.png` 与 `002-native.png` 已同步。 |
+| 4 | 图标 | ✅ `gen_icon.py` 重跑输出 `assets/icon.ico` 119335 bytes / 9 entries / variant=double-bubble，SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090`；9 档 `preview/app-icon/*.png` 更新。 |
+| 5 | 约束 | ✅ 未改 `src/`、`frontend/src/`、`Cargo.toml`；未接入真实功能；未引入外部字体/图片/CDN/UI 库；新增 CSS 只使用 `tokens.css` 变量。 |
+| 6 | 门禁 | ✅ 2026-12-17 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 68.65 kB / gzip 27.53 kB，18 tests passed，release 构建 9.92 s）。 |
+
+### 不做什么
+
+- 不实现 006 的全局钩子/划词工具条；不实现主题切换、热键录制、数据导出、首次引导逻辑；不改 exe 的 RT_ICON 嵌入与 001 蓝色悬浮球。
+- 不移动 `slice-002` tag；本次作为 002 的后续提交。
+
+### 涉及文件
+
+- 新增：`frontend/design/screens/{selection,content,input,feedback,history-more,settings-more,onboarding,menus,quick-window,icon-lab}.html`、`preview/screen-*.png`（10 张新板）、`docs/shots/002-{selection,content,input,feedback,history-more,settings-more,onboarding,menus,quick-window,icon-lab}.png`、`preview/app-icon-candidates/**`、`preview/app-icon-v1/**`。
+- 更新：`frontend/design/{index.html,tokens.css,kit.css,board.css,README.md}`、`screens/{settings,native}.html`、`scripts/gen_icon.py`、`assets/icon.ico`、`docs/shots/002-overview.png` 等，以及根 `README.md` / `AGENTS.md` / `SLICES.md` / `SPEC.md` / `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md`（D014、D015）。

@@ -215,4 +215,33 @@
   --demo-taskbar-ink-dark: #8FA39B;
   --demo-grid: rgba(27, 35, 32, 0.06);
   --demo-window-backdrop: #D9E1DB;
+  --demo-desk-wall: linear-gradient(135deg, #e9efe9 0%, #d7e4df 45%, #c7d8d4 100%);
+  --demo-desk-icon-shadow: 0 2px 4px rgba(0, 0, 0, 0.18);
+  --demo-desk-label: #17201F;
+  --demo-desk-label-shadow: 0 1px 2px rgba(255, 255, 255, 0.55);
+  --demo-desk-bar: rgba(255, 255, 255, 0.78);
+  --demo-desk-bar-border: rgba(255, 255, 255, 0.6);
+  --demo-desk-ghost: #5C6A67;
+
+  /* Text selection, floating tools and overlay (002 supplement; design only) */
+  --selection-bg: rgba(14, 124, 107, 0.16);
+  --selection-line: rgba(14, 124, 107, 0.42);
+  --surface-toolbar: rgba(255, 255, 255, 0.96);
+
+  /* Research theme previews (theme chooser mock only; not active themes) */
+  --theme-instrument-canvas: #090C11;
+  --theme-instrument-surface: #10141C;
+  --theme-instrument-text: #E8ECF3;
+  --theme-instrument-muted: #8C97AA;
+  --theme-instrument-accent: #5B9BFF;
+  --theme-brass-canvas: #0B1310;
+  --theme-brass-surface: #101B16;
+  --theme-brass-text: #ECE7D8;
+  --theme-brass-muted: #98A397;
+  --theme-brass-accent: #D3A64A;
+  --theme-swiss-canvas: #F2F2EF;
+  --theme-swiss-surface: #FFFFFF;
+  --theme-swiss-text: #111111;
+  --theme-swiss-muted: #686868;
+  --theme-swiss-accent: #E1251B;
 }

@@ -2,7 +2,7 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-当前状态：切片 001（骨架）与 002（界面视觉设计）已完成，tag `slice-001` / `slice-002`。**下一片为 003 面板架构重构与启动/内存优化**（原 002）：面板独立 `--panel` 子进程、原生快窗、挂起/超时销毁；AI 对话为 004，感知/推理 worker 为 005。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`，当前 exe 界面与悬浮球仍是 001 的实现。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
+当前状态：切片 001（骨架）与 002（界面视觉设计）已完成，tag `slice-001` / `slice-002`；002 在 2026-12-17 补充了 10 张展示板（划词、内容、输入、反馈、历史、设置、引导、菜单、003 快窗、图标实验室）并把应用图标改为双气泡。**下一片为 003 面板架构重构与启动/内存优化**（原 002）：面板独立 `--panel` 子进程、原生快窗、挂起/超时销毁；AI 对话为 004，感知/推理 worker 为 005，全系统划词为 006（排在 005 之后，依赖原生快窗与 AI 引擎）。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`，当前 exe 界面与悬浮球仍是 001 的实现。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
 
 ## 技术栈
 
@@ -70,7 +70,9 @@ Start-Process .\target\release\floatlite.exe
 
 评审修订（2026-12-16 反馈）：窗口/输入区 20px 圆角，删除空态快捷 chips，输入区左下改为可展开的加号菜单（上传文件或图片 / 截图提问），设置页新增 AI 配置入口与 `screens/ai.html`（仅视觉提案、无明文密钥输入）；图集更新为 5 屏 + 8 状态。
 
-图标修订（2026-12-17 第 6 项反馈）：桌面 / 应用图标沿用扁平主标识（松石圆角方块 + 白色气泡，无渐变/描边/三点）；`scripts/gen_icon.py` 生成 9 档 `assets/icon.ico`（16–128 DIB + 256 PNG）；`native.html` 新增桌面 / 应用图标规范卡；界面 `.mark` 气泡比例统一为 16/24。
+补充设计（2026-12-17）：新增 10 张展示板——`selection.html`（划词工具条 / 追问卡片 / 历史边界）、`content.html`（Markdown、消息与回底）、`input.html`（多行、附件、发送↔停止、右键菜单、拖拽）、`feedback.html`（错误、限流、连接测试、toast）、`history-more.html`（搜索、行菜单、重命名、删除确认）、`settings-more.html`（外观模式 / 主题切换 / 热键录制 / 语言 / 数据导出 / 检查更新 / 关闭行为）、`onboarding.html`（首次启动 3 步）、`menus.html`（托盘 / 悬浮球菜单与五状态）、`quick-window.html`（003 快窗首帧 / 接续 / 失败兜底）、`icon-lab.html`（旧→新、四候选、9 档与场景）；`index.html` 已收录。这些仍只是静态视觉规范，不接功能。
+
+图标修订（2026-12-17）：桌面 / 应用图标为**双气泡**（松石圆角方块 + 一大一小两枚白色气泡，主气泡路径不变；界面 `.mark` 仍用单气泡）；`scripts/gen_icon.py` 生成 9 档 `assets/icon.ico`（16–128 32bpp DIB + 256 PNG，≤16 去透明边距），当前 119335 bytes、SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090`；`native.html` 托盘 / 图标区同步，`icon-lab.html` 展示旧稿、四候选与采用稿。
 
 ## 一键检查
 
@@ -131,7 +133,7 @@ floatlite/
 │   ├── platform/        Win32 包装：win / tray
 │   └── ui/              orb / panel（WebView2 生命周期 + IPC）
 ├── frontend/            Vue + Vite 面板（单文件产物）
-│   └── design/          002 视觉基线静态稿、tokens、原生层规范与 README
+│   └── design/          002 视觉基线静态稿、tokens、原生层规范、补充展示板与 README
 ├── assets/icon.ico      内嵌图标（scripts/gen_icon.py 生成）
 ├── scripts/             check.ps1 / mem.ps1 / latency.ps1 / gen_icon.py
 ├── docs/shots/          001/002 验收截图
