@@ -130,3 +130,25 @@
   - AI 配置的供应商/协议、连接测试、保存与密钥设置流程留给 004；密钥必须由 Rust 侧通过 Windows 凭据管理器处理，面板不接收明文；
   - 加号菜单为静态 `details` 演示，上传/截图功能留给 004/005；
   - 001 悬浮球/托盘与新视觉仍未落地，扩展主题切换未实现。
+
+## 2026-12-17 · 002 评审修订（桌面 / 应用图标）
+
+- 用时：约 30 分钟
+- 结果：完成；作为 002 的后续评审修订，不移动已推送的 `slice-002` tag。
+- 用户反馈（第 6 项）：桌面图标还没有设计（旧图标为蓝渐变圆 + 白气泡 + 三颗蓝点）。
+- 交付：
+  - `scripts/gen_icon.py` 重写：9 档尺寸（16/20/24/32/40/48/64/128/256）、16–128 写 32bpp DIB、256 写 PNG、16x 超采样后 LANCZOS；扁平松石圆角方块 + 白色气泡，≤16 去透明边距、其余约 4% 留白；生成 `assets/icon.ico`（118657 bytes / 9 entries）与 `frontend/design/preview/app-icon/{16..256}.png`；
+  - `frontend/design/screens/native.html` 新增 07 桌面 / 应用图标卡：128 预览 + 16–64 真实尺寸 + 6 项 facts + 桌面 48 / 开始菜单 32 / 任务栏 24 场景；更新 Do/Don't、header 与 footer；
+  - `.mark` 气泡比例统一为 16/24：`kit.css`、`sheet-02.html`、`index.html`、`native.html`；
+  - 重新生成 5 张主稿、states、native、sheet-02 预览、`index.html` 图集与 `docs/shots/002-*` 证据；同步 `README.md`、`frontend/design/README.md`、`SPEC.md`、`SLICES.md`、`docs/decision-log.md`（D013）、`TROUBLESHOOTING.md`。
+- 实测证据：
+  - `assets/icon.ico` 9 entries，尺寸 16–256；重跑 `gen_icon.py` 后 SHA-256 均为 `6812652a94fac607a91caf33f24e9a6e62e26e5872864c9d0bec078ff1243225`；
+  - Edge headless CDP（file://）：5 张主稿 420×600、`native.html` 1380×1483、`states.html` 1380×1719、`sheet-02.html` 1380×1108、`index.html` 1440×2165，11 张图片全部加载、16 个链接、0 脚本、控制台错误 0；
+  - 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 dist 68.65 kB / gzip 27.53 kB，18 tests passed，release 构建 9.29 s）；未改 `src/`、`frontend/src/`、`Cargo.toml`。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. `.mark` 内部 SVG 之前固定 11px，22px tile 下气泡只有约 1/3，不符合 16/24 构造；改为 SVG 填满容器后才与图标一致；
+  2. `target/release/floatlite.exe` 无 RT_ICON，且当前环境无 rc.exe；新 ICO 只被运行时窗口 / 托盘的 `include_bytes!` 使用，exe 文件图标仍待 003 构建资源步骤；
+  3. 应用图标由本地 Pillow 生成（系统 python 无 Pillow，用打包 python）；不要依赖外网或新增运行时。
+- 遗留：
+  - exe 自身图标资源 / 桌面与开始菜单快捷方式留给 003 或独立小任务；
+  - 001 悬浮球仍为蓝色三点，未改 Rust；扩展主题切换未实现。

@@ -11,8 +11,9 @@
 ## 主稿形式（2026-12-16 已确认）
 - 采用：仓库内静态 HTML/CSS 稿，放 `frontend/design/`，用现有 Vite dev server 直接预览（`/design/...`）或直接打开文件；颜色、间距、字号、圆角用 CSS 变量集中定义，Logo 用内联 SVG。
  过程：首轮 3 个 420×600 方向稿（`a.html` 极光 / `b.html` 宣纸 / `c.html` 终端）被用户否决（颜色不是主要问题，组件设计过于套路、廉价），改为先看组件。产出 `sheet-01.html` 精密仪器 / `sheet-02.html` 瓷白松石 / `sheet-03.html` 墨绿黄铜 / `sheet-04.html` 瑞士红白四套研究稿：每张 13 件组件（按 420 px 面板宽度绘制）+ 7 色色板；`index.html` 为最终视觉基线图集。
- 选型结果（2026-12-16）：**默认主题 = `sheet-02.html` 瓷白松石（组件 02 + 配色 02）**；`sheet-01` / `sheet-03` / `sheet-04` 保留为后续扩展主题，本片不实现主题切换。最终交付：`tokens.css` / `kit.css` / `board.css`、5 张 420×600 主稿（`screens/empty|chat|history|settings|ai.html`）、`screens/states.html`（8 个状态）、`screens/native.html`（Logo / 托盘 / 悬浮球 / 003 快窗边界）和 `frontend/design/README.md`。
- 评审修订（2026-12-16 反馈，2026-12-17 收尾）：窗口 20px 圆角 + 细描边、输入区 20px 圆角、删除空态快捷 chips、输入区加号菜单（上传文件或图片 / 截图提问）、修复输入框焦点方框穿模、新增 AI 配置屏（从设置进入；仅视觉提案，不接收明文密钥）。
+ 选型结果（2026-12-16）：**默认主题 = `sheet-02.html` 瓷白松石（组件 02 + 配色 02）**；`sheet-01` / `sheet-03` / `sheet-04` 保留为后续扩展主题，本片不实现主题切换。最终交付：`tokens.css` / `kit.css` / `board.css`、5 张 420×600 主稿（`screens/empty|chat|history|settings|ai.html`）、`screens/states.html`（8 个状态）、`screens/native.html`（Logo / 托盘 / 桌面与应用图标 / 悬浮球 / 003 快窗边界）和 `frontend/design/README.md`。
+评审修订（2026-12-16 反馈，2026-12-17 收尾）：窗口 20px 圆角 + 细描边、输入区 20px 圆角、删除空态快捷 chips、输入区加号菜单（上传文件或图片 / 截图提问）、修复输入框焦点方框穿模、新增 AI 配置屏（从设置进入；仅视觉提案，不接收明文密钥）。
+ 图标修订（2026-12-17 第 6 项反馈）：补设计桌面 / 应用图标，沿用扁平主标识（松石圆角方块 + 白色气泡，无渐变/描边/三点）；重写 `scripts/gen_icon.py`，生成 9 档 `assets/icon.ico`（16–128 32bpp DIB + 256 PNG，≤16 去透明边距）；界面内 `.mark` 气泡比例统一为构造规范的 16 / 24。
 
 ## 做完能演示什么
  1. 4 套组件与配色研究稿（`sheet-01..04.html`，每套 13 件组件 + 7 色色板）与总览图集 `index.html`，可在浏览器直接查看与并排对比。
@@ -25,7 +26,7 @@
 ## 不做什么
 - 不改 `src/`（Rust）、窗口行为、IPC、WebView2 生命周期（属于 003）。
 - 不接 AI 对话/SSE/设置/持久化（属于 004/005）。
-- 不在本片实现新的悬浮球 GDI 绘制或托盘 ico（设计稿只给规范；落地另立小任务或并入 003 的 UI 收口）。
+- 不在本片实现新的悬浮球 GDI 绘制；悬浮球仍为 001 的蓝色三点。托盘 / 窗口图标随第 6 项修订更新 `assets/icon.ico`，通过现有 `include_bytes!` 生效，未改 Rust 代码；exe 自身 RT_ICON 嵌入留给 003。
 - 不做多主题/浅色深色切换（默认只定一个主题，除非选型包含主题系统）。
 - 不引入 UI 组件库、外部字体、外部图片/CDN（沿用 D002）。
 
@@ -48,8 +49,8 @@
 | 2 | ✅ | 用户评审四套研究稿后选择 **组件 02 + 配色 02（瓷白松石）** 为默认主题；选择过程与四套稿记录在 `LOG.md`、`frontend/design/README.md` 与 D011。 |
 | 3 | ✅ | `tokens.css` 集中定义颜色/字号/行高/字距/字重/间距/尺寸/圆角/阴影/动效；5 张主稿、2 张展示板与 `index.html` 实际引用 `var(--…)`；原始色值只在 `tokens.css` 与选型历史 `sheet-0N.html`。 |
 | 4 | ✅ | 5 张 420×600 主稿（空态/对话/历史/设置/AI 配置）+ 8 状态展示板 + 原生层规范；另保留四套 13 组件研究稿。 |
-| 5 | ✅ | tokens 给出颜色、字距、字号、间距、圆角、动效的明确值；`native.html` 给出 Logo（24 网格 / 圆角 8 / 最小 16）、托盘 16–32、悬浮球 64 与 003 快窗边界；面板 420×600。 |
-| 6 | ✅ | 无外部字体/图片/CDN/UI 库；未改 `src/`、`frontend/src/`、`Cargo.toml`；工作树改动仅静态稿、截图与文档。 |
+| 5 | ✅ | tokens 给出颜色、字距、字号、间距、圆角、动效的明确值；`native.html` 给出 Logo（24 网格 / 圆角 8 / 最小 16）、托盘 16–32、桌面 / 应用图标（256 母版、9 档）、悬浮球 64 与 003 快窗边界；面板 420×600。 |
+| 6 | ✅ | 无外部字体/图片/CDN/UI 库；未改 `src/`、`frontend/src/`、`Cargo.toml`；工作树改动为静态稿、截图与文档，加上 `assets/icon.ico` 与 `scripts/gen_icon.py`。 |
 | 7 | ✅ | 2026-12-16 完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build 成功）。 |
 
 ## 涉及文件
@@ -69,4 +70,11 @@
 - 5 项修订均已落到静态稿：窗口/输入区圆角、删除快捷 chips、焦点穿模修复、AI 配置屏、加号菜单（含 S8 展开态）。
 - 复测：5 张主稿 420×600、`scroll 420×600`、无越界、控制台错误 0；`states.html` 1380×1719（8 状态）；`native.html` 1380×1105；`index.html` 1440×2165、11 张图全部加载、16 个链接可用、0 错误。
 - 完整 `scripts/check.ps1`：退出码 0、`CHECK OK`（前端构建 68.65 kB，18 tests passed，release build 7.26 s）。
+
+- 用户反馈：桌面 / 应用图标还没有设计（旧版本为蓝渐变圆 + 白色气泡 + 三颗蓝点）。
+- 交付：`scripts/gen_icon.py` 重写并生成 `assets/icon.ico`（118657 bytes / 9 entries；16–128 32bpp DIB、256 PNG）与 `frontend/design/preview/app-icon/*.png`；`screens/native.html` 新增 07 桌面 / 应用图标卡（256 母版、9 档、桌面 48 / 开始菜单 32 / 任务栏 24 场景）；`.mark` 气泡比例统一为 16 / 24，`kit.css`、`sheet-02.html`、`index.html`、`native.html` 同步。
+- 实测：`native.html` 1380×1483；5 张主稿 420×600；`states.html` 1380×1719；`sheet-02.html` 1380×1108；`index.html` 1440×2165，11 张图片全部加载、16 个链接、0 控制台错误；`gen_icon.py` 重跑输出 SHA-256 `6812652a94fa…` 一致，ICO 9 档尺寸 16–256。
+- 完整 `scripts/check.ps1`（2026-12-17）：退出码 0、`CHECK OK`（前端 dist/index.html 68.65 kB / gzip 27.53 kB，18 tests passed，release 构建 9.29 s）。未改 `src/`、`frontend/src/`、`Cargo.toml`。
 - 本修订未改 `src/`、`frontend/src/`、`Cargo.toml`；`slice-002` tag 仍指向原始 002 提交，不移动已推送 tag。
+
+## 图标修订验收（2026-12-17 第 6 项反馈）

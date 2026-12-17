@@ -1,37 +1,48 @@
-"""生成 assets/icon.ico：每个条目都是 32bpp DIB（不依赖 PNG 解码），供 LoadIcon/CreateIconFromResourceEx 使用。"""
+"""生成 FloatLite 应用图标（assets/icon.ico）与设计稿预览图。
+
+图标与主标识同一构造：24 单位圆角方块，圆角 8，白色气泡宽 16；
+不使用渐变、三点、描边或投影。16–128 条目写成 32bpp DIB，
+256 条目写 PNG（Vista+ 支持）；运行期 win::load_icon 仍从 32px DIB 取图标。
+"""
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "icon.ico"
-SIZES = (16, 24, 32, 48, 64)
+PREVIEW_DIR = ROOT / "frontend" / "design" / "preview" / "app-icon"
+SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+
+ACCENT = (14, 124, 107, 255)
+ACCENT_INK = (255, 255, 255, 255)
+# 24 单位网格上的气泡路径：M4 4h16v12.5h-8.6L7 20.5v-4H4z
+BUBBLE = ((4, 4), (20, 4), (20, 16.5), (11.4, 16.5), (7, 20.5), (7, 16.5), (4, 16.5))
+
+
+def icon_margin(size: int) -> float:
+    """小尺寸收掉透明边距；大尺寸留出约 4% 的呼吸空间。"""
+    if size <= 16:
+        return 0.0
+    return round(size * 0.04)
 
 
 def draw_icon(size: int) -> Image.Image:
-    scale = 4
-    s = size * scale
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    scale = 16
+    canvas = size * scale
+    img = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    center = s / 2
-    radius = s * 0.46
-    for y in range(s):
-        for x in range(s):
-            if (x - center) ** 2 + (y - center) ** 2 <= radius ** 2:
-                t = max(0.0, min(1.0, ((x + y) / s - 0.35) / 0.85))
-                r = int(96 + (37 - 96) * t)
-                g = int(165 + (99 - 165) * t)
-                b = int(250 + (235 - 250) * t)
-                img.putpixel((x, y), (r, g, b, 255))
-    # 白色聊天气泡（圆角矩形）
-    left, top, right, bottom = s * 0.285, s * 0.31, s * 0.715, s * 0.60
-    draw.rounded_rectangle([left, top, right, bottom], radius=s * 0.085, fill=(255, 255, 252, 255))
-    # 尾巴
-    draw.polygon([(s * 0.365, s * 0.585), (s * 0.345, s * 0.705), (s * 0.485, s * 0.605)], fill=(255, 255, 252, 255))
-    # 三个蓝点
-    for cx in (0.405, 0.5, 0.595):
-        dot_r = s * 0.027
-        draw.ellipse([cx * s - dot_r, 0.455 * s - dot_r, cx * s + dot_r, 0.455 * s + dot_r], fill=(29, 78, 216, 255))
+    margin = icon_margin(size) * scale
+    tile = canvas - 2 * margin
+    radius = tile * 8 / 24
+    draw.rounded_rectangle(
+        [margin, margin, margin + tile, margin + tile],
+        radius=radius,
+        fill=ACCENT,
+    )
+    points = [
+        (margin + x / 24 * tile, margin + y / 24 * tile) for x, y in BUBBLE
+    ]
+    draw.polygon(points, fill=ACCENT_INK)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -59,8 +70,20 @@ def dib_entry(img: Image.Image) -> bytes:
     return header + bytes(xor) + and_mask
 
 
+def png_entry(img: Image.Image) -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 def main() -> None:
-    entries = [(size, dib_entry(draw_icon(size))) for size in SIZES]
+    images = {size: draw_icon(size) for size in SIZES}
+    entries = [
+        (size, png_entry(images[size]) if size == 256 else dib_entry(images[size]))
+        for size in SIZES
+    ]
     count = len(entries)
     offset = 6 + 16 * count
     directory = bytearray()
@@ -74,7 +97,11 @@ def main() -> None:
         offset += len(data)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_bytes(bytes(directory + payload))
+    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    for size, img in images.items():
+        img.save(PREVIEW_DIR / f"{size}.png", optimize=True)
     print(f"wrote {OUT} ({OUT.stat().st_size} bytes, {count} entries)")
+    print(f"wrote previews to {PREVIEW_DIR}")
 
 
 if __name__ == "__main__":

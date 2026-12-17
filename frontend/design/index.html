@@ -25,7 +25,7 @@
   .mast-desc { margin: var(--sp-14) 0 0; max-width: 660px; font-size: var(--fs-lg); line-height: var(--lh-relaxed); color: var(--text-soft); }
   .picked { display: flex; flex: none; align-items: center; gap: var(--sp-12); padding: var(--sp-10) var(--sp-14); background: var(--surface); border: var(--stroke) solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-soft); }
   .picked-mark { display: grid; flex: none; width: var(--mark-lg); height: var(--mark-lg); place-items: center; border-radius: var(--r-mark-lg); background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow-accent-sm); }
-  .picked-mark svg { width: 16px; height: 16px; fill: currentColor; }
+  .picked-mark svg { width: 100%; height: 100%; fill: currentColor; }
   .picked-text b { display: block; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
   .picked-text span { display: block; margin-top: var(--sp-2); font-size: var(--fs-xs-l); line-height: var(--lh-tight); color: var(--muted); }
 
@@ -115,7 +115,7 @@
     <header class="masthead">
       <div class="mast-top">
         <span class="mono">FloatLite / 002 / Visual baseline</span>
-        <span class="mono">静态视觉稿 · 2026-12-16</span>
+        <span class="mono">静态视觉稿 · 2026-12-17 修订</span>
       </div>
       <div class="mast-main">
         <div class="mast-copy">
@@ -123,7 +123,7 @@
             <h1>瓷白松石</h1>
             <span class="mast-sub">Default theme / 420 × 600</span>
           </div>
-          <p class="mast-desc">默认主题的视觉基线：5 张主界面、8 个叠加状态、1 张原生层规范。静态稿只定义视觉与状态，不接入真实功能。</p>
+          <p class="mast-desc">默认主题的视觉基线：5 张主界面、8 个叠加状态、1 张原生层规范（含桌面 / 应用图标）。静态稿只定义视觉与状态，不接入真实功能。</p>
         </div>
         <div class="picked" aria-label="已选主题：组件 02 加配色 02，瓷白松石">
           <span class="picked-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z"/></svg></span>
@@ -192,10 +192,10 @@
             </div>
           </a>
           <a class="card board-card" href="screens/native.html">
-            <div class="board-shot"><img src="preview/screen-native.png" width="1380" height="1105" alt="原生层规范：主标识、尺寸、托盘图标、悬浮球与 003 快窗视觉边界"></div>
+            <div class="board-shot"><img src="preview/screen-native.png" width="1380" height="1483" alt="原生层规范：主标识、尺寸、托盘图标、桌面/应用图标、悬浮球与 003 快窗视觉边界"></div>
             <div class="board-body">
               <div class="board-top"><b>原生层规范</b><span class="board-open">打开规范 ↗</span></div>
-              <p>主标识、尺寸与锁定组合、托盘图标、悬浮球，以及 003 快窗的视觉边界。</p>
+              <p>主标识、尺寸与锁定组合、托盘与桌面/应用图标、悬浮球，以及 003 快窗的视觉边界。</p>
             </div>
           </a>
         </div>

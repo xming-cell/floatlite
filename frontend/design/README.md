@@ -10,12 +10,13 @@
 - 002 只做静态视觉稿、tokens 和规范：不改 `src/`、`frontend/src/`、`Cargo.toml`、窗口、托盘或 IPC；不接真实 AI、设置、持久化。
 - 001 的悬浮球仍是蓝色渐变圆 + 三颗白点；本目录中的新悬浮球只是规范，落地另立任务。
 - 2026-12-16 评审修订：窗口改为 20px 圆角（`--r-window`）并加细描边；输入区改为 20px 圆角（`--r-composer`）；删除空态快捷 chips；输入区左下改为圆形加号，展开“上传文件或图片 / 截图提问”；修复输入框焦点方框穿透；新增 AI 配置屏并从设置进入。
+ - 2026-12-17 评审修订：新增桌面 / 应用图标：沿用扁平主标识（松石圆角方块 + 白色气泡），无渐变、无描边、无三点；`scripts/gen_icon.py` 生成 9 档 `assets/icon.ico`（16–128 DIB + 256 PNG，≤16 去透明边距）。主标识气泡比例统一为构造规范的 16 / 24，界面内 `.mark` 同步放大气泡。
 
 ## 从这里看
 
 - 入口图集：`index.html`（5 屏主稿、状态板、原生层规范、四套研究稿）。
 - 主界面（420 × 600）：`screens/empty.html`、`screens/chat.html`、`screens/history.html`、`screens/settings.html`、`screens/ai.html`。
-- 展示板：`screens/states.html`（8 个叠加状态，1380 × 1719）、`screens/native.html`（原生层规范，1380 × 1105）。
+ - 展示板：`screens/states.html`（8 个叠加状态，1380 × 1719）、`screens/native.html`（原生层规范，1380 × 1483）。
 - 研究稿：`sheet-01.html` … `sheet-04.html`（组件库 + 色板，默认主题为 02）。
 - 本地预览：`pnpm --dir frontend dev` 后打开 `http://127.0.0.1:5173/design/index.html`，或直接打开 `index.html`（无脚本、无外部资源）。
 - 验收证据：`docs/shots/002-overview.png`、`002-screen-*.png`、`002-states.png`、`002-native.png`、`002-components-01..04.png`、`002-component-compare.png`。
@@ -55,6 +56,7 @@
 4. 悬浮球：64 逻辑像素，松石圆 + 白色气泡；静息 / 悬停 / 按下 / 拖动 / 展开五种状态。
 5. 003 快窗边界：与面板共用 420 × 600 rect、20px 窗口圆角、44px 标题栏；热键 → 首帧 ≤ 150ms 是 003 的预算。
 6. Do / Don’t：不旋转、不拉伸、不叠加渐变；不用其他符号替换气泡；不把标识放进多色彩背景。
+7. 桌面 / 应用图标：256 母版、9 档输出（16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256）；桌面 48、开始菜单 32、任务栏 24 的场景示例；资源已落 `assets/icon.ico`。
 
 ### 组件研究稿
 
@@ -101,6 +103,7 @@ frontend/design/
     screen-empty.png screen-chat.png screen-history.png screen-settings.png screen-ai.png
     screen-states.png screen-native.png
     01.png 02.png 03.png 04.png
+    app-icon/                16–256 应用图标 PNG（native.html 使用）
   README.md
 docs/shots/
   002-overview.png                    最终图集（1440×2165）
@@ -117,12 +120,14 @@ docs/shots/
 - 最终 `index.html` 在 1440 宽实测：页面 1440×2165，11 张图片全部加载（`naturalWidth > 0`），16 个链接可用，无失败请求，控制台错误 0。
 - 完整门禁（2026-12-16）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build；验收记录见 `SPEC.md` / `LOG.md`）。
 - 修订后复跑完整门禁（2026-12-17）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 dist/index.html 68.65 kB、18 tests passed、release build 7.26 s）。
+- 应用图标复测（2026-12-17）：`scripts/gen_icon.py` 输出 `assets/icon.ico` 118657 bytes / 9 entries 与 `preview/app-icon/*.png`；`native.html` 1380×1483；`index.html` 1440×2165，11 张图片全部加载、16 个链接、0 个脚本、控制台错误 0；5 张主稿仍为 420×600。
 
 ## 已知边界
 
 - 001 悬浮球实现未改；新悬浮球只是图示与尺寸规范。
+- 应用图标资源已更新并被运行时窗口 / 托盘通过 `src/app.rs:32` 的 `include_bytes!` 读取；`target/release/floatlite.exe` 自身仍无 RT_ICON 资源（当前环境无 rc.exe），资源管理器中的 exe 图标嵌入留给 003 的构建资源步骤；桌面 / 开始菜单没有安装指向 floatlite 的快捷方式。
 - 003 的快窗只在原生层规范中给出视觉边界，不包含子进程或 WebView2 生命周期实现。
 - 005 的截图 / OCR / ASR 仅在状态板中预留视觉状态，不包含感知或推理实现。
 - AI 配置屏的接口类型 / 地址 / 模型 / 测试连接 / 保存 / 设置密钥都是视觉提案，不含真实网络请求或密钥录入；密钥只由 Rust 侧通过 Windows 凭据管理器处理。
 - 输入区加号菜单是原生 `details` 的静态展开演示，上传文件与截图提问的功能接线在 004 / 005。
-- 本目录不使用外部字体、图片、CDN 或 UI 库；图标为内联 SVG。
+- 本目录不使用外部字体、CDN 或 UI 库；界面图标为内联 SVG，应用图标为 `assets/icon.ico` 生成的本地 PNG 预览。

@@ -111,3 +111,15 @@
 - 原因：替换只改了 CSS 选择器里的 `.grid-4`（带点），HTML 里的 `class="grid-4"` 不含点，未匹配到替换，导致卡片落到无样式单列布局。
 - 修复：同时把 HTML 的 `class="grid-4"` 改为 `class="grid-5"`；修复后图集 1440×2165。
 - 如何避免回退：类名变更后检查 `grep` 结果和整页 `scrollHeight`/截图，不要只看 CSS 文本。
+
+## 主标识气泡偏小（`.mark svg` 固定 11px 与 16/24 构造不一致）
+
+- 现象：设计中 `.mark` 是 22px tile，但 `kit.css` 把内部 SVG 固定为 11px，气泡实际只有 tile 的约 1/3，而规范要求 16/24（2/3）；界面、图集与图标预览看起来不是同一枚标识。
+- 修复：`.mark svg`（包括 `.sm/.lg/.xl` 与 native 各 `ms-*`）改为 `width:100%; height:100%`，让 24 网格的气泡按 tile 缩放；`sheet-02.html` / `index.html` / `native.html` 同步。应用图标由 `scripts/gen_icon.py` 直接按 24 网格绘制。
+- 如何避免回退：修改主标识容器尺寸时，同时检查内部 SVG 是否填满，并用 native 页的 16–64 图标与界面 mark 对照。
+
+## 运行时图标已换但 exe 文件图标未变（无 RT_ICON / 无 rc.exe）
+
+- 现象：更新 `assets/icon.ico` 并重建后，窗口与托盘图标来自 `include_bytes!` 已更新，但 `target/release/floatlite.exe` 在资源管理器里仍显示默认程序图标。
+- 原因：001 的构建链没有向 exe 嵌入 RT_ICON / RT_GROUP_ICON；当前环境也没有 `rc.exe` / `llvm-rc`，仅改 ICO 文件不会改变 PE 资源。
+- 处理：a) 现状下只有运行时窗口/托盘会用新图标；b) exe 图标、桌面/开始菜单快捷方式留给 003 的构建资源步骤（或另立小任务）处理；不要仅凭 `assets/icon.ico` 更新声称资源管理器图标已变。

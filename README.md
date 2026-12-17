@@ -66,8 +66,11 @@ Start-Process .\target\release\floatlite.exe
 默认主题为 **瓷白松石（组件 02 + 配色 02）**：420×600 逻辑像素，浅色画布、松石绿主色、衬线标题。入口为 `frontend/design/index.html`（`pnpm --dir frontend dev` 后访问 `/design/index.html` 或直接打开文件），选型、tokens、界面/状态/原生层规范见 `frontend/design/README.md`。
 
 002 只产出静态稿与原生层规范：当前 exe 的深色界面与蓝色悬浮球尚未按稿替换，属后续切片落地。
+托盘与窗口图标已在 2026-12-17 图标修订中更新为 `assets/icon.ico`（`include_bytes!`，重新构建后生效）；exe 文件本身的图标资源与悬浮球仍待后续切片。
 
 评审修订（2026-12-16 反馈）：窗口/输入区 20px 圆角，删除空态快捷 chips，输入区左下改为可展开的加号菜单（上传文件或图片 / 截图提问），设置页新增 AI 配置入口与 `screens/ai.html`（仅视觉提案、无明文密钥输入）；图集更新为 5 屏 + 8 状态。
+
+图标修订（2026-12-17 第 6 项反馈）：桌面 / 应用图标沿用扁平主标识（松石圆角方块 + 白色气泡，无渐变/描边/三点）；`scripts/gen_icon.py` 生成 9 档 `assets/icon.ico`（16–128 DIB + 256 PNG）；`native.html` 新增桌面 / 应用图标规范卡；界面 `.mark` 气泡比例统一为 16/24。
 
 ## 一键检查
 

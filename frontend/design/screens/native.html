@@ -11,6 +11,35 @@
   <style>
 .native-grid { display: grid; grid-template-columns: repeat(3, 420px); gap: 24px; align-items: start; }.spec-card { border: var(--stroke) solid var(--border); border-radius: var(--r-2xl); background: var(--surface); box-shadow: var(--shadow-soft); overflow: hidden; min-width: 0; }.spec-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 0; }.spec-no { font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); color: var(--accent); }.spec-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-bold); letter-spacing: var(--ls-normal); line-height: var(--lh-tight); color: var(--text); }.spec-head .tag { margin-left: auto; height: 19px; padding: 0 7px; font-size: var(--fs-2xs); }.spec-body { padding: 14px 16px 18px; }.spec-copy { margin: 12px 0 0; font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); }.spec-copy strong { font-weight: var(--fw-semibold); color: var(--text-soft); }.diagram-wrap { display: flex; justify-content: center; }.mark-diagram { width: 190px; height: 190px; overflow: visible; }.mark-diagram text { font-family: var(--font-mono); font-size: 2.1px; fill: var(--muted); }.spec-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin-top: 10px; }.spec-facts div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 5px; border-bottom: var(--stroke) solid var(--border-soft); }.spec-facts span { font-size: var(--fs-xs-l); color: var(--muted); letter-spacing: var(--ls-tight); }.spec-facts b { font-family: var(--font-mono); font-size: var(--fs-xs-l); font-weight: var(--fw-medium); color: var(--text); white-space: nowrap; }.mark.ms-16 { width: 16px; height: 16px; border-radius: 5px; }.mark.ms-16 svg { width: 8px; height: 8px; }.mark.ms-18 { width: 18px; height: 18px; border-radius: 6px; }.mark.ms-18 svg { width: 9px; height: 9px; }.mark.ms-20 { width: 20px; height: 20px; border-radius: 6px; }.mark.ms-20 svg { width: 10px; height: 10px; }.mark.ms-24 { width: 24px; height: 24px; border-radius: 8px; }.mark.ms-24 svg { width: 12px; height: 12px; }.size-row { display: flex; align-items: flex-end; justify-content: center; gap: 20px; padding: 12px 0 16px; border-bottom: var(--stroke) solid var(--border-soft); }.size-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }.size-item code, .tray-size-item code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; }.lockup-wrap { display: flex; justify-content: center; padding: 16px 0 2px; }.lockup-box { display: inline-flex; align-items: center; gap: var(--sp-8); padding: 8px 12px; border: var(--stroke) dashed var(--border-strong); border-radius: var(--r-lg); background: var(--surface); }.tray-strips { display: flex; flex-direction: column; gap: 8px; }.tray-strip { display: flex; align-items: center; justify-content: flex-end; gap: 12px; height: 38px; padding: 0 14px; border-radius: var(--r-lg); border: var(--stroke) solid var(--border); }.tray-strip.light { background: var(--demo-taskbar-light); }.tray-strip.dark { background: var(--demo-taskbar-dark); border-color: var(--demo-taskbar-dark); }.tray-ghost { width: 14px; height: 14px; border-radius: var(--r-xs); display: block; flex: none; }.tray-strip.light .tray-ghost { background: var(--demo-taskbar-ink-light); opacity: .55; }.tray-strip.dark .tray-ghost { background: var(--demo-taskbar-ink-dark); opacity: .7; }.tray-size-row { display: flex; align-items: flex-end; justify-content: center; gap: 24px; padding: 16px 0 2px; }.tray-size-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }.orb-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0 2px; }.orb-item { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; }.orb-item code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); color: var(--muted); letter-spacing: 0; white-space: nowrap; }.orb { width: var(--orb-size); height: var(--orb-size); border-radius: var(--r-pill); display: grid; place-items: center; background: var(--orb-fill); color: var(--accent-ink); flex: none; box-shadow: var(--shadow-orb); transition: transform var(--dur-orb) var(--ease), box-shadow var(--dur-orb) var(--ease), filter var(--dur-orb) var(--ease); }.orb svg { width: 58px; height: 58px; fill: currentColor; }.orb.hover { box-shadow: var(--shadow-orb-hover); transform: translateY(-2px); }.orb.pressed { box-shadow: var(--shadow-orb-pressed); transform: translateY(1px) scale(.97); filter: brightness(.96); }.orb.drag { background: var(--orb-fill-drag); box-shadow: var(--shadow-orb-hover); transform: scale(1.06); }.orb.open { box-shadow: var(--shadow-orb-open); transform: translateY(-1px); }.quick-wrap { position: relative; width: 252px; height: 360px; margin: 0 auto; }.quick-frame { position: absolute; left: 0; top: 0; width: 420px; height: 600px; transform: scale(0.6); transform-origin: top left; border-radius: var(--r-window); background: transparent; overflow: hidden; }.quick-frame .panel { height: 600px; }.quick-stage { flex: 1; display: grid; place-items: center; }.quick-label { font-family: var(--font-mono); font-size: var(--fs-2xl); letter-spacing: var(--ls-wide); color: var(--text-soft); }.quick-facts { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }.quick-facts li { font-size: var(--fs-xs-l); line-height: var(--lh-relaxed); color: var(--muted); padding-left: 13px; position: relative; }.quick-facts li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }.quick-facts kbd { height: 18px; min-width: 18px; font-size: var(--fs-2xs); padding: 0 4px; }.rules { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }.rules-title { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-family: var(--font-mono); font-size: var(--fs-xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--muted); }.rules ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }.rules li { position: relative; padding-left: 14px; font-size: var(--fs-sm); line-height: var(--lh-normal); color: var(--text-soft); }.rules li::before { content: ""; position: absolute; left: 0; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }.rules .dont li::before { background: var(--danger); }.rule-note { margin-top: 14px; padding-top: 12px; border-top: var(--stroke) solid var(--border-soft); }
 </style>
+<style>
+.mark svg, .mark.ms-16 svg, .mark.ms-18 svg, .mark.ms-20 svg, .mark.ms-24 svg, .mark.lg svg { width: 100%; height: 100%; }
+.appicon-card { grid-column: 1 / -1; }
+.appicon-card .spec-body { padding: 16px 20px 20px; }
+.appicon-layout { display: grid; grid-template-columns: 320px minmax(0, 1fr) 420px; gap: 24px; align-items: stretch; }
+.appicon-hero { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border: var(--stroke) solid var(--border-soft); border-radius: var(--r-lg); background: var(--surface-2); }
+.appicon-hero img { display: block; width: 128px; height: 128px; flex: none; }
+.appicon-hero-meta { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.appicon-kicker { font-family: var(--font-mono); font-size: var(--fs-2xs); letter-spacing: var(--ls-label); text-transform: uppercase; color: var(--accent); }
+.appicon-hero-meta strong { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--fw-bold); line-height: var(--lh-tight); color: var(--text); }
+.appicon-hero-meta span:last-child { font-size: var(--fs-xs); line-height: var(--lh-normal); color: var(--muted); }
+.appicon-sizes { display: flex; align-items: flex-end; justify-content: center; gap: 20px; padding: 16px 20px 14px; border: var(--stroke) solid var(--border-soft); border-radius: var(--r-lg); background: var(--surface); }
+.appicon-size { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.appicon-size img { display: block; }
+.appicon-size code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: 0; color: var(--muted); }
+.appicon-info { min-width: 0; }
+.appicon-info .spec-facts { margin-top: 0; }
+.appicon-info .spec-copy { margin-top: 12px; }
+.appicon-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.appicon-context { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 88px; padding: 12px 16px; border: var(--stroke) solid var(--border); border-radius: var(--r-lg); }
+.appicon-context.light { background: var(--demo-taskbar-light); }
+.appicon-context.dark { background: var(--demo-taskbar-dark); border-color: var(--demo-taskbar-dark); color: var(--demo-taskbar-ink-dark); }
+.appicon-context > code { font-family: var(--font-mono); font-size: var(--fs-2xs-l); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+.appicon-context.dark > code { color: var(--demo-taskbar-ink-dark); opacity: .75; }
+.desktop-icon { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.desktop-icon span { font-size: var(--fs-xs); line-height: 1; color: var(--text); }
+.start-row { display: flex; align-items: center; gap: 12px; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.appicon-context .tray-strip { flex: 1; width: auto; height: 38px; padding: 0; border: 0; background: transparent; justify-content: flex-end; }
+</style>
 </head>
 <body class="board-page">
 <main class="board">
@@ -18,7 +47,7 @@
     <div>
       <div class="sheet-no">FLOATLITE / 002 / NATIVE</div>
       <div class="title-row"><h1>原生层</h1><span class="en">Native specification</span></div>
-      <p class="desc">原生意象只出规范：标识、尺寸、托盘、悬浮球与 003 快窗的视觉边界。常驻主体仍是 Rust + Win32，不改动当前实现。</p>
+      <p class="desc">原生意象与视觉边界：标识、尺寸、托盘、桌面/应用图标、悬浮球与 003 快窗。常驻主体仍是 Rust + Win32；本次只落地图标资源，悬浮球与窗口实现不动。</p>
     </div>
     <div class="board-palette" aria-label="主题色板">
   <div class="sw"><i style="background: var(--canvas)"></i><b>BG</b></div>
@@ -147,6 +176,7 @@
         <div class="rules-title"><span class="dot"></span>Do</div>
         <ul>
           <li>保持 24 网格与 8 单位安全留白。</li>
+          <li>桌面/应用图标与界面标识共用同一构造。</li>
           <li>浅色任务栏与深色任务栏沿用同一松石底色。</li>
           <li>最小使用尺寸为 16 px。</li>
         </ul>
@@ -157,16 +187,66 @@
           <li>不旋转、拉伸，或叠加渐变。</li>
           <li>不用其他符号替换气泡。</li>
           <li>不把标识放进多彩背景。</li>
+          <li>不给图标叠加渐变、浮雕或投影。</li>
         </ul>
       </div>
     </div>
     <p class="spec-copy rule-note">悬浮球只承载“唤起 / 面板状态”，不显示未读角标；危险色只用于错误与破坏性操作。</p>
   </div>
 </section>
+<section class="spec-card appicon-card">
+  <header class="spec-head"><span class="spec-no">07</span><h2>桌面 / 应用图标</h2><span class="tag">256 master</span></header>
+  <div class="spec-body">
+    <div class="appicon-layout">
+      <div class="appicon-hero">
+        <img src="../preview/app-icon/128.png" width="128" height="128" alt="">
+        <div class="appicon-hero-meta">
+          <span class="appicon-kicker">Application icon</span>
+          <strong>FloatLite</strong>
+          <span>256 母版 · 9 档输出</span>
+        </div>
+      </div>
+      <div class="appicon-sizes" aria-label="应用图标尺寸">
+        <div class="appicon-size"><img src="../preview/app-icon/16.png" width="16" height="16" alt=""><code>16</code></div>
+        <div class="appicon-size"><img src="../preview/app-icon/20.png" width="20" height="20" alt=""><code>20</code></div>
+        <div class="appicon-size"><img src="../preview/app-icon/24.png" width="24" height="24" alt=""><code>24</code></div>
+        <div class="appicon-size"><img src="../preview/app-icon/32.png" width="32" height="32" alt=""><code>32</code></div>
+        <div class="appicon-size"><img src="../preview/app-icon/40.png" width="40" height="40" alt=""><code>40</code></div>
+        <div class="appicon-size"><img src="../preview/app-icon/48.png" width="48" height="48" alt=""><code>48</code></div>
+        <div class="appicon-size"><img src="../preview/app-icon/64.png" width="64" height="64" alt=""><code>64</code></div>
+      </div>
+      <div class="appicon-info">
+        <div class="spec-facts">
+          <div><span>母版</span><b>256 × 256</b></div>
+          <div><span>条目</span><b>9 档</b></div>
+          <div><span>圆角</span><b>8 / 24</b></div>
+          <div><span>气泡</span><b>16 / 24</b></div>
+          <div><span>底色</span><b>var(--accent)</b></div>
+          <div><span>资源</span><b>icon.ico</b></div>
+        </div>
+        <p class="spec-copy">桌面、开始菜单、任务栏与窗口共用这一枚图标；<strong>16 px 去掉透明边距</strong>，气泡占比不缩小，替换旧版蓝渐变圆与三点。</p>
+      </div>
+    </div>
+    <div class="appicon-strip">
+      <div class="appicon-context light">
+        <div class="desktop-icon"><img src="../preview/app-icon/48.png" width="48" height="48" alt=""><span>FloatLite</span></div>
+        <code>桌面 · 48 px</code>
+      </div>
+      <div class="appicon-context dark">
+        <div class="start-row"><img src="../preview/app-icon/32.png" width="32" height="32" alt=""><span>FloatLite</span></div>
+        <code>开始菜单 · 32 px</code>
+      </div>
+      <div class="appicon-context dark">
+        <div class="tray-strip dark"><span class="tray-ghost"></span><span class="tray-ghost"></span><span class="tray-ghost"></span><img src="../preview/app-icon/24.png" width="24" height="24" alt=""></div>
+        <code>任务栏 · 24 px</code>
+      </div>
+    </div>
+  </div>
+</section>
   </div>
   <footer class="board-foot">
     <span>FloatLite · 002 · 原生层规范</span>
-    <span>001 悬浮球仍为蓝色三点 · 新球落地另立任务</span>
+    <span>应用图标已落 assets/icon.ico · 001 悬浮球仍为蓝色三点</span>
   </footer>
 </main>
 </body>
