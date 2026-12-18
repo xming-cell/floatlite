@@ -6,6 +6,8 @@ let revealTimer: number | null = null
 const draft = ref('')
 const composerFocused = ref(false)
 const textarea = ref<HTMLTextAreaElement | null>(null)
+const resizeEdges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
+type ResizeEdge = (typeof resizeEdges)[number]
 
 function send(payload: Record<string, unknown>) {
   window.ipc?.postMessage(JSON.stringify(payload))
@@ -35,6 +37,13 @@ function onSend() {
   // 对话能力在 004 接入；本片只保留输入与桥接。
 }
 
+function startResize(edge: ResizeEdge, event: PointerEvent) {
+  if (event.button !== 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  send({ cmd: 'resize', edge })
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     closePanel()
@@ -61,6 +70,13 @@ onMounted(() => {
     markShown()
   }
   window.addEventListener('keydown', onKeydown)
+  // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
+  // 纯浏览器预览没有 wry IPC，直接退出骨架屏以便查看静态界面。
+  if (window.ipc) {
+    send({ cmd: 'ready' })
+  } else {
+    markShown()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -225,6 +241,15 @@ onBeforeUnmount(() => {
       <span v-if="loading" class="status-right"><kbd>Esc</kbd></span>
       <span v-else class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span>
     </footer>
+
+    <div
+      v-for="edge in resizeEdges"
+      :key="edge"
+      class="resize-handle"
+      :class="`resize-${edge}`"
+      aria-hidden="true"
+      @pointerdown="startResize(edge, $event)"
+    ></div>
   </main>
 </template>
 
@@ -263,6 +288,22 @@ body {
   width: 100%;
   height: 100%;
 }
+
+/* 四边 / 四角拖动缩放手柄：只负责把起点交给 Rust 进入系统缩放循环。 */
+.resize-handle {
+  position: absolute;
+  z-index: 20;
+  touch-action: none;
+}
+
+.resize-n { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.resize-s { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.resize-e { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.resize-w { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.resize-ne { top: 0; right: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.resize-nw { top: 0; left: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.resize-se { bottom: 0; right: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.resize-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
 
 button,
 textarea {
@@ -394,6 +435,13 @@ svg {
 
 .empty-composer .composer {
   background: var(--surface);
+}
+
+@media (max-width: 380px), (max-height: 520px) {
+  .empty-screen { padding: 32px 24px 0; }
+  .empty-kicker { margin-bottom: 12px; }
+  .empty-title { font-size: var(--fs-4xl); }
+  .empty-sub { margin-top: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

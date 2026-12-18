@@ -1,8 +1,23 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResizeEdge {
+    North,
+    South,
+    East,
+    West,
+    NorthEast,
+    NorthWest,
+    SouthEast,
+    SouthWest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Command {
     Close,
     Ping,
     Drag,
+    /// 页面已挂载并注册好显示回调；若面板可见，Rust 立即补发显示通知。
+    PageReady,
+    Resize(ResizeEdge),
 }
 
 /// 解析 IPC 载荷并映射到白名单命令；未知、非法或非字符串 cmd 一律忽略。
@@ -12,6 +27,21 @@ pub(crate) fn parse_command(body: &str) -> Option<Command> {
         "close" => Some(Command::Close),
         "ping" => Some(Command::Ping),
         "drag" => Some(Command::Drag),
+        "ready" => Some(Command::PageReady),
+        "resize" => {
+            let edge = match payload.get("edge")?.as_str()? {
+                "n" => ResizeEdge::North,
+                "s" => ResizeEdge::South,
+                "e" => ResizeEdge::East,
+                "w" => ResizeEdge::West,
+                "ne" => ResizeEdge::NorthEast,
+                "nw" => ResizeEdge::NorthWest,
+                "se" => ResizeEdge::SouthEast,
+                "sw" => ResizeEdge::SouthWest,
+                _ => return None,
+            };
+            Some(Command::Resize(edge))
+        }
         _ => None,
     }
 }
@@ -47,5 +77,38 @@ mod tests {
             parse_command(r#"{"cmd":"ping","id":7}"#),
             Some(Command::Ping)
         );
+    }
+
+    #[test]
+    fn parses_page_ready_and_resize_edges() {
+        assert_eq!(
+            parse_command(r#"{"cmd":"ready"}"#),
+            Some(Command::PageReady)
+        );
+        for (name, edge) in [
+            ("n", ResizeEdge::North),
+            ("s", ResizeEdge::South),
+            ("e", ResizeEdge::East),
+            ("w", ResizeEdge::West),
+            ("ne", ResizeEdge::NorthEast),
+            ("nw", ResizeEdge::NorthWest),
+            ("se", ResizeEdge::SouthEast),
+            ("sw", ResizeEdge::SouthWest),
+        ] {
+            let body = format!(r#"{{"cmd":"resize","edge":"{name}"}}"#);
+            assert_eq!(parse_command(&body), Some(Command::Resize(edge)), "{body}");
+        }
+    }
+
+    #[test]
+    fn rejects_resize_without_valid_edge() {
+        for body in [
+            r#"{"cmd":"resize"}"#,
+            r#"{"cmd":"resize","edge":"north"}"#,
+            r#"{"cmd":"resize","edge":"nn"}"#,
+            r#"{"cmd":"resize","edge":1}"#,
+        ] {
+            assert_eq!(parse_command(body), None, "{body}");
+        }
     }
 }

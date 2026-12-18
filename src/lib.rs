@@ -5,6 +5,7 @@ mod events;
 mod logging;
 mod panel_child;
 mod panel_host;
+mod panel_state;
 mod platform;
 mod ui;
 

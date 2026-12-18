@@ -11,21 +11,26 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle, Win32WindowHandle, Win
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
 use webview2_com::TrySuspendCompletedHandler;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect,
     PostThreadMessageW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
-    TranslateMessage, HTCAPTION, HWND_TOPMOST, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE, WM_NCLBUTTONDOWN, WS_CLIPCHILDREN,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    TranslateMessage, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP,
+    HTTOPLEFT, HTTOPRIGHT, HWND_TOPMOST, MINMAXINFO, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
+    WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_SIZE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP, WS_THICKFRAME,
 };
 use windows_core::Interface;
 use wry::http::{Response, StatusCode};
@@ -35,7 +40,7 @@ use wry::{
 };
 
 use crate::cli::Cli;
-use crate::core::ipc::{parse_command, Command};
+use crate::core::ipc::{parse_command, Command, ResizeEdge};
 use crate::core::layout::{self, Rect};
 use crate::core::protocol::{decode_shell, encode_child, ChildToShell, ShellToChild};
 use crate::platform::win;
@@ -117,7 +122,7 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
-            WS_POPUP | WS_CLIPCHILDREN,
+            WS_POPUP | WS_CLIPCHILDREN | WS_THICKFRAME,
             0,
             0,
             layout::PANEL_WIDTH,
@@ -344,6 +349,10 @@ fn on_page_finished(url: &str) {
 impl ChildState {
     fn on_page_finished(&mut self) {
         if self.ready {
+            if self.visible {
+                log::info!("panel: page finished while visible, re-notifying frontend");
+                self.notify_frontend_shown();
+            }
             return;
         }
         self.ready = true;
@@ -432,6 +441,11 @@ impl ChildState {
         self.visible = true;
         log::info!("panel: shown in {} ms", started.elapsed().as_millis());
         emit(ChildToShell::Shown);
+        self.notify_frontend_shown();
+    }
+
+    /// 页面可能在 show 之后才重新加载/挂载；通知一次不够，需要页面就绪握手与加载完成时补发。
+    fn notify_frontend_shown(&self) {
         if let Err(err) = self
             .webview
             .evaluate_script("window.__floatliteShown && window.__floatliteShown()")
@@ -500,6 +514,12 @@ impl ChildState {
         log::info!("ipc: {command:?}");
         match command {
             Command::Close => emit(ChildToShell::CloseRequested),
+            Command::PageReady => {
+                if self.visible {
+                    log::info!("panel: page ready while visible, notifying frontend");
+                    self.notify_frontend_shown();
+                }
+            }
             Command::Ping => {
                 let _ = self.webview.evaluate_script(
                     "window.__floatliteReceive && window.__floatliteReceive('pong')",
@@ -514,6 +534,30 @@ impl ChildState {
                     Some(LPARAM(0)),
                 );
             },
+            Command::Resize(edge) => self.begin_resize(edge),
+        }
+    }
+
+    fn begin_resize(&mut self, edge: ResizeEdge) {
+        let hit = match edge {
+            ResizeEdge::North => HTTOP,
+            ResizeEdge::South => HTBOTTOM,
+            ResizeEdge::East => HTRIGHT,
+            ResizeEdge::West => HTLEFT,
+            ResizeEdge::NorthEast => HTTOPRIGHT,
+            ResizeEdge::NorthWest => HTTOPLEFT,
+            ResizeEdge::SouthEast => HTBOTTOMRIGHT,
+            ResizeEdge::SouthWest => HTBOTTOMLEFT,
+        };
+        log::info!("panel: resize begin ({edge:?})");
+        unsafe {
+            let _ = ReleaseCapture();
+            SendMessageW(
+                self.hwnd,
+                WM_NCLBUTTONDOWN,
+                Some(WPARAM(hit as usize)),
+                Some(LPARAM(0)),
+            );
         }
     }
 }
@@ -532,10 +576,119 @@ fn apply_round_region(hwnd: HWND, width: i32, height: i32, dpi: u32) {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+        WM_GETMINMAXINFO => {
+            apply_min_max_info(hwnd, lparam);
+            LRESULT(0)
+        }
+        WM_SIZE => {
+            apply_window_round_region(hwnd);
+            LRESULT(0)
+        }
+        WM_EXITSIZEMOVE => {
+            finish_move_or_resize(hwnd);
+            LRESULT(0)
+        }
         WM_CLOSE => {
             emit(ChildToShell::CloseRequested);
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// WS_THICKFRAME 让系统尺寸循环可用；去掉非客户区，确保 WebView2 仍铺满整个面板。
+unsafe fn apply_min_max_info(hwnd: HWND, lparam: LPARAM) {
+    let info = lparam.0 as *mut MINMAXINFO;
+    if info.is_null() {
+        return;
+    }
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let (min_w, min_h) = layout::min_panel_size(dpi);
+    (*info).ptMinTrackSize.x = min_w;
+    (*info).ptMinTrackSize.y = min_h;
+    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    let mut monitor_info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(monitor, &mut monitor_info).as_bool() {
+        (*info).ptMaxTrackSize.x = monitor_info.rcWork.right - monitor_info.rcWork.left;
+        (*info).ptMaxTrackSize.y = monitor_info.rcWork.bottom - monitor_info.rcWork.top;
+    }
+}
+
+unsafe fn apply_window_round_region(hwnd: HWND) {
+    let mut rect = RECT::default();
+    if GetWindowRect(hwnd, &mut rect).is_ok() {
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        apply_round_region(hwnd, width, height, dpi);
+    }
+}
+
+/// 用户手动移动/缩放结束后，把窗口整体夹回当前显示器工作区，再上报最终几何。
+unsafe fn finish_move_or_resize(hwnd: HWND) {
+    let mut rect = RECT::default();
+    if GetWindowRect(hwnd, &mut rect).is_err() {
+        return;
+    }
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    let mut monitor_info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if GetMonitorInfoW(monitor, &mut monitor_info).as_bool() {
+        let current = Rect {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        };
+        let work = Rect {
+            left: monitor_info.rcWork.left,
+            top: monitor_info.rcWork.top,
+            right: monitor_info.rcWork.right,
+            bottom: monitor_info.rcWork.bottom,
+        };
+        let clamped = layout::clamp_panel_rect(current, work, dpi);
+        if clamped != current {
+            let width = clamped.right - clamped.left;
+            let height = clamped.bottom - clamped.top;
+            log::info!(
+                "panel: geometry clamped live to ({},{} {}x{})",
+                clamped.left,
+                clamped.top,
+                width,
+                height
+            );
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                clamped.left,
+                clamped.top,
+                width,
+                height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+    report_geometry(hwnd);
+}
+
+unsafe fn report_geometry(hwnd: HWND) {
+    let mut rect = RECT::default();
+    if GetWindowRect(hwnd, &mut rect).is_ok() {
+        emit(ChildToShell::Geometry {
+            rect: Rect {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+            },
+            dpi: GetDpiForWindow(hwnd).max(96),
+        });
     }
 }

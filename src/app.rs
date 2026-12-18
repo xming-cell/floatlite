@@ -7,7 +7,8 @@ use windows::Win32::Foundation::{
     GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, HMONITOR, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
@@ -29,10 +30,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::cli::Cli;
+use crate::core::layout;
 use crate::events::{pop_event, push_event, Event};
 use crate::logging;
 use crate::panel_child;
 use crate::panel_host::PanelHost;
+use crate::panel_state::{self, PanelGeometry};
 use crate::platform::{tray, win};
 use crate::ui::{orb, quick::QuickWindow};
 
@@ -155,6 +158,8 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
     log::info!("shell: windows ready (tray={tray_added}, hotkey={hotkey_ok}, timer={timer_ok})");
 
     let idle_timeout = Duration::from_secs(cli.panel_idle_seconds);
+    let panel_geometry_path = panel_state::default_path();
+    let panel_geometry = panel_state::load(&panel_geometry_path);
     let mut state = State {
         ctrl_hwnd,
         orb_hwnd,
@@ -172,6 +177,8 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         idle_timeout,
         opened_at: None,
         log_path,
+        panel_geometry_path,
+        panel_geometry,
     };
 
     let mut msg = MSG::default();
@@ -217,6 +224,51 @@ fn wake_existing_instance() -> bool {
     }
 }
 
+fn monitor_work_area(monitor: HMONITOR) -> Option<layout::Rect> {
+    unsafe {
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(monitor, &mut info).as_bool() {
+            Some(layout::Rect {
+                left: info.rcWork.left,
+                top: info.rcWork.top,
+                right: info.rcWork.right,
+                bottom: info.rcWork.bottom,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+fn work_area_for_window(hwnd: HWND) -> layout::Rect {
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    monitor_work_area(monitor).unwrap_or(layout::Rect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    })
+}
+
+fn work_area_for_rect(rect: layout::Rect) -> layout::Rect {
+    let native = RECT {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    };
+    let monitor = unsafe { MonitorFromRect(&native, MONITOR_DEFAULTTONEAREST) };
+    monitor_work_area(monitor).unwrap_or(layout::Rect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    })
+}
+
 struct State {
     ctrl_hwnd: HWND,
     orb_hwnd: HWND,
@@ -226,6 +278,8 @@ struct State {
     hidden_at: Option<Instant>,
     opened_at: Option<Instant>,
     log_path: Option<PathBuf>,
+    panel_geometry_path: PathBuf,
+    panel_geometry: Option<PanelGeometry>,
     icon: HICON,
     tray_added: bool,
     hotkey_ok: bool,
@@ -313,6 +367,20 @@ impl State {
                 }
             }
             ChildToShell::CloseRequested => self.close_panel("panel"),
+            ChildToShell::Geometry { rect, dpi } => {
+                let geometry = PanelGeometry::from_rect(rect, dpi);
+                log::info!(
+                    "panel: geometry left={} top={} logical={}x{} dpi={dpi}",
+                    geometry.left,
+                    geometry.top,
+                    geometry.width_logical,
+                    geometry.height_logical
+                );
+                self.panel_geometry = Some(geometry);
+                if let Err(err) = panel_state::save(&self.panel_geometry_path, &geometry) {
+                    log::warn!("panel: 保存窗口几何失败：{err}");
+                }
+            }
             ChildToShell::Failed { message } => {
                 log::error!("panel: child failed: {message}");
                 self.fail_open("child failed");
@@ -381,30 +449,23 @@ impl State {
     }
 
     fn panel_rect(&self) -> crate::core::layout::Rect {
-        use crate::core::layout;
+        let dpi = unsafe { GetDpiForWindow(self.orb_hwnd).max(96) };
+        if let Some(geometry) = self.panel_geometry {
+            let rect = geometry.to_rect(dpi);
+            let work = work_area_for_rect(rect);
+            let clamped = layout::clamp_panel_rect(rect, work, dpi);
+            if clamped != rect {
+                log::info!("panel: saved geometry clamped to work area");
+            }
+            return clamped;
+        }
         let mut orb_rect = RECT::default();
         unsafe {
             let _ = GetWindowRect(self.orb_hwnd, &mut orb_rect);
         }
-        let dpi = unsafe { GetDpiForWindow(self.orb_hwnd).max(96) };
         let (width, height) = layout::panel_size(dpi);
         let gap = layout::scale(dpi, layout::PANEL_GAP);
-        let mut work = RECT {
-            left: 0,
-            top: 0,
-            right: 1920,
-            bottom: 1080,
-        };
-        unsafe {
-            let monitor = MonitorFromWindow(self.orb_hwnd, MONITOR_DEFAULTTONEAREST);
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            if GetMonitorInfoW(monitor, &mut info).as_bool() {
-                work = info.rcWork;
-            }
-        }
+        let work = work_area_for_window(self.orb_hwnd);
         let (x, y) = layout::panel_position(
             layout::Rect {
                 left: orb_rect.left,
@@ -412,22 +473,21 @@ impl State {
                 right: orb_rect.right,
                 bottom: orb_rect.bottom,
             },
-            layout::Rect {
-                left: work.left,
-                top: work.top,
-                right: work.right,
-                bottom: work.bottom,
-            },
+            work,
             width,
             height,
             gap,
         );
-        layout::Rect {
-            left: x,
-            top: y,
-            right: x + width,
-            bottom: y + height,
-        }
+        layout::clamp_panel_rect(
+            layout::Rect {
+                left: x,
+                top: y,
+                right: x + width,
+                bottom: y + height,
+            },
+            work,
+            dpi,
+        )
     }
 
     fn close_panel(&mut self, reason: &str) {

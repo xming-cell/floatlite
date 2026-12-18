@@ -17,7 +17,14 @@ pub(crate) enum ChildToShell {
     Ready,
     Shown,
     CloseRequested,
-    Failed { message: String },
+    /// 用户拖动/缩放结束后，子进程上报窗口的物理矩形与当前 DPI，供壳持久化。
+    Geometry {
+        rect: Rect,
+        dpi: u32,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 const MAX_MESSAGE_CHARS: usize = 4096;
@@ -47,6 +54,16 @@ pub(crate) fn encode_child(message: &ChildToShell) -> String {
         ChildToShell::Ready => json!({ "type": "ready" }),
         ChildToShell::Shown => json!({ "type": "shown" }),
         ChildToShell::CloseRequested => json!({ "type": "close_requested" }),
+        ChildToShell::Geometry { rect, dpi } => json!({
+            "type": "geometry",
+            "rect": {
+                "left": rect.left,
+                "top": rect.top,
+                "right": rect.right,
+                "bottom": rect.bottom,
+            },
+            "dpi": dpi,
+        }),
         ChildToShell::Failed { message } => {
             json!({ "type": "failed", "message": truncate(message, MAX_MESSAGE_CHARS) })
         }
@@ -120,6 +137,28 @@ pub(crate) fn decode_child(line: &str) -> Option<ChildToShell> {
             exact_keys(&value, &["type"])?;
             Some(ChildToShell::CloseRequested)
         }
+        "geometry" => {
+            exact_keys(&value, &["type", "rect", "dpi"])?;
+            let rect = value.get("rect")?;
+            exact_keys(rect, &["left", "top", "right", "bottom"])?;
+            let rect = Rect {
+                left: rect_i32(rect.get("left")?)?,
+                top: rect_i32(rect.get("top")?)?,
+                right: rect_i32(rect.get("right")?)?,
+                bottom: rect_i32(rect.get("bottom")?)?,
+            };
+            if !valid_rect(&rect) {
+                return None;
+            }
+            let dpi = value.get("dpi")?.as_u64()?;
+            if !(48..=960).contains(&dpi) {
+                return None;
+            }
+            Some(ChildToShell::Geometry {
+                rect,
+                dpi: dpi as u32,
+            })
+        }
         "failed" => {
             exact_keys(&value, &["type", "message"])?;
             let message = value.get("message")?.as_str()?;
@@ -191,6 +230,10 @@ mod tests {
             ChildToShell::Failed {
                 message: "WebView2 初始化失败".to_string(),
             },
+            ChildToShell::Geometry {
+                rect: sample_rect(),
+                dpi: 144,
+            },
         ];
         for message in messages {
             let line = encode_child(&message);
@@ -246,5 +289,28 @@ mod tests {
             }
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    #[test]
+    fn rejects_invalid_geometry_events() {
+        for rect in [
+            r#"{"left":10,"top":10,"right":10,"bottom":20}"#,
+            r#"{"left":0,"top":0,"right":30000,"bottom":600}"#,
+        ] {
+            let line = format!(r#"{{"type":"geometry","rect":{rect},"dpi":96}}"#);
+            assert_eq!(decode_child(&line), None, "{line}");
+        }
+        for dpi in [0, 47, 961] {
+            let line = format!(
+                r#"{{"type":"geometry","rect":{{"left":0,"top":0,"right":420,"bottom":600}},"dpi":{dpi}}}"#
+            );
+            assert_eq!(decode_child(&line), None, "{line}");
+        }
+        assert_eq!(
+            decode_child(
+                r#"{"type":"geometry","rect":{"left":0,"top":0,"right":420,"bottom":600}}"#
+            ),
+            None
+        );
     }
 }

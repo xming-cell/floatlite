@@ -173,3 +173,10 @@
 - **稳定模拟 WebView2 初始化失败**：启动前设置环境变量 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=C:\\does-not-exist-floatlite`（指向不存在目录）。子进程日志出现 `ERROR panel: fatal: 创建 WebView2 失败：WebView2 error: WindowsError(Error { code: HRESULT(0x80070002), message: "系统找不到指定的文件。" })`；壳随之 `panel: child failed` + `panel: aborting child pid=… (child failed)`，快窗切 QW-3。该场景下错误文案与按钮必须在原生 GDI 中绘制，不能依赖 WebView。
 - **骨架屏 0 ms 闪切**：`__floatliteShown` 由子进程在页面加载完成后调用，`App.vue` 立即切 ready 会让 QW-2 骨架屏来不及显示；改为收到 `__floatliteShown` 后延迟 180 ms 再切空态（`revealTimer`，组件卸载时清除）。
 - **日志文件共用**：壳与面板子进程写同一个日志文件，按 `shell:` / `panel:` 前缀区分；`--panel-idle-seconds 2` 时可见 `panel: closed (toggle), idle timeout=2s` → `hidden` → `suspended (generation N)` → `destroying child pid=… (idle timeout)` → `quit requested` → `exiting` 的完整顺序。
+
+## 004 前置实测排障记录（页面就绪握手 / 缩放 / 圆角角部）
+
+- **面板窗口可见却一直停在骨架屏**：show 时调用的 `window.__floatliteShown()` 可能早于页面就绪而丢失；wry 的 `PageLoadEvent::Finished` 来自 `NavigationCompleted`，不代表 Vue 已挂载。页面在 show 之后加载 / 重载时，`on_page_finished` 若因 `self.ready` 直接 return，前端 `loading` 就永远为 true。修复：前端挂载后发 IPC `ready`（`Command::PageReady`）；`do_show` 与 `on_page_finished`（仅 visible 时）都调 `notify_frontend_shown()`；`__floatliteShown` 幂等并保留 180 ms 骨架过渡。`PageReady` 可能先于 `show`（release）或晚于 `show`（dev 热重载），两条路径都要覆盖。
+- **无边框可缩放窗口**：`WS_POPUP | WS_THICKFRAME` 配合 `WM_NCCALCSIZE`（wParam != 0 时返回 0）可去掉非客户区边框并保留系统尺寸循环；不处理会留下系统边框 / 标题栏。`WM_GETMINMAXINFO` 设 `ptMinTrackSize = layout::min_panel_size(dpi)`（360×480 逻辑像素）与 `ptMaxTrackSize = 当前显示器工作区`。wry 已在父窗口子类里处理 `WM_SIZE` 并设置 WebView2 bounds，本进程处理 `WM_SIZE` 时只需重算圆角区域；`WM_EXITSIZEMOVE` 后做工作区 clamp 并上报 `geometry`。
+- **圆角窗口的角部把手拖不动**：`SetWindowRgn` 的 20 CSS px 圆角会裁掉外接正方形四角；按在角点外接正方形的角落（例如窗口右下角正像素点）在裁剪区外，没有命中测试，也不会有 `resize` 日志。把拖动起点放在圆角内侧可见弧区（144 DPI 半径 30 px），或在界面设计上让角部把手内缩；这不是缩放逻辑失效。四边把手不受影响。
+- **保存 / 拖动后窗口“自己跳”**：`layout::clamp_panel_rect` 先限制尺寸再夹位置；当窗口超出工作区时是**平移整个窗口**回到工作区，不是压缩高度 / 宽度。因此 SW 溢出拖动会看到 top 上移（如 `geometry clamped live to (982,472 1255x1056)`），而尺寸保持；打开时保存的 top 也可能被夹到 `work.bottom - height`。验收时按“窗口完全在工作区内、尺寸在 [最小, 工作区] 内”判断，不要假设只改被拖的边。

@@ -214,3 +214,29 @@
   - 挂起只修剪工作集，Private 不回落；
   - exe RT_ICON、桌面/开始菜单快捷方式未做；悬浮球仍为 001 蓝色三点；
   - 面板正文仅空态与输入框占位，无 AI 对话/历史/设置（004）。
+
+## 2026-12-18 · 004 前置 · 面板就绪握手、位置记忆与可缩放（ISSUE-0005/0006/0007）
+
+- 用时：约 40 分钟（复现、实现、debug/release 验证与文档收尾）
+- 结果：完成；不新增 tag，作为 `slice-004` 分支上的 004 前置提交；三个 issue 状态 `fixed`（待用户验收）。
+- 背景：用户 Q8 反馈面板停在加载骨架、移动后位置不记忆、希望自由缩放；确认先修 0005，再做 0006/0007；Q3 密钥规则选选项 1（D017）。
+- 交付：
+  - 就绪握手：`src/core/ipc.rs` 新增 `Command::PageReady`；`src/panel_child.rs` `notify_frontend_shown()` 仅在 visible 时通知，`do_show` 与 `on_page_finished`（visible 时）都补发；`frontend/src/App.vue` 挂载后发 `{cmd:'ready'}`，`__floatliteShown` 可重复调用（保留 180 ms 骨架）。
+  - 可缩放：`src/core/ipc.rs` 新增 `Command::Resize(ResizeEdge)`（n/s/e/w/ne/nw/se/sw）；`frontend/src/App.vue` 增加 8 个把手；`src/panel_child.rs` 加 `WS_THICKFRAME`、`WM_NCCALCSIZE` 0、`WM_GETMINMAXINFO`（最小 360×480 逻辑、最大工作区）、`WM_SIZE` 重算圆角、`WM_EXITSIZEMOVE` live clamp + 上报 Geometry。
+  - 几何持久化：新增 `src/panel_state.rs`（`%LOCALAPPDATA%\FloatLite\panel.json`，版本 / 逻辑宽高 / 物理 left/top，原子写，失败回退 `%TEMP%`）；`src/core/protocol.rs` 新增 `ChildToShell::Geometry`；`src/core/layout.rs` 新增 `unscale` / `min_panel_size` / `clamp_panel_rect`；`src/app.rs` 启动加载、打开时恢复并按当前工作区夹紧；`src/lib.rs` 注册模块。无密钥 / 敏感数据。
+  - 测试：新增 11 个单测（ipc 白名单、layout 最小尺寸 / 逻辑换算 / 夹紧、protocol 几何往返、panel_state 存取），总数 27 → 38；证据截图 `docs/shots/004-pre-*.png`（5 张）。
+- 实测证据：
+  - 门禁：`cargo fmt`；`cargo test` 38 passed / 0 failed；`cargo clippy --all-targets -- -D warnings` 通过；完整 `scripts/check.ps1` → 退出码 0、`CHECK OK`（release 构建成功）。
+  - 0005：debug + `--dev-url` 复现（第二次打开 `page load started` 晚于 `shown`，修复后 `PageReady` + `page ready while visible` + `page finished while visible` 进入空态）；release `--panel-idle-seconds 2` 连续 10 次冷打开（每次 child spawn → PageReady → shown → closed → idle destroy），10/10 标题栏「就绪」；日志计数 `open begin=10`、`child spawned=10`、`shown in=10`、`ipc: PageReady=10`、`page load finished=10`、`closed=10`、`destroy=10`。
+  - 0006/0007：debug 与 release + 144 DPI 实测 8 个把手（E/W/N/S/NE/NW/SE/SW）均触发 `ipc: Resize(...)` 并上报 `geometry`；最小 360×600 / 360×480 生效，最大夹到工作区 2560×1528；移动后 `panel.json` 更新，关闭重开 `open begin rect=(1380,592 540x900)`，杀进程重启后仍恢复相同 rect；越界保存几何被 `saved geometry clamped to work area` 平移回工作区；SW 溢出拖动 `geometry clamped live to (982,472 1255x1056)`。
+  - 快窗跟随：保存几何 360×480 时，WebView2 失败态（`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向不存在目录）快窗 rect = (1380,592 540×720)，截图 `004-pre-0007-quick-error-360x480.png`。
+  - 100% DPI 实机缩放未测；96 DPI 数学（`unscale` / `min_panel_size` / `clamp_panel_rect`）由单测覆盖，144 DPI 8 个把手已实测。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. show 时一次性 `evaluate_script` 不可靠：`PageLoadEvent::Finished` 来自 `NavigationCompleted`，页面可能在 show 后加载 / 重载；前端主动 `ready` + 可见时补发才稳。
+  2. `WS_THICKFRAME` 需配 `WM_NCCALCSIZE` 返回 0 去非客户区；wry 已处理 `WM_SIZE` 更新 WebView2 bounds，本进程只重算圆角区域 / 夹紧 / 上报。
+  3. 圆角窗口角部外接正方形角落被 `SetWindowRgn` 裁掉，拖角必须按在圆角内侧可见弧区；自动化测试点要避开被裁区域。
+  4. live clamp 是平移整个窗口而非压缩尺寸；验收应按“窗口在工作区内、尺寸在范围内”判断。
+- 遗留 / 待办：
+  - ISSUE-0005/0006/0007 状态 fixed，待用户验收后关闭；100% DPI 实机缩放待验。
+  - 004 实现待 Q3 第 3 问（配置屏字段：是否官网链接 / 保留模型）；Rust 侧配置 / 凭据 / 请求可按 SPEC 准备。
+  - 003 遗留 0001–0004 未变；D016 打开内存复评留待 004 后。
