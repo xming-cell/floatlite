@@ -8,5 +8,8 @@
 *.ico binary
 *.png binary
 
-# 设计稿是 002 验收基线文档，不计入 GitHub 语言统计
+# 设计稿、文档与锁文件不计入 GitHub 语言统计
 frontend/design/** linguist-documentation=true
+docs/** linguist-documentation=true
+*.md linguist-documentation=true
+frontend/pnpm-lock.yaml linguist-generated=true
