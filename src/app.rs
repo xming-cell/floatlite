@@ -23,7 +23,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos,
-    GetMessageW, GetWindowRect, GetWindowThreadProcessId, KillTimer, PostMessageW, PostQuitMessage,
+    GetMessageW, GetWindowThreadProcessId, KillTimer, PostMessageW, PostQuitMessage,
     SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, MF_SEPARATOR,
     MF_STRING, MSG, SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE,
     WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
@@ -427,6 +427,7 @@ impl State {
         let rect = self.panel_rect();
         let dpi = unsafe { GetDpiForWindow(self.orb_hwnd).max(96) };
         self.open = true;
+        orb::set_open(self.orb_hwnd, true);
         self.hidden_at = None;
         self.opened_at = Some(started);
         if let Some(quick) = &self.quick {
@@ -480,10 +481,7 @@ impl State {
             }
             return clamped;
         }
-        let mut orb_rect = RECT::default();
-        unsafe {
-            let _ = GetWindowRect(self.orb_hwnd, &mut orb_rect);
-        }
+        let orb_rect = orb::visual_rect(self.orb_hwnd);
         let (width, height) = layout::panel_size(dpi);
         let gap = layout::scale(dpi, layout::PANEL_GAP);
         let work = work_area_for_window(self.orb_hwnd);
@@ -516,6 +514,7 @@ impl State {
             return;
         }
         self.open = false;
+        orb::set_open(self.orb_hwnd, false);
         self.opened_at = None;
         if let Some(quick) = &self.quick {
             quick.hide();

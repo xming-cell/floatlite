@@ -42,6 +42,13 @@ export interface TestResult {
   retry_after_seconds: number | null
 }
 
+export interface ModelListResult {
+  ok: boolean
+  models: string[]
+  truncated: boolean
+  message: string
+}
+
 export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
@@ -54,6 +61,8 @@ export type AiRequest =
   | { op: 'history_clear' }
   | { op: 'config_save'; base_url: string; model: string; key?: string }
   | { op: 'config_test'; base_url: string; model: string; key?: string }
+  | { op: 'model_list'; base_url: string }
+  | { op: 'new_chat' }
   | { op: 'key_get' }
   | { op: 'key_clear' }
 
@@ -72,6 +81,7 @@ export type AiEvent =
   | { type: 'delta'; session_id: string; index: number; delta: string }
   | { type: 'chat_state'; session_id: string; state: ChatStatus; error: UiError | null }
   | ({ type: 'test_result' } & TestResult)
+  | ({ type: 'model_list_result' } & ModelListResult)
   | { type: 'key'; key: string | null }
   | { type: 'error'; op: string; message: string }
 
@@ -82,6 +92,7 @@ const EVENT_TYPES = [
   'delta',
   'chat_state',
   'test_result',
+  'model_list_result',
   'key',
   'error',
 ]

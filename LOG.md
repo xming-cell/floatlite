@@ -272,3 +272,54 @@
   - ISSUE-0008（Q3 第 3 问配置屏字段，deferred，按默认实现）；ISSUE-0009（生成完成且空闲销毁后重开新会话空态，open）；ISSUE-0010（AI 配置页按接口地址自动获取模型列表按钮，open，未决策）。
   - 真实第三方 OpenAI 兼容服务用户已于 2026-12-18 手测正常；壳使用后内存（约 17 / 3.4 MB）待观察。
   - 收尾清理：测试用 config / history / logs、临时 mock 脚本与含明文密钥的临时截图、测试凭据与剪贴板均已清除；`%LOCALAPPDATA%\FloatLite` 仅留 003 前的旧 `history.json` / `settings.json`（非本片产物，未删）。
+
+## 2026-12-18 · 问题台账清理 + ISSUE-0003/0004（exe 图标与悬浮球 002 视觉）
+
+- 用时：约 30 分钟（实现核对、真机交互验证与文档收尾）
+- 结果：完成；删除已解决的 ISSUE-0005/0006/0007 台账文件；修复并验证 ISSUE-0003（exe RT_ICON 嵌入）与 ISSUE-0004（悬浮球按 002 稿落地），删除这两个问题文件；未改 0001/0002/0008/0009/0010/0011。无新 tag/commit。
+- 决策：D021（exe 图标由 `build.rs` 调 Windows SDK `rc.exe` 编译 `.res` 并链接；悬浮球按 002 稿原生自绘，不引运行时依赖）。
+- 交付：
+  - `build.rs`：`embed_icon()` 写 `1 ICON "<assets/icon.ico>"` 资源脚本，`rc.exe /nologo /fo ...` 编译并交链接器（`cargo:rustc-link-arg-bins`）；`find_rc()` 依次查 `RC` 环境变量、PATH、`WindowsSdkDir\bin` 与 `Program Files (x86)\Windows Kits\10\bin\<最新版本>\<arch>`；`rerun-if-changed=assets/icon.ico`。
+  - `src/core/geometry.rs`：`OrbState` 五态（Idle/Hover/Pressed/Dragging/Open）、64 逻辑 px 视觉圆、48 逻辑 px 透明阴影边距、渐变/气泡/阴影/光圈绘制与 `inside_orb` 命中测试；新增 3 个单测（共 11 个）。
+  - `src/ui/orb.rs`：分层窗口按带边距尺寸创建与 ULW 绘制；悬停/按下/拖动/打开状态切换、3 px 拖动阈值、`TrackMouseEvent` 离开处理、`visual_rect()` 供面板定位；`src/app.rs` 面板定位改用可见圆矩形。
+  - 单测 71 → 74。
+- 实测证据（2026-12-18，release，2560×1600@150%）：
+  - 完整门禁 `scripts/check.ps1`：74 passed / 0 failed，fmt / clippy / 前端 build / release build 通过，退出码 0，`CHECK OK`。
+  - ISSUE-0003：`target\release\floatlite.exe` 含 RT_GROUP_ICON ×9、RT_ICON ×9，各档 SHA 与 `assets/icon.ico` 对应图标一致；提取的 32×32 图标为松石圆角双气泡，截图 `docs/shots/issue-0003-exe-icon.png`。
+  - ISSUE-0004：真机截图 `docs/shots/issue-0004-orb-{idle,hover,pressed,dragging,open}.png`；悬停上浮、按下缩小变暗、拖动跟手放大、面板打开显示松石光圈；真实点击开关面板，面板定位在球左上方不重叠；拖动 3 px 阈值生效（拖动后抬起不误开面板）；关闭面板后无残留子进程（按设计子进程隐藏待 180 s 空闲销毁）。
+  - 测试实例已停止，未留运行进程。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. rc.exe 不一定在 PATH 中，需从 Windows SDK 安装目录查找并按数字版本取最新；
+  2. 分层球窗口必须包含透明阴影边距，命中测试只认可见圆，面板定位用 `visual_rect` 而非窗口矩形；
+  3. PowerShell 默认 DPI-unaware，自动化鼠标用真实输入或先设 DPI 感知；
+  4. 几何单测取色点要避开中心白色气泡。
+- 遗留 / 待用户决策：
+  - ISSUE-0002（挂起只修剪工作集、Private 待空闲销毁回收）：接受现状并记决策，还是提前回收 Private？
+  - ISSUE-0008（配置屏字段：是否加官网链接、是否保留模型）：接受默认（无官网链接、保留模型）还是调整？
+  - ISSUE-0009（生成完成且面板空闲销毁后重开为空会话）：保持，还是恢复最近完成会话（同时定义「新会话」）？
+  - ISSUE-0010（按接口地址自动获取模型列表）：未决策小功能，需按钮位置、请求时机/参数、列表 UI、失败兜底及与测试连接的关系。
+  - ISSUE-0001（打开面板内存仍以 WebView2 为主）、ISSUE-0011（通用符号计算按需 worker）按之前结论暂后置；D020 已记录。
+- 备注：`SPEC.md` 仍为已完成的 004 切片记录，本次为问题台账清理与缺陷修复，未重写 SPEC。
+
+## 2026-12-18 · 004 收尾（ISSUE-0002/0008 决策，ISSUE-0009/0010 实现并验证）
+
+- 用时：约 40 分钟（决策对接、Rust/前端改动、release + 本地 mock 真机验收、文档收尾）
+- 结果：完成。ISSUE-0002 选 A（接受挂起只修剪工作集、Private 待空闲销毁回收），ISSUE-0008 接受默认配置屏字段；ISSUE-0009 实现重开恢复最近完成会话、「新建」后保持空态；ISSUE-0010 实现配置页模型列表手动获取、单选搜索与回填。四项均删除台账，无新 tag/commit。
+- 决策：D022（0002 + 0008）、D023（0009 + 0010）。
+- 交付：
+  - Rust：`src/ai/engine.rs` 记录最近会话并在同步快照返回，活动会话状态优先；新增 `ModelList` 请求，复用配置 `/models` URL 推导与已存凭据，删除失败/空列表/不支持时给出可读原因，返回去重后的模型 id 列表（上限 2000）。
+  - 前端：`frontend/src/components/ConfigView.vue` 模型输入框右侧加「获取模型列表」按钮（模型输入仍整行宽），弹层单选 + 搜索 + 应用；`frontend/src/store/ai.ts` 区分活动流式会话与恢复的已完成会话；「新建」清空并阻止旧完成会话回弹；协议与白名单同步扩展。
+  - 测试：单测 74 项，`cargo test`、clippy、typecheck、前端 build、release 构建均通过。
+- 实测证据（2026-12-18，release，2560×1600@150%，隔离测试目录 + 本地 mock 127.0.0.1:8765，`--panel-idle-seconds 2`，真实配置未动）：
+  - 模型列表：`GET /v1/models` 返回 12 个模型；弹层单选 + 搜索 `mock` 过滤到 mock-alpha/beta/gamma；选 `mock-beta` 应用后输入框回填，保存后 `config.json` 为 `{"base_url":"http://127.0.0.1:8765/v1","model":"mock-beta","version":1}`；`/nomodels/v1` 返回 HTTP 404 时表单内提示「接口不支持模型列表（HTTP 404）」，手工输入保留。
+  - 会话恢复：30 段长流生成中隐藏并空闲销毁（日志 `panel: destroying child pid=12752 (idle timeout)`）→ 完成后重开恢复「长流测试一」全部 30 段；点「新建」为空态，隐藏销毁重开仍为空；另一轮生成中隐藏销毁后重开显示「生成中」并继续至完成；历史屏列出两会话并可打开旧会话。
+  - 截图（`docs/shots/`）：`0010-model-modal.png`、`0010-model-search.png`、`0010-model-selected.png`、`0010-model-error.png`、`0010-model-button.png`、`0009-reopen-done.png`、`0009-newchat-reopen.png`、`0009-reopen-streaming.png`、`0009-streaming-done.png`、`0009-history-list.png`。
+  - 门禁：完整 `scripts/check.ps1` → 74 tests passed / `CHECK OK`（fmt / clippy / 前端 typecheck + build / release 构建）。
+- 教训 / 新坑：
+  1. 恢复已完成会话时前端不能沿用「有 active_session 就是生成中」的判断，否则会禁用发送 / 删除 / 清空；必须按消息/会话状态区分。
+  2. 新建会话意图需在壳侧持久为「无最近会话」或前端显式清空，避免空闲销毁重开后旧完成会话回弹。
+  3. 模型列表按钮复用 `/models` 解析与 URL 推导，但状态独立于「测试连接」；失败提示走表单内联而不是弹窗。
+  4. 截图裁剪要用工具保存后的实际像素尺寸（1728×1080 预览）而非物理屏幕坐标，否则得到黑图。
+- 遗留：
+  - 台账仅剩 ISSUE-0001（打开面板内存仍以 WebView2 为主，open，D019 保留方案）与 ISSUE-0011（通用符号计算按需 worker，deferred）；0002 已接受现状，0008 字段确认，0003–0007 已解决。
+  - 未做 100% DPI 实机缩放验证（0007 遗留）。下一片仍为 005（截图 / OCR / 本地 ASR 与 LLM worker）。

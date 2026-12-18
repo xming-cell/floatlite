@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 const VERSION: u64 = 1;
 const MAX_URL_CHARS: usize = 2048;
-const MAX_MODEL_CHARS: usize = 200;
+pub(crate) const MAX_MODEL_CHARS: usize = 200;
 const KEYS: [&str; 3] = ["version", "base_url", "model"];
 
 /// 用户配置；只包含接口地址与模型名，永不包含密钥。
@@ -29,28 +29,12 @@ impl AiConfig {
     }
 
     pub(crate) fn models_url(&self) -> Result<HttpUrl, String> {
-        let mut url = parse_http_url(&self.base_url)?;
-        if let Some(prefix) = url.path.strip_suffix("/chat/completions") {
-            url.path = format!("{prefix}/models");
-        } else if url.path == "/" {
-            url.path = "/models".to_string();
-        } else {
-            url.path = format!("{}/models", url.path);
-        }
-        Ok(url)
+        models_url_for_base(&self.base_url)
     }
 }
 
-/// 校验并规范化后的接口地址。主机名小写；IPv6 字面量保留方括号。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HttpUrl {
-    pub(crate) secure: bool,
-    pub(crate) host: String,
-    pub(crate) port: u16,
-    pub(crate) path: String,
-}
-
-pub(crate) fn validate_config(base_url: &str, model: &str) -> Result<AiConfig, String> {
+/// 校验并规范化接口地址（不要求模型名），供获取模型列表等操作使用。
+pub(crate) fn validate_base_url(base_url: &str) -> Result<String, String> {
     let trimmed_url = base_url.trim();
     if trimmed_url.is_empty() {
         return Err("请填写接口地址".to_string());
@@ -69,6 +53,34 @@ pub(crate) fn validate_config(base_url: &str, model: &str) -> Result<AiConfig, S
     if normalized.is_empty() || normalized.ends_with("://") {
         return Err("接口地址格式不正确".to_string());
     }
+    Ok(normalized)
+}
+
+/// 由原始接口地址推导模型列表地址。
+pub(crate) fn models_url_for_base(base_url: &str) -> Result<HttpUrl, String> {
+    let normalized = validate_base_url(base_url)?;
+    let mut url = parse_http_url(&normalized)?;
+    if let Some(prefix) = url.path.strip_suffix("/chat/completions") {
+        url.path = format!("{prefix}/models");
+    } else if url.path == "/" {
+        url.path = "/models".to_string();
+    } else {
+        url.path = format!("{}/models", url.path);
+    }
+    Ok(url)
+}
+
+/// 校验并规范化后的接口地址。主机名小写；IPv6 字面量保留方括号。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HttpUrl {
+    pub(crate) secure: bool,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) path: String,
+}
+
+pub(crate) fn validate_config(base_url: &str, model: &str) -> Result<AiConfig, String> {
+    let normalized = validate_base_url(base_url)?;
 
     let trimmed_model = model.trim();
     if trimmed_model.is_empty() {

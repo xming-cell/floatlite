@@ -7,6 +7,9 @@ import {
   saveConfig,
   runTest,
   runTestAction,
+  runModelFetch,
+  closeModelDialog,
+  applyModelSelection,
   openKeyDialog,
   closeKeyDialog,
   applyKeyDialog,
@@ -18,12 +21,21 @@ import Icon from './Icon.vue'
 
 const baseInput = ref<HTMLInputElement | null>(null)
 const modelInput = ref<HTMLInputElement | null>(null)
+const modelSearchInput = ref<HTMLInputElement | null>(null)
 const keyInput = ref<HTMLInputElement | null>(null)
 const testRetryRemaining = ref(0)
 let testTimer: number | null = null
 
-const busy = computed(() => state.saving || state.testing || state.keyDialogOpen)
+const busy = computed(
+  () => state.saving || state.testing || state.keyDialogOpen || state.modelLoading || state.modelDialogOpen,
+)
 const keyBusy = computed(() => state.keySaving || state.keyClearing)
+
+const filteredModels = computed(() => {
+  const query = state.modelQuery.trim().toLowerCase()
+  if (!query) return state.modelOptions
+  return state.modelOptions.filter((model) => model.toLowerCase().includes(query))
+})
 
 const testDetail = computed(() => {
   const result = state.testResult
@@ -126,6 +138,22 @@ watch(
   },
 )
 
+watch(
+  () => state.modelDialogOpen,
+  (open) => {
+    if (open) void nextTick(() => modelSearchInput.value?.focus())
+  },
+)
+
+watch(
+  () => state.modelQuery,
+  () => {
+    if (state.modelSelected && !filteredModels.value.includes(state.modelSelected)) {
+      state.modelSelected = ''
+    }
+  },
+)
+
 onBeforeUnmount(clearTestTimer)
 </script>
 
@@ -158,11 +186,24 @@ onBeforeUnmount(clearTestTimer)
             @keydown.enter.prevent="saveConfig"
           />
         </label>
-        <label class="form-field">
-          <span class="form-label">模型</span>
+        <div class="form-field">
+          <div class="model-head">
+            <label class="form-label" for="config-model">模型</label>
+            <button
+              class="btn secondary sm model-fetch"
+              type="button"
+              :disabled="busy"
+              @click="runModelFetch"
+            >
+              <span v-if="state.modelLoading" class="spinner" aria-hidden="true"></span>
+              <Icon v-else name="refresh" />
+              {{ state.modelLoading ? '获取中…' : '获取模型列表' }}
+            </button>
+          </div>
           <input
+            id="config-model"
             ref="modelInput"
-            class="input"
+            class="input model-input"
             type="text"
             placeholder="模型名称，例如 gpt-4.1-mini"
             aria-label="模型"
@@ -172,7 +213,10 @@ onBeforeUnmount(clearTestTimer)
             @input="onModelInput"
             @keydown.enter.prevent="saveConfig"
           />
-        </label>
+          <span v-if="state.modelError" class="model-error" role="alert">
+            <Icon name="alert" />{{ state.modelError }}
+          </span>
+        </div>
       </div>
     </section>
 
@@ -320,6 +364,70 @@ onBeforeUnmount(clearTestTimer)
       </template>
     </div>
   </div>
+
+  <div
+    v-if="state.modelDialogOpen"
+    class="dialog-mask"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="model-dialog-title"
+    @click.self="closeModelDialog"
+  >
+    <div class="dialog model-dialog">
+      <div class="model-dialog-head">
+        <div>
+          <h3 id="model-dialog-title">选择模型</h3>
+          <p>从接口返回的模型列表中选择一个，搜索仅在已获取的模型内进行。</p>
+        </div>
+        <button class="icon-btn xs" type="button" aria-label="关闭" title="关闭" @click="closeModelDialog">
+          <Icon name="close" />
+        </button>
+      </div>
+      <label class="search-box model-search">
+        <Icon name="search" />
+        <input
+          ref="modelSearchInput"
+          v-model="state.modelQuery"
+          class="input"
+          type="search"
+          placeholder="搜索模型…"
+          aria-label="搜索模型"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown.enter.prevent="applyModelSelection"
+          @keydown.esc.prevent.stop="closeModelDialog"
+        />
+      </label>
+      <div class="model-meta">
+        <span>共 {{ state.modelOptions.length }} 个模型</span>
+        <span v-if="state.modelTruncated">仅显示前 {{ state.modelOptions.length }} 个</span>
+      </div>
+      <div class="model-list" role="listbox" aria-label="模型列表">
+        <button
+          v-for="model in filteredModels"
+          :key="model"
+          class="model-row"
+          :class="{ selected: state.modelSelected === model }"
+          type="button"
+          role="option"
+          :aria-selected="state.modelSelected === model"
+          @click="state.modelSelected = model"
+          @dblclick="applyModelSelection"
+        >
+          <span class="model-radio" aria-hidden="true"></span>
+          <span class="model-name">{{ model }}</span>
+          <span v-if="state.configModel.trim() === model" class="tag">当前</span>
+        </button>
+        <div v-if="filteredModels.length === 0" class="model-empty">没有匹配的模型</div>
+      </div>
+      <div class="dialog-actions model-actions">
+        <button class="btn secondary sm" type="button" @click="closeModelDialog">取消</button>
+        <button class="btn primary sm" type="button" :disabled="!state.modelSelected" @click="applyModelSelection">
+          应用
+        </button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <style scoped>
@@ -371,6 +479,28 @@ onBeforeUnmount(clearTestTimer)
 .ai-status .dot { flex: none; }
 .ai-body .alert { margin-bottom: 0; }
 .ai-body .alert .alert-main span { overflow-wrap: anywhere; }
+.model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-bottom: 5px;
+}
+.model-head .form-label { margin-bottom: 0; }
+.model-fetch { flex: none; }
+.model-fetch svg { width: 12px; height: 12px; }
+.model-input { width: 100%; }
+.model-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: var(--fs-xs-l);
+  line-height: var(--lh-snug);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.model-error svg { width: 12px; height: 12px; flex: none; margin-top: 2px; }
 .dialog-mask { overflow-y: auto; }
 .key-dialog { max-height: 100%; overflow-y: auto; }
 .key-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -396,4 +526,89 @@ onBeforeUnmount(clearTestTimer)
 .key-clear { min-width: 0; font-size: var(--fs-xs-l); text-align: left; }
 .key-spacer { flex: 1; }
 .key-actions .btn { flex: none; }
+.model-dialog {
+  max-width: 340px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.model-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.model-dialog-head .icon-btn { flex: none; }
+.model-dialog-head p { margin: 6px 0 0; }
+.model-search { flex: none; }
+.model-search .input { height: 36px; }
+.model-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs-l);
+  line-height: var(--lh-snug);
+  color: var(--muted);
+  flex: none;
+}
+.model-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: var(--stroke) solid var(--border-soft);
+  border-radius: var(--r-lg);
+  background: var(--surface-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.model-list::-webkit-scrollbar { width: 5px; }
+.model-list::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 99px; }
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex: none;
+  padding: 7px 8px;
+  border: var(--stroke) solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+  text-align: left;
+  cursor: pointer;
+}
+.model-row:hover { background: var(--surface-2); }
+.model-row.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.model-radio {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: var(--stroke-strong) solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.model-row.selected .model-radio { border-color: var(--accent); }
+.model-row.selected .model-radio::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.model-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.model-empty {
+  padding: var(--sp-16) var(--sp-8);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  text-align: center;
+}
+.model-actions { margin-top: 0; flex: none; }
+.model-actions .btn { flex: none; }
 </style>

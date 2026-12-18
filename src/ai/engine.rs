@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -10,7 +11,10 @@ use super::config::{self, AiConfig};
 use super::credentials;
 use super::history::{self, HistoryStore, Message, MessageStatus, Role, Session};
 use super::http::{self, HttpError, HttpErrorKind, HttpTimeouts, ResponseHead};
-use super::protocol::{AiEvent, AiRequest, TestResult, UiError, MAX_PROMPT_CHARS};
+use super::protocol::{
+    AiEvent, AiRequest, ModelListResult, TestResult, UiError, MAX_MODEL_LIST_ITEMS,
+    MAX_PROMPT_CHARS,
+};
 use super::sse::SseParser;
 use crate::events::{push_event_wake, Event};
 
@@ -32,6 +36,7 @@ pub(crate) enum WorkerEvent {
         error: Option<UiError>,
     },
     TestResult(TestResult),
+    ModelListResult(ModelListResult),
 }
 
 struct ActiveChat {
@@ -47,6 +52,8 @@ pub(crate) struct AiService {
     history: HistoryStore,
     active: Option<ActiveChat>,
     test_running: bool,
+    models_running: bool,
+    last_session_id: Option<String>,
 }
 
 impl AiService {
@@ -56,6 +63,8 @@ impl AiService {
             history: HistoryStore::new(history::default_dir()),
             active: None,
             test_running: false,
+            models_running: false,
+            last_session_id: None,
         }
     }
 
@@ -79,6 +88,8 @@ impl AiService {
                 model,
                 key,
             } => self.config_test(&base_url, &model, key, main_thread),
+            AiRequest::ModelList { base_url } => self.model_list(&base_url, main_thread),
+            AiRequest::NewChat => self.new_chat(),
             AiRequest::KeyGet => self.key_get(),
             AiRequest::KeyClear => self.key_clear(),
         }
@@ -133,6 +144,7 @@ impl AiService {
                 if let Err(err) = self.history.save(&active.session) {
                     log::warn!("ai: 保存会话失败：{err}");
                 }
+                self.last_session_id = Some(active.session.id.clone());
                 vec![AiEvent::ChatState {
                     session_id,
                     state,
@@ -142,6 +154,10 @@ impl AiService {
             WorkerEvent::TestResult(result) => {
                 self.test_running = false;
                 vec![AiEvent::TestResult(result)]
+            }
+            WorkerEvent::ModelListResult(result) => {
+                self.models_running = false;
+                vec![AiEvent::ModelListResult(result)]
             }
         }
     }
@@ -163,7 +179,7 @@ impl AiService {
         }
     }
 
-    fn sync_event(&self) -> AiEvent {
+    fn sync_event(&mut self) -> AiEvent {
         let config = config::load(&self.config_path);
         let has_key = match credentials::status() {
             Ok(value) => value,
@@ -176,12 +192,18 @@ impl AiService {
         let (base_url, model) = config
             .map(|config| (config.base_url, config.model))
             .unwrap_or_default();
-        let active_session = self.active.as_ref().map(|active| active.session.clone());
-        let active_state = self
-            .active
-            .as_ref()
-            .map(|active| active.state.to_string())
-            .unwrap_or_else(|| "idle".to_string());
+        let (active_session, active_state) = if let Some(active) = &self.active {
+            (Some(active.session.clone()), active.state.to_string())
+        } else {
+            let mut remembered = None;
+            if let Some(id) = self.last_session_id.clone() {
+                match self.history.load(&id) {
+                    Some(session) => remembered = Some(session),
+                    None => self.last_session_id = None,
+                }
+            }
+            (remembered, "idle".to_string())
+        };
         AiEvent::Sync {
             configured,
             has_key,
@@ -330,7 +352,7 @@ impl AiService {
         vec![AiEvent::Sessions { sessions }]
     }
 
-    fn history_get(&self, session_id: &str) -> Vec<AiEvent> {
+    fn history_get(&mut self, session_id: &str) -> Vec<AiEvent> {
         if let Some(active) = &self.active {
             if active.session.id == session_id {
                 return vec![AiEvent::Session {
@@ -340,10 +362,13 @@ impl AiService {
             }
         }
         match self.history.load(session_id) {
-            Some(session) => vec![AiEvent::Session {
-                session,
-                state: "idle".to_string(),
-            }],
+            Some(session) => {
+                self.last_session_id = Some(session_id.to_string());
+                vec![AiEvent::Session {
+                    session,
+                    state: "idle".to_string(),
+                }]
+            }
             None => self.error("history_get", "会话不存在或已损坏"),
         }
     }
@@ -359,6 +384,9 @@ impl AiService {
         if let Err(err) = self.history.delete(session_id) {
             return self.error("history_delete", &err);
         }
+        if self.last_session_id.as_deref() == Some(session_id) {
+            self.last_session_id = None;
+        }
         vec![AiEvent::Sessions {
             sessions: self.history.list(),
         }]
@@ -371,6 +399,7 @@ impl AiService {
         if let Err(err) = self.history.clear() {
             return self.error("history_clear", &err);
         }
+        self.last_session_id = None;
         vec![AiEvent::Sessions {
             sessions: self.history.list(),
         }]
@@ -407,6 +436,9 @@ impl AiService {
         if self.test_running {
             return self.error("config_test", "正在测试连接，请稍候");
         }
+        if self.models_running {
+            return self.error("config_test", "正在获取模型列表，请稍候");
+        }
         let config = match config::validate_config(base_url, model) {
             Ok(config) => config,
             Err(err) => return vec![AiEvent::TestResult(test_failure(&err, false, 0))],
@@ -439,6 +471,48 @@ impl AiService {
             log::error!("ai: 启动测试线程失败：{err}");
             return self.error("config_test", "无法启动测试线程");
         }
+        Vec::new()
+    }
+
+    fn model_list(&mut self, base_url: &str, main_thread: u32) -> Vec<AiEvent> {
+        if self.models_running {
+            return self.error("model_list", "正在获取模型列表，请稍候");
+        }
+        if self.test_running {
+            return self.error("model_list", "正在测试连接，请稍候");
+        }
+        let base_url = match config::validate_base_url(base_url) {
+            Ok(base_url) => base_url,
+            Err(err) => return self.error("model_list", &err),
+        };
+        let key = match credentials::get() {
+            Ok(Some(key)) => key,
+            Ok(None) => return self.error("model_list", "请先设置 API 密钥"),
+            Err(err) => return self.error("model_list", &err),
+        };
+        self.models_running = true;
+        let spawned = thread::Builder::new()
+            .name("ai-models".to_string())
+            .spawn(move || {
+                let result = fetch_model_list(&base_url, &key);
+                push_event_wake(
+                    Event::AiWorker(WorkerEvent::ModelListResult(result)),
+                    main_thread,
+                );
+            });
+        if let Err(err) = spawned {
+            self.models_running = false;
+            log::error!("ai: 启动模型列表线程失败：{err}");
+            return self.error("model_list", "无法启动模型列表线程");
+        }
+        Vec::new()
+    }
+
+    fn new_chat(&mut self) -> Vec<AiEvent> {
+        if self.active.is_some() {
+            return self.error("new_chat", "正在生成中，请先停止当前回复");
+        }
+        self.last_session_id = None;
         Vec::new()
     }
 
@@ -663,6 +737,66 @@ fn process_sse_event(
     }
 }
 
+fn fetch_model_list(base_url: &str, key: &str) -> ModelListResult {
+    let models_url = match config::models_url_for_base(base_url) {
+        Ok(url) => url,
+        Err(err) => return model_list_failure(&err),
+    };
+    let authorization = format!("Bearer {key}");
+    let headers = [
+        ("Authorization", authorization.as_str()),
+        ("Accept", "application/json"),
+    ];
+    let cancel = AtomicBool::new(false);
+    let mut body = Vec::new();
+    let response = http::request(
+        "GET",
+        &models_url,
+        &headers,
+        None,
+        HttpTimeouts::default(),
+        &cancel,
+        |head, chunk| {
+            if head.status == 200 {
+                append_limited(&mut body, chunk, BODY_LIMIT_BYTES);
+            } else {
+                append_limited(&mut body, chunk, ERROR_BODY_LIMIT);
+            }
+            Ok(())
+        },
+    );
+    match response {
+        Err(error) => model_list_failure(&http_error_to_ui(&error).message),
+        Ok(head) if head.status == 200 => match extract_model_ids(&body) {
+            None => model_list_failure("无法解析模型列表"),
+            Some(ids) if ids.is_empty() => model_list_failure("接口未返回可用模型"),
+            Some(ids) => {
+                let truncated = ids.len() > MAX_MODEL_LIST_ITEMS;
+                let models: Vec<String> = ids.into_iter().take(MAX_MODEL_LIST_ITEMS).collect();
+                ModelListResult {
+                    ok: true,
+                    message: format!("已获取 {} 个模型", models.len()),
+                    models,
+                    truncated,
+                }
+            }
+        },
+        Ok(head) if head.status == 404 || head.status == 405 => {
+            model_list_failure(&format!("接口不支持模型列表（HTTP {}）", head.status))
+        }
+        Ok(head) => model_list_failure(&status_error(&head, &body).message),
+    }
+}
+
+fn model_list_failure(message: &str) -> ModelListResult {
+    ModelListResult {
+        ok: false,
+        models: Vec::new(),
+        truncated: false,
+        message: message.to_string(),
+    }
+}
+
 fn test_connection(config: &AiConfig, key: &str) -> TestResult {
     let started = Instant::now();
     let https = config.chat_url().map(|url| url.secure).unwrap_or(false);
@@ -803,34 +937,43 @@ fn test_failure_at_ui(error: UiError, https: bool, started: Instant) -> TestResu
 }
 
 fn models_parse_ok(body: &[u8]) -> bool {
-    let value: Value = match serde_json::from_slice(body) {
-        Ok(value) => value,
-        Err(_) => return false,
-    };
-    value.get("data").is_some_and(Value::is_array) || value.is_array()
+    extract_model_ids(body).is_some()
 }
 
 fn models_contain(body: &[u8], model: &str) -> bool {
-    let Ok(value) = serde_json::from_slice::<Value>(body) else {
-        return false;
+    extract_model_ids(body).is_some_and(|ids| ids.iter().any(|id| id == model))
+}
+
+fn extract_model_ids(body: &[u8]) -> Option<Vec<String>> {
+    let value: Value = match serde_json::from_slice(body) {
+        Ok(value) => value,
+        Err(_) => return None,
     };
-    if let Some(items) = value.get("data").and_then(Value::as_array) {
-        return items.iter().any(|item| {
-            item.get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| id == model)
-        });
+    let items = value
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| value.as_array())?;
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    for item in items {
+        let Some(raw) = item
+            .as_str()
+            .or_else(|| item.get("id").and_then(Value::as_str))
+        else {
+            continue;
+        };
+        let id = raw.trim();
+        if id.is_empty()
+            || id.chars().count() > config::MAX_MODEL_CHARS
+            || id.chars().any(|c| c.is_control())
+        {
+            continue;
+        }
+        if seen.insert(id.to_string()) {
+            ids.push(id.to_string());
+        }
     }
-    if let Some(items) = value.as_array() {
-        return items.iter().any(|item| {
-            item.as_str().is_some_and(|id| id == model)
-                || item
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| id == model)
-        });
-    }
-    false
+    Some(ids)
 }
 
 fn append_limited(buffer: &mut Vec<u8>, chunk: &[u8], limit: usize) {
@@ -1011,6 +1154,16 @@ mod tests {
         assert!(models_contain(br#"["m"]"#, "m"));
         assert!(models_parse_ok(br#"{"data":[]}"#));
         assert!(!models_parse_ok(b"not json"));
+        assert_eq!(
+            extract_model_ids(
+                br#"{"data":[{"id":" b "},{"id":"a"},{"name":"x"},{"id":"b"},{"id":""},7]}"#
+            ),
+            Some(vec!["b".to_string(), "a".to_string()])
+        );
+        assert_eq!(
+            extract_model_ids(br#"[{"id":"x"},"y"]"#),
+            Some(vec!["x".to_string(), "y".to_string()])
+        );
     }
 
     #[test]

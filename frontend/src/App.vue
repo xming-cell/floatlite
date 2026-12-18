@@ -11,6 +11,7 @@ import {
   stopGeneration,
   cancelClearHistory,
   closeKeyDialog,
+  closeModelDialog,
 } from './store/ai'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
@@ -92,6 +93,11 @@ const newChatDisabled = computed(
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
+  if (state.modelDialogOpen) {
+    event.preventDefault()
+    closeModelDialog()
+    return
+  }
   if (state.keyDialogOpen) {
     event.preventDefault()
     closeKeyDialog()

@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { copyText } from '../lib/clipboard'
 import { isAiEvent, sendAi, hasIpc } from '../lib/ai'
-import type { AiRequest, ChatStatus, Session, SessionSummary, TestResult, UiError, View } from '../lib/ai'
+import type { AiRequest, ChatStatus, ModelListResult, Session, SessionSummary, TestResult, UiError, View } from '../lib/ai'
 
 export type ToastKind = 'success' | 'danger' | 'warn'
 export interface Toast { kind: ToastKind; text: string }
@@ -43,6 +43,14 @@ export interface AiState {
   testing: boolean
   testResult: TestResult | null
   configFocusSeq: number
+  modelDialogOpen: boolean
+  modelOptions: string[]
+  modelLoading: boolean
+  modelError: string
+  modelQuery: string
+  modelSelected: string
+  modelTruncated: boolean
+  modelFetchBase: string
   keyDialogOpen: boolean
   keyDraft: string
   keyOriginal: string
@@ -92,6 +100,14 @@ export const state = reactive<AiState>({
   testing: false,
   testResult: null,
   configFocusSeq: 0,
+  modelDialogOpen: false,
+  modelOptions: [],
+  modelLoading: false,
+  modelError: '',
+  modelQuery: '',
+  modelSelected: '',
+  modelTruncated: false,
+  modelFetchBase: '',
   keyDialogOpen: false,
   keyDraft: '',
   keyOriginal: '',
@@ -172,14 +188,21 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
     state.configModel = event.model
     state.configDirty = false
   }
+  const live = event.active_state === 'streaming' || event.active_state === 'stopping'
   if (event.active_session) {
-    state.activeSessionId = event.active_session.id
-    state.activeState = event.active_state
+    if (live) {
+      state.activeSessionId = event.active_session.id
+      state.activeState = event.active_state
+    } else {
+      state.activeSessionId = null
+      state.activeState = 'idle'
+    }
     if (!state.session) {
       state.session = event.active_session
-      state.chatState = event.active_state
+      state.chatState = live ? event.active_state : 'idle'
     } else if (state.session.id === event.active_session.id) {
-      state.chatState = event.active_state
+      state.chatState = live ? event.active_state : 'idle'
+      if (!live) setChatError(null, null)
     }
   } else {
     state.activeSessionId = null
@@ -259,6 +282,30 @@ function applyChatState(event: Extract<import('../lib/ai').AiEvent, { type: 'cha
 function applyTestResult(result: TestResult): void {
   state.testing = false
   state.testResult = result
+}
+
+function applyModelList(result: ModelListResult): void {
+  if (!state.modelLoading || state.view !== 'config') return
+  state.modelLoading = false
+  if (!result.ok) {
+    state.modelError = result.message
+    return
+  }
+  if (state.configBase.trim() !== state.modelFetchBase) {
+    state.modelError = '接口地址已变更，请重新获取模型列表'
+    return
+  }
+  if (result.models.length === 0) {
+    state.modelError = '接口未返回可用模型'
+    return
+  }
+  state.modelOptions = result.models
+  state.modelTruncated = result.truncated
+  state.modelError = ''
+  state.modelQuery = ''
+  const current = state.configModel.trim()
+  state.modelSelected = result.models.includes(current) ? current : ''
+  state.modelDialogOpen = true
 }
 
 function applyKey(key: string | null): void {
@@ -343,6 +390,11 @@ function applyError(op: string, message: string): void {
       }
       break
     }
+    case 'model_list': {
+      state.modelLoading = false
+      if (state.view === 'config') state.modelError = message
+      break
+    }
     case 'key_get': {
       state.keyLoading = false
       if (state.keyDialogOpen) state.keyError = message
@@ -416,6 +468,9 @@ export function handleAiMessage(value: unknown): boolean {
         retry_after_seconds: value.retry_after_seconds,
       })
       break
+    case 'model_list_result':
+      applyModelList(value)
+      break
     case 'key':
       applyKey(value.key)
       break
@@ -443,9 +498,21 @@ function clearSensitive(): void {
   state.keyClearArmed = false
 }
 
+function resetModelPicker(): void {
+  state.modelDialogOpen = false
+  state.modelOptions = []
+  state.modelLoading = false
+  state.modelError = ''
+  state.modelQuery = ''
+  state.modelSelected = ''
+  state.modelTruncated = false
+  state.modelFetchBase = ''
+}
+
 export function openConfig(errorMessage = ''): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
+  resetModelPicker()
   state.view = 'config'
   state.configBase = state.baseUrl
   state.configModel = state.model
@@ -458,6 +525,7 @@ export function openConfig(errorMessage = ''): void {
 export function backToChat(): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
+  resetModelPicker()
   state.view = 'chat'
   state.clearConfirm = false
   state.configError = ''
@@ -475,6 +543,7 @@ export function clearHistoryQuery(): void {
 export function openHistory(): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
+  resetModelPicker()
   state.view = 'history'
   state.clearConfirm = false
   state.historyQuery = ''
@@ -490,6 +559,7 @@ export function newChat(): void {
   if (state.activeSessionId !== null) return
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
+  resetModelPicker()
   state.view = 'chat'
   state.session = null
   state.chatState = 'idle'
@@ -501,6 +571,7 @@ export function newChat(): void {
   state.draft = ''
   state.pendingOpenSessionId = null
   state.sessionOpenPending = false
+  if (hasIpc()) sendAi({ op: 'new_chat' })
   focusInput()
 }
 
@@ -656,6 +727,12 @@ export function confirmClearHistory(): void {
 }
 
 export function setConfigBase(value: string): void {
+  if (value !== state.configBase) {
+    closeModelDialog()
+    state.modelOptions = []
+    state.modelTruncated = false
+    if (!state.modelLoading) state.modelError = ''
+  }
   state.configBase = value
   state.configDirty = state.configBase !== state.baseUrl || state.configModel !== state.model
   state.configError = ''
@@ -670,7 +747,7 @@ export function setConfigModel(value: string): void {
 }
 
 export function saveConfig(): void {
-  if (state.saving || state.testing || state.keyDialogOpen) return
+  if (state.saving || state.testing || state.keyDialogOpen || state.modelDialogOpen || state.modelLoading) return
   const base = state.configBase.trim()
   const model = state.configModel.trim()
   if (!base || !model) {
@@ -687,7 +764,7 @@ export function saveConfig(): void {
 }
 
 export function runTest(): void {
-  if (state.testing || state.saving || state.keyDialogOpen) return
+  if (state.testing || state.saving || state.keyDialogOpen || state.modelDialogOpen || state.modelLoading) return
   const base = state.configBase.trim()
   const model = state.configModel.trim()
   if (!base || !model) {
@@ -720,7 +797,44 @@ export function runTestAction(): void {
   }
 }
 
+export function runModelFetch(): void {
+  if (state.modelLoading || state.saving || state.testing || state.keyDialogOpen || state.modelDialogOpen) return
+  const base = state.configBase.trim()
+  if (!base) {
+    state.modelError = '请先填写接口地址'
+    return
+  }
+  if (!state.hasKey) {
+    state.modelError = '请先设置 API 密钥'
+    return
+  }
+  if (!hasIpc()) {
+    state.modelError = '面板通信不可用'
+    return
+  }
+  state.modelError = ''
+  state.modelOptions = []
+  state.modelTruncated = false
+  state.modelFetchBase = base
+  state.modelLoading = true
+  sendAi({ op: 'model_list', base_url: base })
+}
+
+export function closeModelDialog(): void {
+  state.modelDialogOpen = false
+  state.modelQuery = ''
+  state.modelSelected = ''
+}
+
+export function applyModelSelection(): void {
+  if (!state.modelDialogOpen || !state.modelSelected) return
+  const model = state.modelSelected
+  closeModelDialog()
+  setConfigModel(model)
+}
+
 export function openKeyDialog(): void {
+  if (state.modelLoading || state.modelDialogOpen) return
   if (!hasIpc()) {
     showToast('danger', '面板通信不可用')
     return

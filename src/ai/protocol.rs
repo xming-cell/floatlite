@@ -1,8 +1,10 @@
 use serde_json::{json, Value};
 
+use super::config::MAX_MODEL_CHARS;
 use super::history::{valid_id, Session, SessionSummary};
 
 pub(crate) const MAX_PROMPT_CHARS: usize = 200_000;
+pub(crate) const MAX_MODEL_LIST_ITEMS: usize = 2000;
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_KEY_CHARS: usize = 4096;
 const MAX_ERROR_CHARS: usize = 300;
@@ -40,6 +42,10 @@ pub(crate) enum AiRequest {
         model: String,
         key: Option<String>,
     },
+    ModelList {
+        base_url: String,
+    },
+    NewChat,
     KeyGet,
     KeyClear,
 }
@@ -92,6 +98,11 @@ impl std::fmt::Debug for AiRequest {
                 .field("model", model)
                 .field("key", &key.as_ref().map(|_| "[redacted]"))
                 .finish(),
+            AiRequest::ModelList { base_url } => f
+                .debug_struct("ModelList")
+                .field("base_url", base_url)
+                .finish(),
+            AiRequest::NewChat => f.write_str("NewChat"),
             AiRequest::KeyGet => f.write_str("KeyGet"),
             AiRequest::KeyClear => f.write_str("KeyClear"),
         }
@@ -126,6 +137,14 @@ pub(crate) struct TestResult {
     pub(crate) retry_after_seconds: Option<u64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ModelListResult {
+    pub(crate) ok: bool,
+    pub(crate) models: Vec<String>,
+    pub(crate) truncated: bool,
+    pub(crate) message: String,
+}
+
 /// 壳进程发给面板的 AI 事件。
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum AiEvent {
@@ -155,6 +174,7 @@ pub(crate) enum AiEvent {
         error: Option<UiError>,
     },
     TestResult(TestResult),
+    ModelListResult(ModelListResult),
     Key {
         key: Option<String>,
     },
@@ -213,6 +233,13 @@ impl std::fmt::Debug for AiEvent {
                 .field("error", error)
                 .finish(),
             AiEvent::TestResult(result) => f.debug_tuple("TestResult").field(result).finish(),
+            AiEvent::ModelListResult(result) => f
+                .debug_struct("ModelListResult")
+                .field("ok", &result.ok)
+                .field("models", &result.models.len())
+                .field("truncated", &result.truncated)
+                .field("message", &result.message)
+                .finish(),
             AiEvent::Key { key } => f
                 .debug_struct("Key")
                 .field("key", &key.as_ref().map(|_| "[redacted]"))
@@ -274,6 +301,10 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
             }
             value
         }
+        AiRequest::ModelList { base_url } => {
+            json!({ "op": "model_list", "base_url": base_url })
+        }
+        AiRequest::NewChat => json!({ "op": "new_chat" }),
         AiRequest::KeyGet => json!({ "op": "key_get" }),
         AiRequest::KeyClear => json!({ "op": "key_clear" }),
     }
@@ -365,6 +396,20 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
                     key,
                 }
             })
+        }
+        "model_list" => {
+            exact_keys(value, &["op", "base_url"])?;
+            let base_url = value.get("base_url")?.as_str()?;
+            if base_url.chars().count() > 2048 {
+                return None;
+            }
+            Some(AiRequest::ModelList {
+                base_url: base_url.to_string(),
+            })
+        }
+        "new_chat" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::NewChat)
         }
         "key_get" => {
             exact_keys(value, &["op"])?;
@@ -460,6 +505,13 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "message": result.message,
             "action": result.action,
             "retry_after_seconds": result.retry_after_seconds,
+        }),
+        AiEvent::ModelListResult(result) => json!({
+            "type": "model_list_result",
+            "ok": result.ok,
+            "models": result.models,
+            "truncated": result.truncated,
+            "message": result.message,
         }),
         AiEvent::Key { key } => json!({
             "type": "key",
@@ -613,6 +665,34 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 message: value.get("message")?.as_str()?.to_string(),
                 action,
                 retry_after_seconds,
+            }))
+        }
+        "model_list_result" => {
+            exact_keys(value, &["type", "ok", "models", "truncated", "message"])?;
+            let raw_models = value.get("models")?.as_array()?;
+            if raw_models.len() > MAX_MODEL_LIST_ITEMS {
+                return None;
+            }
+            let mut models = Vec::with_capacity(raw_models.len());
+            for raw in raw_models {
+                let id = raw.as_str()?;
+                if id.is_empty()
+                    || id.chars().count() > MAX_MODEL_CHARS
+                    || id.chars().any(|c| c.is_control())
+                {
+                    return None;
+                }
+                models.push(id.to_string());
+            }
+            let message = value.get("message")?.as_str()?;
+            if message.chars().count() > MAX_ERROR_CHARS {
+                return None;
+            }
+            Some(AiEvent::ModelListResult(ModelListResult {
+                ok: value.get("ok")?.as_bool()?,
+                models,
+                truncated: value.get("truncated")?.as_bool()?,
+                message: message.to_string(),
             }))
         }
         "key" => {
@@ -806,6 +886,10 @@ mod tests {
                 model: "m".into(),
                 key: None,
             },
+            AiRequest::ModelList {
+                base_url: "https://a".into(),
+            },
+            AiRequest::NewChat,
             AiRequest::KeyGet,
             AiRequest::KeyClear,
         ];
@@ -877,6 +961,12 @@ mod tests {
                 action: None,
                 retry_after_seconds: None,
             }),
+            AiEvent::ModelListResult(ModelListResult {
+                ok: true,
+                models: vec!["gpt-4.1".into(), "gpt-4.1-mini".into()],
+                truncated: true,
+                message: "已获取 2 个模型".into(),
+            }),
             AiEvent::Key {
                 key: Some("secret".into()),
             },
@@ -902,6 +992,9 @@ mod tests {
             json!({ "op": "send", "text": "hi", "session_id": "../x" }),
             json!({ "op": "history_get", "session_id": 1 }),
             json!({ "op": "config_save", "base_url": "a", "model": "m", "key": 1 }),
+            json!({ "op": "model_list" }),
+            json!({ "op": "model_list", "base_url": "https://a", "key": "x" }),
+            json!({ "op": "new_chat", "extra": 1 }),
         ] {
             assert_eq!(decode_request(&value), None, "{value}");
         }
@@ -912,6 +1005,8 @@ mod tests {
             json!({ "type": "chat_state", "session_id": "s", "state": "bogus", "error": null }),
             json!({ "type": "key" }),
             json!({ "type": "error", "op": "x", "message": "y", "extra": 1 }),
+            json!({ "type": "model_list_result", "ok": true, "models": [1], "truncated": false, "message": "" }),
+            json!({ "type": "model_list_result", "ok": true, "models": ["m"], "truncated": false }),
         ] {
             assert_eq!(decode_event(&value), None, "{value}");
         }
