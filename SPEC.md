@@ -114,5 +114,6 @@
 | 12 | 通过 | `005-wrap-region-drag.png` / `005-wrap-region-drag.gif` / `005-wrap-region-recording-mid.png` / `005-wrap-region-recording-end.png`：拖动新建中仅显示虚线框，松手后显示 600×400 标签、8 把手与复制 / 取消 / 确认工具条；整体移动与右下把手缩放录屏 74 帧未见闪烁；确认后恢复面板并出现裁剪图待发缩略图。 |
 | 13 | 通过 | 共享屏幕点击→附件送达 12:32:40.608→40.985 = 377 ms（同方案前一次 329 ms，基线 651 ms）；`bitblt 107 ms / copy 11 ms`、`grabbed 120 ms (+258)`、`encoded 56 ms`、`panel shown 54 ms`；`005-wrap-share-pending.png` 显示 2560×1600 待发缩略图。 |
 | 14 | 通过 | 完整 `scripts/check.ps1` → 85 tests passed / `CHECK OK`；`src/ui/region.rs` 新增 4 个手动选区 / 命中 / 确认单测。 |
+| 15 | 通过 | 回归修复（2026-12-18）：选区缩放预览与选区外暗化背景同 Y 对齐；顶部 600×300 → 600×500 只扩展选区范围，不再把源底部内容搬进选区。`005-preview-fixed-600x300.png`、`005-preview-fixed-600x500.png`；完整 `scripts/check.ps1` → 86 tests passed / `CHECK OK`。 |
 
 收尾实现：选区初始无选区且确认 / 复制需有选区；`BackBuffer` 离屏双缓冲 + 单次整窗 BitBlt；PNG `Fast + Up` 编码；`CAPTURE_DELAY_MS=120` 并保留 `CAPTUREBLT`。

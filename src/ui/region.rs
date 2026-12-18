@@ -376,6 +376,13 @@ fn crop_selection(image: &CapturedImage, sel: Option<Sel>) -> Option<CapturedIma
     image.crop(sel.x, sel.y, sel.w, sel.h)
 }
 
+/// GDI 的 `StretchDIBits` 对 top-down DIB（`biHeight < 0`）的 `YSrc` 仍从图像底边向上计数，
+/// 但源数据行本身仍按 top-down 顺序读取。因此要让选区内显示原图 [sel.y, sel.y + sel.h] 这一段，
+/// 传给 `StretchDIBits` 的源 Y 必须是 `h - sel.y - sel.h`；目标 Y 仍按 top-down 使用 `sel.y`。
+fn preview_source_y(image_height: i32, sel: Sel) -> i32 {
+    image_height - sel.y - sel.h
+}
+
 fn hit_target(sel: Option<Sel>, screen_w: i32, screen_h: i32, x: i32, y: i32) -> HitTarget {
     let Some(sel) = sel else {
         return HitTarget::New;
@@ -891,7 +898,7 @@ fn paint(hwnd: HWND) {
                         sel.w,
                         sel.h,
                         sel.x,
-                        sel.y,
+                        preview_source_y(h, sel),
                         sel.w,
                         sel.h,
                         Some(state.image.bgra.as_ptr().cast()),
@@ -1114,5 +1121,33 @@ mod tests {
         };
         let cropped = crop_selection(&image, Some(sel)).unwrap();
         assert_eq!((cropped.width, cropped.height), (2, 2));
+    }
+
+    #[test]
+    fn preview_source_y_maps_top_down_selection_from_bottom_origin() {
+        assert_eq!(
+            preview_source_y(
+                1600,
+                Sel {
+                    x: 900,
+                    y: 370,
+                    w: 900,
+                    h: 300,
+                }
+            ),
+            930
+        );
+        assert_eq!(
+            preview_source_y(
+                1600,
+                Sel {
+                    x: 0,
+                    y: 0,
+                    w: 2560,
+                    h: 1600,
+                }
+            ),
+            0
+        );
     }
 }

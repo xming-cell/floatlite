@@ -215,3 +215,8 @@
 - **PNG 编码选型**：`image` 0.25 默认 `Fast + Adaptive`，2560×1600 合成图约 205 ms。`src/imaging.rs` 改为 `PngEncoder::new_with_quality(..., CompressionType::Fast, FilterType::Up)`，合成图约 26 ms、实拍抓屏 54–56 ms（PNG ~1.12 MB，体积可接受）；`FilterType::None` 虽约 72 ms 但体积暴涨到 ~16 MB，`Fast+Sub` 体积 ~3.9 MB 且未更快，故不选。
 - **测试进程名与隔离**：`scripts/test-launch.ps1` 只检查名为 `floatlite` 的进程，测试 exe 必须命名为 `floatlite.exe` 且置于独立目录再用 `-ExePath` 启动；若复制成 `floatlite-baseline.exe`，单实例守卫与进程检查都会漏。清理测试残留用 `Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'floatlite*' } | Stop-Process -Force`。隔离目录为 `%TEMP%\FloatLite-test\FloatLite`，默认每次启动重建。
 - **Windows-MCP 自动化细节**：`mcp__windows__Wait` 的 `duration` 必须为整数秒（0.5 会报 validation error）；拖拽用 `Move` 的 `from_loc + loc + drag`；`Screenshot` 的 `save_path` 保存返回的预览尺寸（如 1728×1080）而非原始 2560×1600，需要原始像素时另行处理。要验证动效（是否闪烁），静态截图不够，可用 Pillow `ImageGrab` + ctypes 鼠标模拟录 GIF（注意 DPI-aware）。
+
+## 2026-12-18 · 005 收尾回归排障记录（top-down DIB 的 YSrc / 并行隔离测试）
+
+- **选区缩放时预览显示错误纵向 band**：`StretchDIBits` 对 top-down DIB（`biHeight<0`）只会按 top-down 画目标行，`XSrc/YSrc` 仍以底边为原点；`src/ui/region.rs` 之前选区源 Y 传 `sel.y`，实际取源 `[h - sel.y - sel.h, h - sel.y)`，导致选区内容错误纵向平移，观感像「首次画面按比例放大缩小」。修复：`preview_source_y(h, sel) = h - sel.y - sel.h` 只用于选区源 Y，目标 Y 仍 `sel.y`；整幅 dimmed 不受影响。排查可用 16×10 小图 ctypes 探针稳定复现；单测 `preview_source_y_maps_top_down_selection_from_bottom_origin`。
+- **已有 dev 实例时的 release 隔离验证**：`scripts/test-launch.ps1` 会拒绝任何名为 `floatlite` 的进程。不要为此关闭用户正在调试的实例；复制 `target\release\floatlite.exe` 并把唯一字符串 `Local\FloatLite.Shell` 等长替换为独立互斥名（如 `Local\FloatLite.Test1`）作为临时副本，再用 `-NoLaunch -ExePath <副本>` 准备独立数据目录并设 `LOCALAPPDATA` 启动；测试后停止副本进程并确认用户实例仍存活，临时副本不要入库。

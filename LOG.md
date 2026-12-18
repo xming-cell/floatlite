@@ -383,3 +383,12 @@
 - 遗留：
   - 台账现存：0001（open）、0011 / 0012 / 0013 / 0017（deferred）；0014 / 0015 / 0016 已解决删除。
   - 多显示器不同缩放 / HDR / 受保护内容仍未验证（GDI BitBlt 边界）；100% DPI 实机缩放仍待验；共享屏幕已 ~0.33–0.38 s，暂不继续压缩。下一片候选 006（全系统划词）。
+
+## 2026-12-18 · 005 收尾回归：选区缩放预览显示错误纵向内容
+
+- 用时：约 15 分钟（定位根因、修复、单测 / 门禁、release 真机验证、文档与提交）。
+- 问题：005 收尾后用户报告（20:45）：首次框选后调整选区大小时，选区内部显示的不是当前框选范围，而是首次画面按比例缩放的内容。
+- 根因：`src/ui/region.rs` 的 `paint()` 对选区重绘时把 `StretchDIBits` 的源 Y 设为 `sel.y`。抓屏位图是 top-down DIB（`biHeight<0`），GDI 的 `XSrc/YSrc` 仍从 DIB 底边计数，实际取到源 y = `[h - sel.y - sel.h, h - sel.y)`；目标坐标则按 top-down 正确，尺寸不变，所以表现成选区画面错误纵向平移 / 缩放。X 坐标正常。
+- 修复：新增 `preview_source_y(image_height, sel) = image_height - sel.y - sel.h`，仅替换选区那次 `StretchDIBits` 的源 Y（目标 Y 仍 `sel.y`，面积不变）；整幅 dimmed 全图绘制不受影响。新增 `preview_source_y_maps_top_down_selection_from_bottom_origin` 单测。
+- 证据：完整 `scripts/check.ps1` → 86 tests passed / `CHECK OK`。release 隔离实测（2560×1600@150%；未关闭用户 debug 实例：使用仅把唯一字符串 `Local\FloatLite.Shell` 等长替换为 `Local\FloatLite.Test1` 的 release 临时副本，按 D025 准备独立数据目录；临时副本不在仓库）：顶部 600×300 选区显示「轨迹 / 上下文」「已同步…」「隔离测试实例…」，拖底边扩为 600×500 后正确新增「新会话」「把问题写在这里。」；选区内画面与选区外暗化背景同 Y 对齐，缩放只改变范围。原始截图 `docs/shots/005-preview-fixed-600x300.png`、`005-preview-fixed-600x500.png`。
+- 教训：GDI `StretchDIBits` 的 top-down DIB 只改变目标行方向，源坐标原点仍在底边；新增源 / 目标矩形绘制后必须核对预览与底色同坐标对齐，不能只测最终裁剪结果。
