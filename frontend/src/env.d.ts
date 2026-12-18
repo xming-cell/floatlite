@@ -11,6 +11,8 @@ interface Window {
   ipc?: { postMessage: (message: string) => void }
   /** Rust 通过 evaluate_script 回调的入口，由 App.vue 注册；AI 事件为对象，ping 回包为字符串。 */
   __floatliteReceive?: (message: unknown) => void
+  /** Rust 通过 evaluate_script 触发的轻量提示，由 App.vue 注册。 */
+  __floatliteToast?: (message: string, level?: 'info' | 'error' | 'success') => void
   /** 面板子进程显示窗口后通知页面退出骨架屏，切到界面。 */
   __floatliteShown?: () => void
 }

@@ -1,8 +1,10 @@
 mod ai;
 mod app;
+mod capture;
 mod cli;
 mod core;
 mod events;
+mod imaging;
 mod logging;
 mod panel_child;
 mod panel_host;

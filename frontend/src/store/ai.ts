@@ -1,9 +1,19 @@
 import { reactive } from 'vue'
 import { copyText } from '../lib/clipboard'
-import { isAiEvent, sendAi, hasIpc } from '../lib/ai'
-import type { AiRequest, ChatStatus, ModelListResult, Session, SessionSummary, TestResult, UiError, View } from '../lib/ai'
+import { isAiEvent, sendAi, hasIpc, sendCommand } from '../lib/ai'
+import type {
+  AiRequest,
+  ChatStatus,
+  ImageAttachment,
+  ModelListResult,
+  Session,
+  SessionSummary,
+  TestResult,
+  UiError,
+  View,
+} from '../lib/ai'
 
-export type ToastKind = 'success' | 'danger' | 'warn'
+export type ToastKind = 'success' | 'danger' | 'warn' | 'info'
 export interface Toast { kind: ToastKind; text: string }
 export type ChatErrorKind = 'send' | 'generate' | null
 
@@ -31,6 +41,7 @@ export interface AiState {
   clearConfirm: boolean
   historyClearing: boolean
   draft: string
+  pendingImage: ImageAttachment | null
   pendingSendText: string | null
   failedSendText: string | null
   sendPending: boolean
@@ -88,6 +99,7 @@ export const state = reactive<AiState>({
   clearConfirm: false,
   historyClearing: false,
   draft: '',
+  pendingImage: null,
   pendingSendText: null,
   failedSendText: null,
   sendPending: false,
@@ -141,6 +153,12 @@ export function showToast(kind: ToastKind, text: string): void {
   }, 2400)
 }
 
+function noticeKind(level: 'info' | 'error' | 'success'): ToastKind {
+  if (level === 'error') return 'danger'
+  if (level === 'success') return 'success'
+  return 'info'
+}
+
 function setChatError(error: UiError | null, kind: ChatErrorKind): void {
   clearRetryTimer()
   state.chatError = error
@@ -183,6 +201,7 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
   state.hasKey = event.has_key
   state.baseUrl = event.base_url
   state.model = event.model
+  state.pendingImage = event.pending_attachment ?? null
   if (!state.configDirty || wasSaving || wasKeySaving) {
     state.configBase = event.base_url
     state.configModel = event.model
@@ -457,6 +476,12 @@ export function handleAiMessage(value: unknown): boolean {
     case 'chat_state':
       applyChatState(value)
       break
+    case 'attachment':
+      state.pendingImage = value.attachment
+      break
+    case 'notice':
+      showToast(noticeKind(value.level), value.message)
+      break
     case 'test_result':
       applyTestResult({
         ok: value.ok,
@@ -569,6 +594,7 @@ export function newChat(): void {
   state.sendPending = false
   state.regeneratePending = false
   state.draft = ''
+  state.pendingImage = null
   state.pendingOpenSessionId = null
   state.sessionOpenPending = false
   if (hasIpc()) sendAi({ op: 'new_chat' })
@@ -577,7 +603,8 @@ export function newChat(): void {
 
 export function sendMessage(text: string): void {
   const content = text.trim()
-  if (!content || state.sendPending || state.regeneratePending) return
+  const attachment = state.pendingImage
+  if ((!content && !attachment) || state.sendPending || state.regeneratePending) return
   if (state.activeSessionId !== null) return
   if (!hasIpc()) {
     showToast('danger', '面板通信不可用')
@@ -587,15 +614,62 @@ export function sendMessage(text: string): void {
     openConfig('请先完成 AI 配置（接口地址、模型和密钥）')
     return
   }
-  state.pendingSendText = content
+  const messageText = content || '解释图片'
+  state.pendingSendText = messageText
   state.failedSendText = null
   state.sendPending = true
   state.draft = ''
   setChatError(null, null)
-  const request: AiRequest = state.session
-    ? { op: 'send', text: content, session_id: state.session.id }
-    : { op: 'send', text: content }
+  const request: AiRequest = {
+    op: 'send',
+    text: messageText,
+    ...(state.session ? { session_id: state.session.id } : {}),
+    ...(attachment ? { attachment_id: attachment.id } : {}),
+  }
   sendAi(request)
+}
+
+export function sendExplainImage(): void {
+  if (!state.pendingImage) return
+  sendMessage('解释图片')
+}
+
+function sendShellCommand(payload: Record<string, unknown>): boolean {
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return false
+  }
+  return sendCommand(payload)
+}
+
+export function requestUpload(): void {
+  if (state.sendPending || state.regeneratePending || state.activeSessionId !== null) return
+  sendShellCommand({ cmd: 'upload' })
+}
+
+export function requestCapture(): void {
+  if (state.sendPending || state.regeneratePending || state.activeSessionId !== null) return
+  sendShellCommand({ cmd: 'capture' })
+}
+
+export function requestShareScreen(): void {
+  if (state.sendPending || state.regeneratePending || state.activeSessionId !== null) return
+  sendShellCommand({ cmd: 'share_screen' })
+}
+
+export function saveMessageImage(sessionId: string, index: number): void {
+  if (!sessionId) return
+  sendShellCommand({ cmd: 'save_image', session_id: sessionId, index })
+}
+
+export function clearAttachment(): void {
+  if (state.sendPending || state.regeneratePending || state.activeSessionId !== null) return
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  state.pendingImage = null
+  sendAi({ op: 'attachment_clear' })
 }
 
 export function stopGeneration(): void {
@@ -649,7 +723,7 @@ export function runChatErrorAction(): void {
   if (action.includes('重试')) {
     if (state.chatErrorKind === 'send') {
       const content = state.draft.trim() || state.failedSendText || ''
-      if (content) sendMessage(content)
+      if (content || state.pendingImage) sendMessage(content)
     } else {
       regenerate()
     }

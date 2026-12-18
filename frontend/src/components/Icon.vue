@@ -66,6 +66,11 @@ defineProps<{ name: string }>()
       <path d="M8 20H5a1 1 0 0 1-1-1v-3" />
       <circle cx="12" cy="12" r="2.5" />
     </template>
+    <template v-else-if="name === 'screen'">
+      <rect x="3" y="4.5" width="18" height="12" rx="2" />
+      <path d="M8 20h8" />
+      <path d="M12 16.5V20" />
+    </template>
     <template v-else-if="name === 'lock'">
       <rect x="5" y="10" width="14" height="10" rx="2" />
       <path d="M8 10V7a4 4 0 0 1 8 0v3" />

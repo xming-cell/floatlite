@@ -1,7 +1,7 @@
 //! 悬浮球几何与像素绘制（纯函数，无 Win32 依赖，便于单测）。
 //!
 //! 视觉基线来自 `frontend/design/screens/native.html` §04 与 `tokens.css`：
-//! 64 逻辑 px 松石圆 + 白色气泡，五种状态（静息/悬停/按下/拖动/展开）。
+//! 64 逻辑 px 松石圆 + 白色双气泡（改版应用图标徽标），五种状态（静息/悬停/按下/拖动/展开）。
 //! 窗口比可见圆大一圈透明边距，用来容纳 CSS box-shadow 与展开环；
 //! 透明区域通过命中测试透传给下层窗口。
 
@@ -404,21 +404,43 @@ fn lerp_color(from: [f32; 3], to: [f32; 3], factor: f32) -> (f32, f32, f32) {
     )
 }
 
-/// SVG path `M4 4h16v12.5h-8.6L7 20.5v-4H4z`（viewBox 24×24，绘制 58 逻辑 px 居中）。
+/// 双气泡徽标（viewBox 24×24，绘制 58 逻辑 px 居中）：右上小气泡 + 左下主气泡，
+/// 主气泡外扩 1.12 倍作为松石色分隔缝。几何与 `scripts/gen_icon.py` 的
+/// double-bubble 变体一致（小气泡 transform(15.0, 2.2, 0.40)，主气泡
+/// transform(2.8, 7.6, 0.80) 再按质心外扩 1.12）。
 fn bubble_contains(local_x: f32, local_y: f32) -> bool {
-    const POINTS: [(f32, f32); 7] = [
-        (4.0, 4.0),
-        (20.0, 4.0),
-        (20.0, 16.5),
-        (11.4, 16.5),
-        (7.0, 20.5),
-        (7.0, 16.5),
-        (4.0, 16.5),
+    const SMALL: [(f32, f32); 7] = [
+        (15.0, 2.2),
+        (21.4, 2.2),
+        (21.4, 7.2),
+        (17.96, 7.2),
+        (16.2, 8.8),
+        (16.2, 7.2),
+        (15.0, 7.2),
+    ];
+    const FRONT: [(f32, f32); 7] = [
+        (2.8, 7.6),
+        (15.6, 7.6),
+        (15.6, 17.6),
+        (8.72, 17.6),
+        (5.2, 20.8),
+        (5.2, 17.6),
+        (2.8, 17.6),
+    ];
+    const FRONT_EXPANDED: [(f32, f32); 7] = [
+        (2.177, 6.825),
+        (16.513, 6.825),
+        (16.513, 18.025),
+        (8.808, 18.025),
+        (4.865, 21.609),
+        (4.865, 18.025),
+        (2.177, 18.025),
     ];
     let scale = SVG_DRAW_LOGICAL / SVG_VIEWBOX;
     let vx = (local_x - SVG_INSET_LOGICAL) / scale;
     let vy = (local_y - SVG_INSET_LOGICAL) / scale;
-    point_in_polygon(vx, vy, &POINTS)
+    point_in_polygon(vx, vy, &FRONT)
+        || (point_in_polygon(vx, vy, &SMALL) && !point_in_polygon(vx, vy, &FRONT_EXPANDED))
 }
 
 fn point_in_polygon(x: f32, y: f32, points: &[(f32, f32)]) -> bool {
@@ -537,6 +559,19 @@ mod tests {
         assert!(
             (240..250).contains(&pressed_red),
             "pressed red={pressed_red}"
+        );
+        // 右上小气泡也应为白色，且与主气泡之间留有松石色分隔缝。
+        let small_bubble = (60 * window + 94) as usize;
+        assert_eq!(idle[small_bubble], 0xffff_ffff);
+        let gap = (68 * window + 90) as usize;
+        let (red, green, blue) = (
+            channel(idle[gap], 16),
+            channel(idle[gap], 8),
+            channel(idle[gap], 0),
+        );
+        assert!(
+            green > blue && blue > red,
+            "分隔缝应为松石色: {red},{green},{blue}"
         );
     }
 

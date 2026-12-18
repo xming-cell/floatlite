@@ -12,6 +12,7 @@ import {
   cancelClearHistory,
   closeKeyDialog,
   closeModelDialog,
+  showToast,
 } from './store/ai'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
@@ -129,6 +130,9 @@ onMounted(() => {
   window.__floatliteReceive = (message: unknown) => {
     if (message && typeof message === 'object') handleAiMessage(message)
   }
+  window.__floatliteToast = (message: string, level?: 'info' | 'error' | 'success') => {
+    showToast(level === 'error' ? 'danger' : level === 'success' ? 'success' : 'info', message)
+  }
   window.__floatliteShown = () => markShown()
   window.addEventListener('keydown', onKeydown)
   // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
@@ -148,6 +152,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('keydown', onKeydown)
   delete window.__floatliteReceive
+  delete window.__floatliteToast
   delete window.__floatliteShown
 })
 </script>

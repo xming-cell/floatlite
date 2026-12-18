@@ -323,3 +323,29 @@
 - 遗留：
   - 台账仅剩 ISSUE-0001（打开面板内存仍以 WebView2 为主，open，D019 保留方案）与 ISSUE-0011（通用符号计算按需 worker，deferred）；0002 已接受现状，0008 字段确认，0003–0007 已解决。
   - 未做 100% DPI 实机缩放验证（0007 遗留）。下一片仍为 005（截图 / OCR / 本地 ASR 与 LLM worker）。
+
+## 2026-12-18 · 005 图片附件与截图提问
+
+- 用时：未精确计时（2026-12-18 当日：重定需求与回退旧 005、实现、release 真机验收、收尾；本地 mock 测试配置备份时间 16:27）。
+- 结果：完成，tag `slice-005`。旧版 005（全局截图热键 / 原生截图动作条 / OCR / 一次性翻译 / 本地 ASR 与 LLM worker）整体回退；按用户重定的豆包式流程完成图片附件与截图提问，并修复收尾中发现的「历史图片缺失静默降级纯文本」。真机验收 10 项全部通过，门禁 81 tests passed / `CHECK OK`。
+- 决策：D024（005 范围重定、悬浮球双气泡、上传 / 保存对话框在 `--panel` 子进程、GDI 抓屏、缺图明确报错、OCR/ASR 转 issue）。
+- 交付：
+  - Rust：新增 `src/imaging.rs`（png/jpg/webp/bmp 解码、统一 PNG、缩略图、16 MB / 16000 px 校验、data URL）、`src/capture.rs`（虚拟屏幕并集 GDI BitBlt + CF_DIB）、`src/ui/region.rs`（选区分层窗：8 把手 / 拖动 / 新建选区 / 尺寸标签 / 工具条 / Enter / Esc）；`src/ai/engine.rs` 内存待发图片、`build_chat_body` 注入 image_url 且缺图报错、send 绑定图片并落盘；`src/ai/history.rs` 消息 image 元数据、图片路径、删除 / 清空清图；`src/ai/protocol.rs`、`src/core/{ipc,protocol}.rs` 附件 / notice / 上传 / 共享 / 保存命令与严格校验；`src/app.rs` 隐藏恢复与截图调度；`src/panel_child.rs` 原生上传 / 保存对话框；`src/core/geometry.rs` 悬浮球双气泡；依赖 `base64`、`image`（png/jpeg/webp/bmp）与 Win32 对话框 / 数据交换 features。
+  - 前端：`ChatView.vue` 输入框「+」三项菜单、待发缩略图 +「解释图片 →」+ 移除、用户消息图片 +「保存图片」；`store/ai.ts` 待发附件 / 发送绑定 / 默认「解释图片」/ notice；`App.vue` 事件接入；`lib/ai.ts` 类型与协议。
+  - 图标：悬浮球改为松石圆 + 白色双气泡（主气泡 + 右上小气泡，与应用图标同构；64 逻辑 px / 五态不变）；界面 `.mark` 仍单气泡；收尾时发现并修正「历史图片缺失静默降级纯文本」的问题。
+  - 文档：`SPEC.md` 验收记录与偏差、`SLICES.md`、`README.md`、`AGENTS.md`、`frontend/design/README.md`、`docs/decision-log.md` D024、`TROUBLESHOOTING.md` 005 实测坑、`docs/issues/0012-ocr-translate-actions.md` / `0013-local-asr-llm-worker.md` 与索引；新增 release 证据 `docs/shots/005-*.png`（20 张）。
+- 实测证据（2026-12-18，release，2560×1600@150%，本地 mock 127.0.0.1:8765 + 备份后替换测试 config；收尾已按字节恢复真实 config、停止 mock 与 release 进程）：
+  - 「+」三项菜单、外部点击 / Esc 关闭；上传 200×142 JPEG → 缩略图 +「解释图片 →」→ 发送，mock 请求含 image_url，历史 `msg-4.png` 与 image 元数据存在；共享屏幕抓 2560×1600 直接成待发；区域截图 279×198 / 222×223、8 把手 / 整体拖动 / 新选区 / 尺寸标签；复制写 CF_DIB 且不附加（PIL 读回 1536×960），Esc 取消；确认后恢复面板并保留输入草稿与待发缩略图（`005-draft-kept.png`）。
+  - 发送后 mock 返回「模拟回复：已收到图片。」；追问第二条请求仍带同一 image_url（len 12242）且不重复上传；保存图片对话框默认 `floatlite.png`，写出文件 SHA-256 `16BDC28FD5CF41B1CEDDAA6CB6AD6C3D2E1F7368C966DE65E10D9E94634EB01F` 与 `history\images\<session>\msg-0.png` 一致；重开会话显示图片（`005-history.png`）；删除会话 / 清空历史后对应 JSON 与 `history\images\<session>\` 均不存在（文件核对）；整体重启后历史列表与旧会话可读；悬浮球重启截图 `005-restart-orb.png` 为双气泡。
+  - 内存（`scripts/mem.ps1`）：空闲壳 1 进程 WS 11.53 / Private 1.71 MB；面板打开 8 进程 WS 483.89 / Private 238.42 MB；共享屏幕截图后 WS 422.92 / Private 251.74 MB；关闭面板挂起 3 s 后 WS 408.25 / Private 250.25 MB。
+  - 门禁：完整 `scripts/check.ps1 -SkipInstall` → 前端 typecheck + 单文件构建（dist/index.html 274.50 kB / gzip 95.53 kB）、cargo fmt、clippy、81 tests passed、release 构建通过，输出 `CHECK OK`（exit 0）。
+- 教训 / 新坑：
+  1. 自动化坐标：Windows-MCP 截图是 1728×1080 预览，需 ×1.481481 转物理；WebView2 面板用 UIA Snapshot（`use_ui_tree:true`）直接拿按钮物理坐标更稳；选区覆盖窗不一定拿到键盘焦点，Enter 可能发给别的窗口，点「确认」并看 `capture: confirmed` 日志。
+  2. PowerShell 5.1 `Set-Content -Encoding UTF8` 写配置会带 BOM，配置被当成无配置；用 `[IO.File]::WriteAllText` + 无 BOM UTF8，并且测试前备份真实配置、收尾按字节恢复。
+  3. 文件对话框放在 `--panel` 子进程（owner 与面板同进程），上传经 base64 行 JSON 传壳、壳解码校验；保存由子进程读 HistoryStore 后写出；不要把对话框和磁盘读写散回壳侧。
+  4. 历史消息带 image 但原图缺失时必须报错，不能静默降级纯文本；`build_chat_body` 返回 Result 并保留单测断言。
+  5. GDI BitBlt 仅解决本片最小需求；HDR / 受保护内容 / 多显示器不同缩放未验证，后续视需要换 WGC（记 ISSUE / SPEC 偏差）。
+- 遗留：
+  - 台账：ISSUE-0001（打开面板内存仍以 WebView2 为主，open）；ISSUE-0011（SymPy 类按需 worker）、0012（OCR / 一次性翻译 / 截图动作条）、0013（本地 ASR / LLM worker）均 deferred；旧 0003–0010 已解决。旧 005 的 OCR / ASR 等不在本片。
+  - 未做：非法 / 超大上传 UI 实拍（仅单测）；重新生成带图单独真机回归（与追问共用 build_chat_body）；多显示器不同缩放 / HDR / 受保护窗口；桌面快捷方式（本机无，用户「桌面图标」按悬浮球解释）；100% DPI 实机缩放仍待验。下一片候选为 006（全系统划词）。
+  - 工作区保留用户侧 `.gitattributes` 未提交改动，未纳入本片提交。

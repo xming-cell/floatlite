@@ -20,6 +20,9 @@ const SESSION_KEYS: [&str; 6] = [
     "messages",
 ];
 const MESSAGE_KEYS: [&str; 4] = ["role", "content", "status", "created_at"];
+const IMAGE_KEYS: [&str; 4] = ["file", "width", "height", "thumbnail"];
+pub(crate) const MAX_IMAGE_DIMENSION: u32 = 16_000;
+pub(crate) const MAX_IMAGE_THUMBNAIL_CHARS: usize = 2_000_000;
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -81,6 +84,17 @@ pub(crate) struct Message {
     pub(crate) content: String,
     pub(crate) status: MessageStatus,
     pub(crate) created_at: u64,
+    /// 用户消息附带的图片元数据；图片本体另存于 history/images/<session_id>/<file>。
+    pub(crate) image: Option<ImageMeta>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ImageMeta {
+    pub(crate) file: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    /// 小尺寸 data URL，供重开历史时直接显示缩略图。
+    pub(crate) thumbnail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,12 +144,24 @@ impl Session {
             "title": self.title,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
-            "messages": self.messages.iter().map(|message| json!({
-                "role": message.role.as_str(),
-                "content": message.content,
-                "status": message.status.as_str(),
-                "created_at": message.created_at,
-            })).collect::<Vec<_>>(),
+            "messages": self.messages.iter().map(|message| {
+                let image = match &message.image {
+                    Some(image) => json!({
+                        "file": image.file,
+                        "width": image.width,
+                        "height": image.height,
+                        "thumbnail": image.thumbnail,
+                    }),
+                    None => Value::Null,
+                };
+                json!({
+                    "role": message.role.as_str(),
+                    "content": message.content,
+                    "status": message.status.as_str(),
+                    "created_at": message.created_at,
+                    "image": image,
+                })
+            }).collect::<Vec<_>>(),
         })
     }
 
@@ -168,7 +194,7 @@ impl Session {
         let mut messages = Vec::with_capacity(raw_messages.len());
         for raw in raw_messages {
             let message = raw.as_object()?;
-            if !has_exact_keys(message, &MESSAGE_KEYS) {
+            if !has_allowed_keys(message, &MESSAGE_KEYS, &["image"]) {
                 return None;
             }
             let role = Role::parse(raw.get("role")?.as_str()?)?;
@@ -180,11 +206,49 @@ impl Session {
             if content.chars().count() > MAX_CONTENT_CHARS {
                 return None;
             }
+            let image = match raw.get("image") {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let object = value.as_object()?;
+                    if !has_exact_keys(object, &IMAGE_KEYS) {
+                        return None;
+                    }
+                    let file = object.get("file")?.as_str()?;
+                    if !valid_image_file(file) {
+                        return None;
+                    }
+                    let width = object.get("width")?.as_u64()?;
+                    let height = object.get("height")?.as_u64()?;
+                    if width == 0
+                        || height == 0
+                        || width > u64::from(MAX_IMAGE_DIMENSION)
+                        || height > u64::from(MAX_IMAGE_DIMENSION)
+                    {
+                        return None;
+                    }
+                    let thumbnail = object.get("thumbnail")?.as_str()?;
+                    if !thumbnail.starts_with("data:image/")
+                        || thumbnail.chars().count() > MAX_IMAGE_THUMBNAIL_CHARS
+                    {
+                        return None;
+                    }
+                    Some(ImageMeta {
+                        file: file.to_string(),
+                        width: width as u32,
+                        height: height as u32,
+                        thumbnail: thumbnail.to_string(),
+                    })
+                }
+            };
+            if role != Role::User && image.is_some() {
+                return None;
+            }
             messages.push(Message {
                 role,
                 content: content.to_string(),
                 status,
                 created_at: raw.get("created_at")?.as_u64()?,
+                image,
             });
         }
         Some(Self {
@@ -204,6 +268,21 @@ impl Session {
 
 fn has_exact_keys(object: &serde_json::Map<String, Value>, expected: &[&str]) -> bool {
     object.len() == expected.len() && expected.iter().all(|key| object.contains_key(*key))
+}
+
+fn has_allowed_keys(
+    object: &serde_json::Map<String, Value>,
+    required: &[&str],
+    optional: &[&str],
+) -> bool {
+    required.iter().all(|key| object.contains_key(*key))
+        && object
+            .keys()
+            .all(|key| required.contains(&key.as_str()) || optional.contains(&key.as_str()))
+}
+
+pub(crate) fn valid_image_file(file: &str) -> bool {
+    file.strip_suffix(".png").is_some_and(valid_id)
 }
 
 pub(crate) fn valid_id(id: &str) -> bool {
@@ -378,11 +457,18 @@ impl HistoryStore {
         if !valid_id(id) {
             return Err("无效的会话 ID".to_string());
         }
-        match fs::remove_file(self.path_for(id)) {
-            Ok(()) => Ok(true),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(err) => Err(format!("删除会话失败：{err}")),
-        }
+        let removed_file = match fs::remove_file(self.path_for(id)) {
+            Ok(()) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => return Err(format!("删除会话失败：{err}")),
+        };
+        let images = self.images_dir(id);
+        let removed_images = match fs::remove_dir_all(&images) {
+            Ok(()) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => return Err(format!("删除会话图片失败：{err}")),
+        };
+        Ok(removed_file || removed_images)
     }
 
     pub(crate) fn clear(&self) -> Result<usize, String> {
@@ -408,9 +494,66 @@ impl HistoryStore {
                 }
             }
         }
+        if let Err(err) = fs::remove_dir_all(self.dir.join("images")) {
+            if err.kind() != std::io::ErrorKind::NotFound && first_error.is_none() {
+                first_error = Some(format!("删除历史图片目录失败：{err}"));
+            }
+        }
         match first_error {
             Some(err) => Err(err),
             None => Ok(removed),
+        }
+    }
+
+    pub(crate) fn images_dir(&self, session_id: &str) -> PathBuf {
+        self.dir.join("images").join(session_id)
+    }
+
+    pub(crate) fn image_path(&self, session_id: &str, file: &str) -> Option<PathBuf> {
+        if !valid_id(session_id) || !valid_image_file(file) {
+            return None;
+        }
+        Some(self.images_dir(session_id).join(file))
+    }
+
+    pub(crate) fn save_image(
+        &self,
+        session_id: &str,
+        file: &str,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let path = self
+            .image_path(session_id, file)
+            .ok_or_else(|| "无效的图片路径".to_string())?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|err| format!("创建图片目录失败：{err}"))?;
+        }
+        fs::write(&path, bytes).map_err(|err| format!("保存图片失败：{err}"))?;
+        Ok(())
+    }
+
+    pub(crate) fn load_image(&self, session_id: &str, file: &str) -> Option<Vec<u8>> {
+        let path = self.image_path(session_id, file)?;
+        match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(err) => {
+                log::warn!("history: 读取图片 {} 失败：{err}", path.display());
+                None
+            }
+        }
+    }
+
+    pub(crate) fn delete_image(&self, session_id: &str, file: &str) {
+        let Some(path) = self.image_path(session_id, file) else {
+            return;
+        };
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => log::warn!("history: 删除图片 {} 失败：{err}", path.display()),
+        }
+        if let Some(dir) = path.parent() {
+            let _ = fs::remove_dir(dir);
         }
     }
 }
@@ -454,12 +597,14 @@ mod tests {
                     content: "问".into(),
                     status: MessageStatus::Done,
                     created_at: 10,
+                    image: None,
                 },
                 Message {
                     role: Role::Assistant,
                     content: "答".into(),
                     status: MessageStatus::Streaming,
                     created_at: 11,
+                    image: None,
                 },
             ],
         };
@@ -504,6 +649,7 @@ mod tests {
             content: "第一个问题".into(),
             status: MessageStatus::Done,
             created_at: 1,
+            image: None,
         });
         a.updated_at = 100;
         store.save(&a).unwrap();
@@ -513,6 +659,7 @@ mod tests {
             content: "answer contains 关键字".into(),
             status: MessageStatus::Done,
             created_at: 2,
+            image: None,
         });
         b.updated_at = 200;
         store.save(&b).unwrap();

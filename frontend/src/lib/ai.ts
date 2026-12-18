@@ -3,11 +3,26 @@ export type View = 'chat' | 'history' | 'config'
 export type ChatStatus = 'idle' | 'streaming' | 'stopping' | 'done' | 'error' | 'interrupted'
 export type MessageStatus = 'streaming' | 'done' | 'error' | 'interrupted'
 
+export interface ImageAttachment {
+  id: string
+  width: number
+  height: number
+  thumbnail: string
+}
+
+export interface ImageMeta {
+  file: string
+  width: number
+  height: number
+  thumbnail: string
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
   status: MessageStatus
   created_at: number
+  image?: ImageMeta | null
 }
 
 export interface Session {
@@ -52,7 +67,8 @@ export interface ModelListResult {
 export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
-  | { op: 'send'; text: string; session_id?: string }
+  | { op: 'send'; text: string; session_id?: string; attachment_id?: string }
+  | { op: 'attachment_clear' }
   | { op: 'regenerate'; session_id: string }
   | { op: 'stop' }
   | { op: 'history_list'; query?: string }
@@ -75,11 +91,14 @@ export type AiEvent =
       model: string
       active_session: Session | null
       active_state: ChatStatus
+      pending_attachment: ImageAttachment | null
     }
   | { type: 'session'; session: Session; state: ChatStatus }
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'delta'; session_id: string; index: number; delta: string }
   | { type: 'chat_state'; session_id: string; state: ChatStatus; error: UiError | null }
+  | { type: 'attachment'; attachment: ImageAttachment | null }
+  | { type: 'notice'; level: 'info' | 'error' | 'success'; message: string }
   | ({ type: 'test_result' } & TestResult)
   | ({ type: 'model_list_result' } & ModelListResult)
   | { type: 'key'; key: string | null }
@@ -91,6 +110,8 @@ const EVENT_TYPES = [
   'sessions',
   'delta',
   'chat_state',
+  'attachment',
+  'notice',
   'test_result',
   'model_list_result',
   'key',
@@ -107,10 +128,12 @@ export function hasIpc(): boolean {
   return Boolean(window.ipc)
 }
 
-export function sendCommand(payload: Record<string, unknown>): void {
-  window.ipc?.postMessage(JSON.stringify(payload))
+export function sendCommand(payload: Record<string, unknown>): boolean {
+  if (!window.ipc) return false
+  window.ipc.postMessage(JSON.stringify(payload))
+  return true
 }
 
-export function sendAi(request: AiRequest): void {
-  sendCommand({ cmd: 'ai', request })
+export function sendAi(request: AiRequest): boolean {
+  return sendCommand({ cmd: 'ai', request })
 }

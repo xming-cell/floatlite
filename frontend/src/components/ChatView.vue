@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { state, sendMessage, stopGeneration, regenerate, showToast, openConfig } from '../store/ai'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  state,
+  sendMessage,
+  stopGeneration,
+  regenerate,
+  showToast,
+  openConfig,
+  requestUpload,
+  requestCapture,
+  requestShareScreen,
+  clearAttachment,
+  sendExplainImage,
+  saveMessageImage,
+} from '../store/ai'
 import type { Message } from '../lib/ai'
 import { copyText } from '../lib/clipboard'
 import { formatClock, formatDayLabel } from '../lib/format'
@@ -52,11 +65,16 @@ const rows = computed<Row[]>(() => {
 const composerFocused = ref(false)
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
+const plusMenuRef = ref<HTMLElement | null>(null)
+const plusMenuOpen = ref(false)
 let stickToBottom = true
 
+const composerBusy = computed(
+  () => state.sendPending || state.regeneratePending || state.activeSessionId !== null,
+)
 const canSend = computed(
   () =>
-    state.draft.trim().length > 0 &&
+    (state.draft.trim().length > 0 || state.pendingImage !== null) &&
     !state.sendPending &&
     !state.regeneratePending &&
     state.activeSessionId === null,
@@ -69,6 +87,45 @@ const canStop = computed(
 function submit(): void {
   if (!canSend.value) return
   sendMessage(state.draft)
+}
+
+function closePlusMenu(): void {
+  plusMenuOpen.value = false
+}
+
+function togglePlusMenu(): void {
+  if (composerBusy.value) return
+  plusMenuOpen.value = !plusMenuOpen.value
+}
+
+function chooseUpload(): void {
+  closePlusMenu()
+  requestUpload()
+}
+
+function chooseCapture(): void {
+  closePlusMenu()
+  requestCapture()
+}
+
+function chooseShareScreen(): void {
+  closePlusMenu()
+  requestShareScreen()
+}
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!plusMenuOpen.value) return
+  const root = plusMenuRef.value
+  const target = event.target as Node | null
+  if (root && target && root.contains(target)) return
+  closePlusMenu()
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || !plusMenuOpen.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  closePlusMenu()
 }
 
 function showRegenerate(data: MessageRow): boolean {
@@ -153,13 +210,23 @@ watch(
     void nextTick(focusTextarea)
   },
 )
+watch(composerBusy, (busy) => {
+  if (busy) closePlusMenu()
+})
 
 onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+  window.addEventListener('keydown', onMenuKeydown, true)
   adjustHeight()
   void nextTick(() => {
     scrollToBottom(true)
     focusTextarea()
   })
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  window.removeEventListener('keydown', onMenuKeydown, true)
 })
 </script>
 
@@ -177,7 +244,19 @@ onMounted(() => {
       <div v-if="row.kind === 'day'" class="day-divider">{{ row.label }}</div>
       <div v-else-if="row.data.msg.role === 'user'" class="msg-user">
         <span class="msg-role">你</span>
-        <span>{{ row.data.msg.content }}</span>
+        <div class="msg-user-body">
+          <div v-if="row.data.msg.image" class="msg-user-image">
+            <img class="msg-image" :src="row.data.msg.image.thumbnail" alt="图片消息" />
+            <button
+              class="link-btn muted msg-image-save"
+              type="button"
+              @click="saveMessageImage(state.session?.id ?? '', row.data.index)"
+            >
+              保存图片
+            </button>
+          </div>
+          <span v-if="row.data.msg.content" class="msg-user-text">{{ row.data.msg.content }}</span>
+        </div>
       </div>
       <div v-else class="msg-ai">
         <div class="msg-role-row">
@@ -220,6 +299,29 @@ onMounted(() => {
       <button class="link-btn" type="button" @click="openConfig()">去配置</button>
     </div>
     <div class="composer" :class="{ 'is-focus': composerFocused }" role="group" aria-label="输入区">
+      <div v-if="state.pendingImage" class="pending-attachment">
+        <div class="pending-thumb-wrap">
+          <img class="pending-thumb" :src="state.pendingImage.thumbnail" alt="截图缩略图" />
+          <button
+            class="pending-remove"
+            type="button"
+            title="移除图片"
+            aria-label="移除图片"
+            :disabled="composerBusy"
+            @click="clearAttachment"
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <button
+          class="link-btn pending-explain"
+          type="button"
+          :disabled="composerBusy"
+          @click="sendExplainImage"
+        >
+          解释图片 →
+        </button>
+      </div>
       <textarea
         ref="textarea"
         v-model="state.draft"
@@ -234,15 +336,62 @@ onMounted(() => {
       ></textarea>
       <div class="composer-bar">
         <div class="composer-tools">
-          <button
-            class="plus-btn"
-            type="button"
-            disabled
-            title="文件与截图提问将在后续版本提供"
-            aria-label="添加内容（后续版本提供）"
-          >
-            <Icon name="plus" />
-          </button>
+          <div ref="plusMenuRef" class="plus-menu">
+            <button
+              class="plus-btn"
+              :class="{ 'is-open': plusMenuOpen }"
+              type="button"
+              :disabled="composerBusy"
+              :aria-expanded="plusMenuOpen"
+              aria-haspopup="menu"
+              title="添加内容"
+              aria-label="添加内容"
+              @click="togglePlusMenu"
+            >
+              <Icon name="plus" />
+            </button>
+            <div v-if="plusMenuOpen" class="plus-pop" role="menu" aria-label="添加内容">
+              <button
+                class="plus-item"
+                type="button"
+                role="menuitem"
+                :disabled="composerBusy"
+                @click="chooseUpload"
+              >
+                <span class="plus-icon" aria-hidden="true"><Icon name="upload" /></span>
+                <span class="plus-main">
+                  <span class="plus-title">上传文件或图片</span>
+                  <span class="plus-sub">选择本地图片</span>
+                </span>
+              </button>
+              <button
+                class="plus-item"
+                type="button"
+                role="menuitem"
+                :disabled="composerBusy"
+                @click="chooseCapture"
+              >
+                <span class="plus-icon" aria-hidden="true"><Icon name="capture" /></span>
+                <span class="plus-main">
+                  <span class="plus-title">截图提问</span>
+                  <span class="plus-sub">截取屏幕区域后提问</span>
+                </span>
+              </button>
+              <button
+                class="plus-item"
+                type="button"
+                role="menuitem"
+                :disabled="composerBusy"
+                @click="chooseShareScreen"
+              >
+                <span class="plus-icon" aria-hidden="true"><Icon name="screen" /></span>
+                <span class="plus-main">
+                  <span class="plus-title">共享屏幕（全屏截图）</span>
+                  <span class="plus-sub">截取整个屏幕作为附件</span>
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
         <button
           v-if="canStop"
@@ -293,4 +442,79 @@ onMounted(() => {
 .chat-error-dock :deep(.alert) { margin-bottom: 10px; }
 .chat-code :deep(pre) { padding-bottom: 11px; }
 .chat-code :deep(.icon-btn) { color: var(--code-muted); }
+.plus-btn.is-open { background: var(--surface-3); color: var(--accent); }
+.plus-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.msg-user { align-items: flex-start; }
+.msg-user-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.msg-user-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.msg-user-image {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.msg-image {
+  display: block;
+  max-width: 240px;
+  max-height: 240px;
+  width: auto;
+  height: auto;
+  border: var(--stroke) solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.msg-image-save { font-size: var(--fs-xs-l); }
+.pending-attachment {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-8);
+  padding: 0 0 var(--sp-8);
+}
+.pending-thumb-wrap {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex: none;
+}
+.pending-thumb {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: var(--stroke) solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.pending-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: var(--stroke) solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-soft);
+  cursor: pointer;
+  box-shadow: var(--shadow-soft);
+}
+.pending-remove:hover { color: var(--danger); }
+.pending-remove:disabled { opacity: 0.45; cursor: not-allowed; }
+.pending-remove svg { width: 11px; height: 11px; }
+.pending-explain {
+  align-self: center;
+  font-size: var(--fs-sm);
+}
 </style>

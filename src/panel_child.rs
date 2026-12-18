@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::num::NonZeroIsize;
+use std::path::PathBuf;
 use std::ptr;
 use std::sync::mpsc;
 use std::thread;
@@ -10,7 +11,7 @@ use std::time::Instant;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
 use webview2_com::TrySuspendCompletedHandler;
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, GetMonitorInfoW, MonitorFromWindow, SetWindowRgn, MONITORINFO,
@@ -19,6 +20,10 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId};
+use windows::Win32::UI::Controls::Dialogs::{
+    CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST,
+    OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+};
 use windows::Win32::UI::HiDpi::{
     GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
@@ -39,11 +44,13 @@ use wry::{
     WebViewExtWindows,
 };
 
+use crate::ai::history::{self, HistoryStore};
 use crate::ai::protocol::{encode_event, AiEvent};
 use crate::cli::Cli;
 use crate::core::ipc::{parse_command, Command, ResizeEdge};
 use crate::core::layout::{self, Rect};
 use crate::core::protocol::{decode_shell, encode_child, ChildToShell, ShellToChild};
+use crate::imaging;
 use crate::platform::win;
 
 const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
@@ -376,7 +383,7 @@ impl ChildState {
                 log::info!("panel: quit requested");
                 *running = false;
             }
-            ShellToChild::AiEvent(event) => self.deliver_ai_event(event),
+            ShellToChild::AiEvent(event) => self.deliver_ai_event(*event),
         }
     }
 
@@ -538,7 +545,83 @@ impl ChildState {
             },
             Command::Resize(edge) => self.begin_resize(edge),
             Command::Ai(request) => emit(ChildToShell::AiRequest(request)),
+            Command::Capture => emit(ChildToShell::Capture),
+            Command::ShareScreen => emit(ChildToShell::ShareScreen),
+            Command::Upload => self.upload_image(),
+            Command::SaveImage { session_id, index } => self.save_message_image(&session_id, index),
         }
+    }
+
+    fn upload_image(&self) {
+        match pick_open_image(self.hwnd) {
+            Ok(Some(path)) => {
+                let meta = match std::fs::metadata(&path) {
+                    Ok(meta) => meta,
+                    Err(err) => {
+                        self.notice("error", format!("无法读取图片：{err}"));
+                        return;
+                    }
+                };
+                if meta.len() > imaging::MAX_UPLOAD_BYTES {
+                    self.notice("error", "图片不能超过 16MB".to_string());
+                    return;
+                }
+                match std::fs::read(&path) {
+                    Ok(bytes) => emit(ChildToShell::UploadImage {
+                        data: imaging::base64_encode(&bytes),
+                    }),
+                    Err(err) => self.notice("error", format!("无法读取图片：{err}")),
+                }
+            }
+            Ok(None) => {}
+            Err(err) => {
+                log::warn!("upload: {err}");
+                self.notice("error", err);
+            }
+        }
+    }
+
+    fn save_message_image(&self, session_id: &str, index: usize) {
+        let store = HistoryStore::new(history::default_dir());
+        let file = store
+            .load(session_id)
+            .and_then(|session| session.messages.get(index).and_then(|m| m.image.clone()))
+            .map(|meta| meta.file);
+        let Some(file) = file else {
+            self.notice("error", "图片不存在或无法读取".to_string());
+            return;
+        };
+        let Some(bytes) = store.load_image(session_id, &file) else {
+            self.notice("error", "图片不存在或无法读取".to_string());
+            return;
+        };
+        match pick_save_png(self.hwnd) {
+            Ok(Some(mut path)) => {
+                if path.extension().is_none() {
+                    path.set_extension("png");
+                }
+                match std::fs::write(&path, &bytes) {
+                    Ok(()) => {
+                        log::info!("panel: saved image to {}", path.display());
+                        self.notice("success", "已保存图片".to_string());
+                    }
+                    Err(err) => self.notice("error", format!("保存图片失败：{err}")),
+                }
+            }
+            Ok(None) => {}
+            Err(err) => {
+                log::warn!("save_image: {err}");
+                self.notice("error", err);
+            }
+        }
+    }
+
+    fn notice(&self, level: &str, message: String) {
+        let message: String = message.chars().take(300).collect();
+        self.deliver_ai_event(AiEvent::Notice {
+            level: level.to_string(),
+            message,
+        });
     }
 
     fn begin_resize(&mut self, edge: ResizeEdge) {
@@ -570,6 +653,101 @@ impl ChildState {
         if let Err(err) = self.webview.evaluate_script(&script) {
             log::warn!("panel: 转发 AI 事件失败：{err}");
         }
+    }
+}
+
+fn dialog_filter(pairs: &[(&str, &str)]) -> Vec<u16> {
+    let mut out = Vec::new();
+    for (label, pattern) in pairs {
+        out.extend(label.encode_utf16());
+        out.push(0);
+        out.extend(pattern.encode_utf16());
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+fn pick_open_image(owner: HWND) -> Result<Option<PathBuf>, String> {
+    let filter = dialog_filter(&[(
+        "图片 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)",
+        "*.png;*.jpg;*.jpeg;*.webp;*.bmp",
+    )]);
+    let title = win::wide("选择图片");
+    let mut buffer = vec![0u16; 32768];
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        nFilterIndex: 1,
+        lpstrFile: PWSTR(buffer.as_mut_ptr()),
+        nMaxFile: buffer.len() as u32,
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        Flags: OFN_EXPLORER
+            | OFN_FILEMUSTEXIST
+            | OFN_PATHMUSTEXIST
+            | OFN_NOCHANGEDIR
+            | OFN_HIDEREADONLY,
+        ..Default::default()
+    };
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok.as_bool() {
+        let len = buffer.iter().position(|&c| c == 0).unwrap_or(0);
+        if len == 0 {
+            return Ok(None);
+        }
+        return Ok(Some(PathBuf::from(String::from_utf16_lossy(
+            &buffer[..len],
+        ))));
+    }
+    let err = unsafe { CommDlgExtendedError() };
+    if err.0 == 0 {
+        Ok(None)
+    } else {
+        Err(format!("打开文件对话框失败（错误码 {}）", err.0))
+    }
+}
+
+fn pick_save_png(owner: HWND) -> Result<Option<PathBuf>, String> {
+    let filter = dialog_filter(&[("PNG 图片 (*.png)", "*.png")]);
+    let title = win::wide("保存图片");
+    let def_ext = win::wide("png");
+    let mut buffer = vec![0u16; 32768];
+    let default_name = "floatlite.png";
+    for (i, c) in default_name.encode_utf16().enumerate() {
+        buffer[i] = c;
+    }
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        nFilterIndex: 1,
+        lpstrFile: PWSTR(buffer.as_mut_ptr()),
+        nMaxFile: buffer.len() as u32,
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        lpstrDefExt: PCWSTR(def_ext.as_ptr()),
+        Flags: OFN_EXPLORER
+            | OFN_PATHMUSTEXIST
+            | OFN_NOCHANGEDIR
+            | OFN_OVERWRITEPROMPT
+            | OFN_HIDEREADONLY,
+        ..Default::default()
+    };
+    let ok = unsafe { GetSaveFileNameW(&mut ofn) };
+    if ok.as_bool() {
+        let len = buffer.iter().position(|&c| c == 0).unwrap_or(0);
+        if len == 0 {
+            return Ok(None);
+        }
+        return Ok(Some(PathBuf::from(String::from_utf16_lossy(
+            &buffer[..len],
+        ))));
+    }
+    let err = unsafe { CommDlgExtendedError() };
+    if err.0 == 0 {
+        Ok(None)
+    } else {
+        Err(format!("保存文件对话框失败（错误码 {}）", err.0))
     }
 }
 

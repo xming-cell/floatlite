@@ -12,7 +12,7 @@ pub(crate) enum ShellToChild {
     Show,
     Hide,
     Quit,
-    AiEvent(AiEvent),
+    AiEvent(Box<AiEvent>),
 }
 
 /// `--panel` 子进程发给壳事件（标准输出，一行一个 JSON）。
@@ -30,10 +30,20 @@ pub(crate) enum ChildToShell {
         message: String,
     },
     AiRequest(AiRequest),
+    /// 用户在输入框菜单选择「截图提问」。
+    Capture,
+    /// 用户选择「共享屏幕」：直接全屏截图作为待发图片。
+    ShareScreen,
+    /// 子进程读到的本地图片字节（base64 原始文件），交给壳解码为待发图片。
+    UploadImage {
+        data: String,
+    },
 }
 
 const MAX_MESSAGE_CHARS: usize = 4096;
 const MAX_DIMENSION: i64 = 20_000;
+/// 16MB 图片按 base64 编码后的上限（16 * 1024 * 1024 * 4 / 3 上取整）。
+const MAX_UPLOAD_CHARS: usize = 24_000_000;
 
 pub(crate) fn encode_shell(message: &ShellToChild) -> String {
     let value = match message {
@@ -79,6 +89,12 @@ pub(crate) fn encode_child(message: &ChildToShell) -> String {
         ChildToShell::AiRequest(request) => json!({
             "type": "ai_request",
             "request": encode_request(request),
+        }),
+        ChildToShell::Capture => json!({ "type": "capture" }),
+        ChildToShell::ShareScreen => json!({ "type": "share_screen" }),
+        ChildToShell::UploadImage { data } => json!({
+            "type": "upload_image",
+            "data": data,
         }),
     };
     encode_line(&value)
@@ -133,7 +149,9 @@ pub(crate) fn decode_shell(line: &str) -> Option<ShellToChild> {
         }
         "ai_event" => {
             exact_keys(&value, &["type", "event"])?;
-            Some(ShellToChild::AiEvent(decode_event(value.get("event")?)?))
+            Some(ShellToChild::AiEvent(Box::new(decode_event(
+                value.get("event")?,
+            )?)))
         }
         _ => None,
     }
@@ -188,6 +206,30 @@ pub(crate) fn decode_child(line: &str) -> Option<ChildToShell> {
             Some(ChildToShell::AiRequest(decode_request(
                 value.get("request")?,
             )?))
+        }
+        "capture" => {
+            exact_keys(&value, &["type"])?;
+            Some(ChildToShell::Capture)
+        }
+        "share_screen" => {
+            exact_keys(&value, &["type"])?;
+            Some(ChildToShell::ShareScreen)
+        }
+        "upload_image" => {
+            exact_keys(&value, &["type", "data"])?;
+            let data = value.get("data")?.as_str()?;
+            if data.is_empty() || data.len() > MAX_UPLOAD_CHARS {
+                return None;
+            }
+            if !data
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+            {
+                return None;
+            }
+            Some(ChildToShell::UploadImage {
+                data: data.to_string(),
+            })
         }
         _ => None,
     }
@@ -257,6 +299,11 @@ mod tests {
                 rect: sample_rect(),
                 dpi: 144,
             },
+            ChildToShell::Capture,
+            ChildToShell::ShareScreen,
+            ChildToShell::UploadImage {
+                data: "iVBORw0KGgo=".to_string(),
+            },
         ];
         for message in messages {
             let line = encode_child(&message);
@@ -276,6 +323,10 @@ mod tests {
             r#"{"type":"draft"}"#,
             r#"{"type":"draft","text":5}"#,
             r#"{"type":"failed"}"#,
+            r#"{"type":"upload_image"}"#,
+            r#"{"type":"upload_image","data":""}"#,
+            r#"{"type":"upload_image","data":"not base64!"}"#,
+            r#"{"type":"capture","extra":1}"#,
         ] {
             assert_eq!(decode_shell(line), None, "{line}");
             assert_eq!(decode_child(line), None, "{line}");

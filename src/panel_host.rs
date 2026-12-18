@@ -120,7 +120,7 @@ impl PanelHost {
     }
 
     pub(crate) fn ai(&mut self, event: AiEvent) {
-        self.send(ShellToChild::AiEvent(event));
+        self.send(ShellToChild::AiEvent(Box::new(event)));
     }
 
     pub(crate) fn shutdown(&mut self) {

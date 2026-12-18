@@ -1,13 +1,25 @@
 use serde_json::{json, Value};
 
 use super::config::MAX_MODEL_CHARS;
-use super::history::{valid_id, Session, SessionSummary};
+use super::history::{
+    valid_id, Session, SessionSummary, MAX_IMAGE_DIMENSION, MAX_IMAGE_THUMBNAIL_CHARS,
+};
 
 pub(crate) const MAX_PROMPT_CHARS: usize = 200_000;
 pub(crate) const MAX_MODEL_LIST_ITEMS: usize = 2000;
 const MAX_QUERY_CHARS: usize = 200;
 const MAX_KEY_CHARS: usize = 4096;
 const MAX_ERROR_CHARS: usize = 300;
+const MAX_NOTICE_CHARS: usize = 300;
+
+/// 待发图片附件（图片数据只在壳进程内存里，面板只看到缩略图）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ImageAttachment {
+    pub(crate) id: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) thumbnail: String,
+}
 
 /// 前端经白名单 IPC 发来的 AI 请求（子进程转给壳进程）。
 #[derive(Clone, PartialEq, Eq)]
@@ -17,6 +29,7 @@ pub(crate) enum AiRequest {
     Send {
         session_id: Option<String>,
         text: String,
+        attachment_id: Option<String>,
     },
     Regenerate {
         session_id: String,
@@ -48,6 +61,7 @@ pub(crate) enum AiRequest {
     NewChat,
     KeyGet,
     KeyClear,
+    AttachmentClear,
 }
 
 impl std::fmt::Debug for AiRequest {
@@ -55,10 +69,15 @@ impl std::fmt::Debug for AiRequest {
         match self {
             AiRequest::Status => f.write_str("Status"),
             AiRequest::Sync => f.write_str("Sync"),
-            AiRequest::Send { session_id, text } => f
+            AiRequest::Send {
+                session_id,
+                text,
+                attachment_id,
+            } => f
                 .debug_struct("Send")
                 .field("session_id", session_id)
                 .field("text_chars", &text.chars().count())
+                .field("has_attachment", &attachment_id.is_some())
                 .finish(),
             AiRequest::Regenerate { session_id } => f
                 .debug_struct("Regenerate")
@@ -105,6 +124,7 @@ impl std::fmt::Debug for AiRequest {
             AiRequest::NewChat => f.write_str("NewChat"),
             AiRequest::KeyGet => f.write_str("KeyGet"),
             AiRequest::KeyClear => f.write_str("KeyClear"),
+            AiRequest::AttachmentClear => f.write_str("AttachmentClear"),
         }
     }
 }
@@ -155,6 +175,7 @@ pub(crate) enum AiEvent {
         model: String,
         active_session: Option<Session>,
         active_state: String,
+        pending_attachment: Option<ImageAttachment>,
     },
     Session {
         session: Session,
@@ -182,6 +203,13 @@ pub(crate) enum AiEvent {
         op: String,
         message: String,
     },
+    Attachment {
+        attachment: Option<ImageAttachment>,
+    },
+    Notice {
+        level: String,
+        message: String,
+    },
 }
 
 impl std::fmt::Debug for AiEvent {
@@ -194,6 +222,7 @@ impl std::fmt::Debug for AiEvent {
                 model,
                 active_session,
                 active_state,
+                pending_attachment,
             } => f
                 .debug_struct("Sync")
                 .field("configured", configured)
@@ -202,6 +231,7 @@ impl std::fmt::Debug for AiEvent {
                 .field("model", model)
                 .field("active_session", &active_session.as_ref().map(|s| &s.id))
                 .field("active_state", active_state)
+                .field("has_attachment", &pending_attachment.is_some())
                 .finish(),
             AiEvent::Session { session, state } => f
                 .debug_struct("Session")
@@ -249,6 +279,15 @@ impl std::fmt::Debug for AiEvent {
                 .field("op", op)
                 .field("message", message)
                 .finish(),
+            AiEvent::Attachment { attachment } => f
+                .debug_struct("Attachment")
+                .field("id", &attachment.as_ref().map(|a| &a.id))
+                .finish(),
+            AiEvent::Notice { level, message } => f
+                .debug_struct("Notice")
+                .field("level", level)
+                .field("message", message)
+                .finish(),
         }
     }
 }
@@ -257,10 +296,17 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
     match request {
         AiRequest::Status => json!({ "op": "status" }),
         AiRequest::Sync => json!({ "op": "sync" }),
-        AiRequest::Send { session_id, text } => {
+        AiRequest::Send {
+            session_id,
+            text,
+            attachment_id,
+        } => {
             let mut value = json!({ "op": "send", "text": text });
             if let Some(id) = session_id {
                 value["session_id"] = json!(id);
+            }
+            if let Some(id) = attachment_id {
+                value["attachment_id"] = json!(id);
             }
             value
         }
@@ -307,6 +353,7 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
         AiRequest::NewChat => json!({ "op": "new_chat" }),
         AiRequest::KeyGet => json!({ "op": "key_get" }),
         AiRequest::KeyClear => json!({ "op": "key_clear" }),
+        AiRequest::AttachmentClear => json!({ "op": "attachment_clear" }),
     }
 }
 
@@ -322,15 +369,20 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
             Some(AiRequest::Sync)
         }
         "send" => {
-            allowed_keys(value, &["op", "text"], &["session_id"])?;
+            allowed_keys(value, &["op", "text"], &["session_id", "attachment_id"])?;
             let text = value.get("text")?.as_str()?;
-            if text.is_empty() || text.chars().count() > MAX_PROMPT_CHARS {
+            if text.chars().count() > MAX_PROMPT_CHARS {
                 return None;
             }
             let session_id = optional_id(value)?;
+            let attachment_id = optional_field_id(value, "attachment_id")?;
+            if text.is_empty() && attachment_id.is_none() {
+                return None;
+            }
             Some(AiRequest::Send {
                 session_id,
                 text: text.to_string(),
+                attachment_id,
             })
         }
         "regenerate" | "history_get" | "history_delete" => {
@@ -419,12 +471,20 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
             exact_keys(value, &["op"])?;
             Some(AiRequest::KeyClear)
         }
+        "attachment_clear" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::AttachmentClear)
+        }
         _ => None,
     }
 }
 
 fn optional_id(value: &Value) -> Option<Option<String>> {
-    match value.get("session_id") {
+    optional_field_id(value, "session_id")
+}
+
+fn optional_field_id(value: &Value, field: &str) -> Option<Option<String>> {
+    match value.get(field) {
         None => Some(None),
         Some(raw) => {
             let id = raw.as_str()?;
@@ -449,6 +509,44 @@ fn optional_key(value: &Value) -> Option<Option<String>> {
     }
 }
 
+fn attachment_to_value(attachment: &ImageAttachment) -> Value {
+    json!({
+        "id": attachment.id,
+        "width": attachment.width,
+        "height": attachment.height,
+        "thumbnail": attachment.thumbnail,
+    })
+}
+
+fn attachment_from_value(value: &Value) -> Option<ImageAttachment> {
+    exact_keys(value, &["id", "width", "height", "thumbnail"])?;
+    let id = value.get("id")?.as_str()?;
+    if !valid_id(id) {
+        return None;
+    }
+    let width = value.get("width")?.as_u64()?;
+    let height = value.get("height")?.as_u64()?;
+    if width == 0
+        || height == 0
+        || width > u64::from(MAX_IMAGE_DIMENSION)
+        || height > u64::from(MAX_IMAGE_DIMENSION)
+    {
+        return None;
+    }
+    let thumbnail = value.get("thumbnail")?.as_str()?;
+    if !thumbnail.starts_with("data:image/")
+        || thumbnail.chars().count() > MAX_IMAGE_THUMBNAIL_CHARS
+    {
+        return None;
+    }
+    Some(ImageAttachment {
+        id: id.to_string(),
+        width: width as u32,
+        height: height as u32,
+        thumbnail: thumbnail.to_string(),
+    })
+}
+
 pub(crate) fn encode_event(event: &AiEvent) -> Value {
     match event {
         AiEvent::Sync {
@@ -458,6 +556,7 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             model,
             active_session,
             active_state,
+            pending_attachment,
         } => json!({
             "type": "sync",
             "configured": configured,
@@ -466,6 +565,7 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "model": model,
             "active_session": active_session.as_ref().map(Session::to_value),
             "active_state": active_state,
+            "pending_attachment": pending_attachment.as_ref().map(attachment_to_value),
         }),
         AiEvent::Session { session, state } => json!({
             "type": "session",
@@ -522,6 +622,15 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "op": op,
             "message": message,
         }),
+        AiEvent::Attachment { attachment } => json!({
+            "type": "attachment",
+            "attachment": attachment.as_ref().map(attachment_to_value),
+        }),
+        AiEvent::Notice { level, message } => json!({
+            "type": "notice",
+            "level": level,
+            "message": message,
+        }),
     }
 }
 
@@ -539,6 +648,7 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                     "model",
                     "active_session",
                     "active_state",
+                    "pending_attachment",
                 ],
             )?;
             let configured = value.get("configured")?.as_bool()?;
@@ -551,6 +661,11 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 None => return None,
             };
             let active_state = value.get("active_state")?.as_str()?;
+            let pending_attachment = match value.get("pending_attachment") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(attachment_from_value(raw)?),
+                None => return None,
+            };
             if base_url.chars().count() > 2048 || model.chars().count() > 200 {
                 return None;
             }
@@ -564,6 +679,7 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 model: model.to_string(),
                 active_session,
                 active_state: active_state.to_string(),
+                pending_attachment,
             })
         }
         "session" => {
@@ -722,6 +838,30 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 message: message.to_string(),
             })
         }
+        "attachment" => {
+            exact_keys(value, &["type", "attachment"])?;
+            let attachment = match value.get("attachment") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(attachment_from_value(raw)?),
+                None => return None,
+            };
+            Some(AiEvent::Attachment { attachment })
+        }
+        "notice" => {
+            exact_keys(value, &["type", "level", "message"])?;
+            let level = value.get("level")?.as_str()?;
+            if !matches!(level, "info" | "error" | "success") {
+                return None;
+            }
+            let message = value.get("message")?.as_str()?;
+            if message.chars().count() > MAX_NOTICE_CHARS {
+                return None;
+            }
+            Some(AiEvent::Notice {
+                level: level.to_string(),
+                message: message.to_string(),
+            })
+        }
         _ => None,
     }
 }
@@ -839,7 +979,17 @@ mod tests {
                 content: "你好".into(),
                 status: MessageStatus::Done,
                 created_at: 1,
+                image: None,
             }],
+        }
+    }
+
+    fn sample_attachment() -> ImageAttachment {
+        ImageAttachment {
+            id: "att-1".into(),
+            width: 640,
+            height: 480,
+            thumbnail: "data:image/png;base64,AAAA".into(),
         }
     }
 
@@ -851,10 +1001,17 @@ mod tests {
             AiRequest::Send {
                 session_id: None,
                 text: "hi".into(),
+                attachment_id: None,
             },
             AiRequest::Send {
                 session_id: Some("s1".into()),
                 text: "hi".into(),
+                attachment_id: None,
+            },
+            AiRequest::Send {
+                session_id: None,
+                text: "".into(),
+                attachment_id: Some("att-1".into()),
             },
             AiRequest::Regenerate {
                 session_id: "s1".into(),
@@ -892,6 +1049,7 @@ mod tests {
             AiRequest::NewChat,
             AiRequest::KeyGet,
             AiRequest::KeyClear,
+            AiRequest::AttachmentClear,
         ];
         for request in requests {
             let encoded = encode_request(&request);
@@ -913,6 +1071,7 @@ mod tests {
         let send = AiRequest::Send {
             session_id: None,
             text: "private prompt body".into(),
+            attachment_id: None,
         };
         let text = format!("{send:?}");
         assert!(!text.contains("private prompt body"));
@@ -930,6 +1089,16 @@ mod tests {
                 model: "m".into(),
                 active_session: Some(session.clone()),
                 active_state: "streaming".into(),
+                pending_attachment: Some(sample_attachment()),
+            },
+            AiEvent::Sync {
+                configured: false,
+                has_key: false,
+                base_url: String::new(),
+                model: String::new(),
+                active_session: None,
+                active_state: "idle".into(),
+                pending_attachment: None,
             },
             AiEvent::Session {
                 session: session.clone(),
@@ -975,6 +1144,14 @@ mod tests {
                 op: "send".into(),
                 message: "未配置".into(),
             },
+            AiEvent::Attachment {
+                attachment: Some(sample_attachment()),
+            },
+            AiEvent::Attachment { attachment: None },
+            AiEvent::Notice {
+                level: "success".into(),
+                message: "图片已保存".into(),
+            },
         ];
         for event in events {
             let encoded = encode_event(&event);
@@ -990,6 +1167,9 @@ mod tests {
             json!({ "op": "send", "text": "" }),
             json!({ "op": "send", "text": "hi", "extra": 1 }),
             json!({ "op": "send", "text": "hi", "session_id": "../x" }),
+            json!({ "op": "send", "text": "hi", "attachment_id": "../x" }),
+            json!({ "op": "send", "text": "", "attachment_id": "../x" }),
+            json!({ "op": "attachment_clear", "extra": 1 }),
             json!({ "op": "history_get", "session_id": 1 }),
             json!({ "op": "config_save", "base_url": "a", "model": "m", "key": 1 }),
             json!({ "op": "model_list" }),
@@ -1007,6 +1187,12 @@ mod tests {
             json!({ "type": "error", "op": "x", "message": "y", "extra": 1 }),
             json!({ "type": "model_list_result", "ok": true, "models": [1], "truncated": false, "message": "" }),
             json!({ "type": "model_list_result", "ok": true, "models": ["m"], "truncated": false }),
+            json!({ "type": "sync", "configured": true, "has_key": true, "base_url": "", "model": "", "active_session": null, "active_state": "idle" }),
+            json!({ "type": "attachment" }),
+            json!({ "type": "attachment", "attachment": { "id": "../x", "width": 1, "height": 1, "thumbnail": "data:image/png;base64,A" } }),
+            json!({ "type": "attachment", "attachment": { "id": "att-1", "width": 1, "height": 1, "thumbnail": "http://x" } }),
+            json!({ "type": "notice", "level": "bogus", "message": "x" }),
+            json!({ "type": "notice", "level": "info", "message": "x", "extra": 1 }),
         ] {
             assert_eq!(decode_event(&value), None, "{value}");
         }

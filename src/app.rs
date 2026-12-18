@@ -24,25 +24,32 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos,
     GetMessageW, GetWindowThreadProcessId, KillTimer, PostMessageW, PostQuitMessage,
-    SetForegroundWindow, SetTimer, TrackPopupMenu, TranslateMessage, HICON, MF_SEPARATOR,
-    MF_STRING, MSG, SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE,
-    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
+    SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu, TranslateMessage, HICON,
+    MF_SEPARATOR, MF_STRING, MSG, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL,
+    WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
 };
 
 use crate::ai::engine::AiService;
 use crate::ai::protocol::AiEvent;
+use crate::capture::{self, CapturedImage};
 use crate::cli::Cli;
 use crate::core::layout;
-use crate::events::{pop_event, push_event, Event};
+use crate::events::{pop_event, push_event, Event, RegionOutcome};
+use crate::imaging;
 use crate::logging;
 use crate::panel_child;
 use crate::panel_host::PanelHost;
 use crate::panel_state::{self, PanelGeometry};
 use crate::platform::{tray, win};
+use crate::ui::region::{self, RegionSelector};
 use crate::ui::{orb, quick::QuickWindow};
 
 const HOTKEY_ID: i32 = 1;
 const TIMER_ID: usize = 1;
+/// 截图前等待面板与悬浮球隐藏的延时定时器。
+const TIMER_SHOT: usize = 2;
+const CAPTURE_DELAY_MS: u32 = 160;
 const MENU_OPEN: u32 = 1;
 const MENU_QUIT: u32 = 2;
 const MUTEX_NAME: &str = "Local\\FloatLite.Shell";
@@ -114,6 +121,7 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
 
     win::register_class("FloatLiteControl", Some(ctrl_wndproc), icon, hinstance)?;
     win::register_class("FloatLiteOrb", Some(orb::wndproc), icon, hinstance)?;
+    win::register_class("FloatLiteRegion", Some(region::wndproc), icon, hinstance)?;
 
     let class = win::wide("FloatLiteControl");
     let title = win::wide("FloatLite");
@@ -182,6 +190,9 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         panel_geometry_path,
         panel_geometry,
         ai: AiService::new(),
+        overlay: None,
+        capturing: false,
+        pending_capture: None,
     };
 
     let mut msg = MSG::default();
@@ -272,6 +283,12 @@ fn work_area_for_rect(rect: layout::Rect) -> layout::Rect {
     })
 }
 
+#[derive(Clone, Copy, Debug)]
+enum CaptureMode {
+    Region,
+    Fullscreen,
+}
+
 struct State {
     ctrl_hwnd: HWND,
     orb_hwnd: HWND,
@@ -292,12 +309,19 @@ struct State {
     main_thread: u32,
     idle_timeout: Duration,
     ai: AiService,
+    overlay: Option<RegionSelector>,
+    /// 正在截图/选区中：面板与悬浮球已隐藏，不响应面板开关与菜单。
+    capturing: bool,
+    pending_capture: Option<CaptureMode>,
 }
 
 impl State {
     fn handle(&mut self, event: Event, running: &mut bool) {
         match event {
             Event::TogglePanel => {
+                if self.capturing {
+                    return;
+                }
                 log::debug!("event: TogglePanel");
                 if self.open {
                     self.close_panel("toggle");
@@ -306,14 +330,24 @@ impl State {
                 }
             }
             Event::OpenPanel => {
+                if self.capturing {
+                    return;
+                }
                 log::debug!("event: OpenPanel");
                 self.open_panel();
             }
             Event::ClosePanel => {
+                if self.capturing {
+                    return;
+                }
                 log::debug!("event: ClosePanel");
                 self.close_panel("request");
             }
-            Event::RetryPanel => self.retry_panel(),
+            Event::RetryPanel => {
+                if !self.capturing {
+                    self.retry_panel();
+                }
+            }
             Event::OpenLog => self.open_log(),
             Event::ChildMessage { pid, message } => {
                 if self.host.as_ref().is_some_and(|host| host.pid() == pid) {
@@ -338,8 +372,14 @@ impl State {
                 self.dispatch_ai(events);
             }
             Event::Tick => self.tick(),
-            Event::ShowMenu => self.show_menu(),
+            Event::ShowMenu => {
+                if !self.capturing {
+                    self.show_menu();
+                }
+            }
             Event::Quit => *running = false,
+            Event::CaptureNow => self.perform_capture(),
+            Event::RegionFinished(outcome) => self.region_finished(outcome),
         }
     }
 
@@ -396,6 +436,175 @@ impl State {
             ChildToShell::AiRequest(request) => {
                 let events = self.ai.handle_request(request, self.main_thread);
                 self.dispatch_ai(events);
+            }
+            ChildToShell::Capture => {
+                if self.capturing {
+                    log::warn!("capture: 已在截图中，忽略区域截图请求");
+                } else {
+                    self.begin_capture(CaptureMode::Region);
+                }
+            }
+            ChildToShell::ShareScreen => {
+                if self.capturing {
+                    log::warn!("capture: 已在截图中，忽略共享屏幕请求");
+                } else {
+                    self.begin_capture(CaptureMode::Fullscreen);
+                }
+            }
+            ChildToShell::UploadImage { data } => self.handle_upload(data),
+        }
+    }
+
+    fn begin_capture(&mut self, mode: CaptureMode) {
+        if self.capturing || self.overlay.is_some() {
+            return;
+        }
+        log::info!("capture: begin {mode:?}");
+        self.capturing = true;
+        self.pending_capture = Some(mode);
+        self.hidden_at = None;
+        if let Some(quick) = &self.quick {
+            quick.hide();
+        }
+        if let Some(host) = self.host.as_mut() {
+            host.hide();
+        }
+        unsafe {
+            let _ = ShowWindow(self.orb_hwnd, SW_HIDE);
+            let _ = SetTimer(Some(self.ctrl_hwnd), TIMER_SHOT, CAPTURE_DELAY_MS, None);
+        }
+    }
+
+    fn perform_capture(&mut self) {
+        let Some(mode) = self.pending_capture.take() else {
+            return;
+        };
+        let image = match capture::capture_screen() {
+            Ok(image) => image,
+            Err(err) => {
+                log::error!("capture: 截屏失败：{err}");
+                self.restore_after_capture();
+                self.dispatch_ai(vec![AiEvent::Notice {
+                    level: "error".into(),
+                    message: format!("截屏失败：{err}"),
+                }]);
+                return;
+            }
+        };
+        log::info!(
+            "capture: grabbed {}x{} at ({},{})",
+            image.width,
+            image.height,
+            image.origin_x,
+            image.origin_y
+        );
+        match mode {
+            CaptureMode::Fullscreen => self.finish_capture_with_image(image),
+            CaptureMode::Region => match region::create(self.hinstance, image) {
+                Ok(selector) => self.overlay = Some(selector),
+                Err(err) => {
+                    log::error!("capture: 创建选区窗口失败：{err}");
+                    self.restore_after_capture();
+                    self.dispatch_ai(vec![AiEvent::Notice {
+                        level: "error".into(),
+                        message: format!("无法打开选区：{err}"),
+                    }]);
+                }
+            },
+        }
+    }
+
+    fn region_finished(&mut self, outcome: RegionOutcome) {
+        self.overlay = None;
+        match outcome {
+            RegionOutcome::Confirm(image) => {
+                log::info!("capture: confirmed {}x{}", image.width, image.height);
+                self.finish_capture_with_image(image);
+            }
+            RegionOutcome::Copy => {
+                log::info!("capture: copied to clipboard");
+                self.restore_after_capture();
+                self.dispatch_ai(vec![AiEvent::Notice {
+                    level: "success".into(),
+                    message: "已复制截图到剪贴板".into(),
+                }]);
+            }
+            RegionOutcome::CopyFailed(err) => {
+                log::warn!("capture: copy failed: {err}");
+                self.restore_after_capture();
+                self.dispatch_ai(vec![AiEvent::Notice {
+                    level: "error".into(),
+                    message: format!("复制截图失败：{err}"),
+                }]);
+            }
+            RegionOutcome::Cancel => {
+                log::info!("capture: cancelled");
+                self.restore_after_capture();
+            }
+        }
+    }
+
+    fn finish_capture_with_image(&mut self, image: CapturedImage) {
+        let encoded = match imaging::encode_bgra(image.width, image.height, &image.bgra) {
+            Ok(encoded) => encoded,
+            Err(err) => {
+                log::error!("capture: 图片编码失败：{err}");
+                self.restore_after_capture();
+                self.dispatch_ai(vec![AiEvent::Notice {
+                    level: "error".into(),
+                    message: format!("图片处理失败：{err}"),
+                }]);
+                return;
+            }
+        };
+        let events = self.ai.set_pending_image(
+            encoded.png,
+            encoded.width,
+            encoded.height,
+            encoded.thumbnail,
+        );
+        self.restore_after_capture();
+        self.dispatch_ai(events);
+    }
+
+    fn restore_after_capture(&mut self) {
+        self.capturing = false;
+        self.pending_capture = None;
+        unsafe {
+            let _ = ShowWindow(self.orb_hwnd, SW_SHOWNOACTIVATE);
+        }
+        if self.open {
+            if let Some(host) = self.host.as_mut() {
+                if host.ready {
+                    let pid = host.pid();
+                    unsafe {
+                        let _ = AllowSetForegroundWindow(pid);
+                    }
+                    host.show();
+                }
+            }
+        }
+    }
+
+    fn handle_upload(&mut self, data: String) {
+        let result = imaging::base64_decode(&data).and_then(|bytes| imaging::decode_upload(&bytes));
+        match result {
+            Ok(image) => {
+                log::info!("upload: image {}x{}", image.width, image.height);
+                let events = self.ai.set_pending_image(
+                    image.png,
+                    image.width,
+                    image.height,
+                    image.thumbnail,
+                );
+                self.dispatch_ai(events);
+            }
+            Err(err) => {
+                log::warn!("upload: 图片无效：{err}");
+                self.dispatch_ai(vec![AiEvent::Notice {
+                    level: "error".into(),
+                    message: err,
+                }]);
             }
         }
     }
@@ -646,6 +855,9 @@ impl State {
     fn shutdown(&mut self) {
         self.open = false;
         self.ai.shutdown();
+        self.capturing = false;
+        self.pending_capture = None;
+        self.overlay = None;
         if let Some(quick) = &self.quick {
             quick.hide();
         }
@@ -666,6 +878,9 @@ impl State {
                 let _ = KillTimer(Some(self.ctrl_hwnd), TIMER_ID);
             }
             self.timer_ok = false;
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.ctrl_hwnd), TIMER_SHOT);
         }
         unsafe {
             let _ = DestroyWindow(self.orb_hwnd);
@@ -701,6 +916,13 @@ unsafe extern "system" fn ctrl_wndproc(
         }
         WM_TIMER if wparam.0 == TIMER_ID => {
             push_event(Event::Tick);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == TIMER_SHOT => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), TIMER_SHOT);
+            }
+            push_event(Event::CaptureNow);
             LRESULT(0)
         }
         WM_DESTROY => {

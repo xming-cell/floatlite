@@ -20,6 +20,8 @@
 |---|---|---|---|---|
 | [0001](0001-panel-open-memory.md) | 打开面板内存仍以 WebView2 为主（Private ~192.8 MB，未达 ≤80 MB 初始预算） | open | 003 遗留 | 004 后按 D016 复评（D019 保留 WebView2） |
 | [0011](0011-symbolic-math-worker.md) | 通用符号计算（化简/因式分解/微积分）按需 SymPy worker 未决 | deferred | 方向讨论 2026-12-18（D020） | 008 / 后续 |
+| [0012](0012-ocr-translate-actions.md) | OCR / 一次性翻译 / 截图动作条（旧 005 范围）后续评估 | deferred | 005 需求重定 2026-12-18（D020 / D024） | 005 已删除项 / 后续 |
+| [0013](0013-local-asr-llm-worker.md) | 本地 ASR / 本地 LLM worker（旧 005 范围）后续评估 | deferred | 005 需求重定 2026-12-18（D024） | 005 已删除项 / 后续 |
 
 ## 新增问题
 

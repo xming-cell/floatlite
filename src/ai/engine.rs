@@ -9,11 +9,11 @@ use serde_json::{json, Value};
 
 use super::config::{self, AiConfig};
 use super::credentials;
-use super::history::{self, HistoryStore, Message, MessageStatus, Role, Session};
+use super::history::{self, HistoryStore, ImageMeta, Message, MessageStatus, Role, Session};
 use super::http::{self, HttpError, HttpErrorKind, HttpTimeouts, ResponseHead};
 use super::protocol::{
-    AiEvent, AiRequest, ModelListResult, TestResult, UiError, MAX_MODEL_LIST_ITEMS,
-    MAX_PROMPT_CHARS,
+    AiEvent, AiRequest, ImageAttachment, ModelListResult, TestResult, UiError,
+    MAX_MODEL_LIST_ITEMS, MAX_PROMPT_CHARS,
 };
 use super::sse::SseParser;
 use crate::events::{push_event_wake, Event};
@@ -47,6 +47,13 @@ struct ActiveChat {
     last_saved: Instant,
 }
 
+/// 待发图片：完整 PNG 字节只留在壳内存；面板与协议只看到元数据与缩略图。
+#[derive(Clone)]
+struct PendingImage {
+    attachment: ImageAttachment,
+    png: Vec<u8>,
+}
+
 pub(crate) struct AiService {
     config_path: PathBuf,
     history: HistoryStore,
@@ -54,6 +61,8 @@ pub(crate) struct AiService {
     test_running: bool,
     models_running: bool,
     last_session_id: Option<String>,
+    pending: Option<PendingImage>,
+    pending_seq: u64,
 }
 
 impl AiService {
@@ -65,13 +74,19 @@ impl AiService {
             test_running: false,
             models_running: false,
             last_session_id: None,
+            pending: None,
+            pending_seq: 0,
         }
     }
 
     pub(crate) fn handle_request(&mut self, request: AiRequest, main_thread: u32) -> Vec<AiEvent> {
         match request {
             AiRequest::Status | AiRequest::Sync => vec![self.sync_event()],
-            AiRequest::Send { session_id, text } => self.start_send(session_id, &text, main_thread),
+            AiRequest::Send {
+                session_id,
+                text,
+                attachment_id,
+            } => self.start_send(session_id, &text, attachment_id.as_deref(), main_thread),
             AiRequest::Regenerate { session_id } => self.regenerate(&session_id, main_thread),
             AiRequest::Stop => self.stop(),
             AiRequest::HistoryList { query } => self.history_list(query.as_deref()),
@@ -92,7 +107,38 @@ impl AiService {
             AiRequest::NewChat => self.new_chat(),
             AiRequest::KeyGet => self.key_get(),
             AiRequest::KeyClear => self.key_clear(),
+            AiRequest::AttachmentClear => self.clear_pending(),
         }
+    }
+
+    /// 接收壳侧解码好的待发图片（截图或上传），替换之前未发送的图片。
+    pub(crate) fn set_pending_image(
+        &mut self,
+        png: Vec<u8>,
+        width: u32,
+        height: u32,
+        thumbnail: String,
+    ) -> Vec<AiEvent> {
+        self.pending_seq = self.pending_seq.wrapping_add(1);
+        let attachment = ImageAttachment {
+            id: format!("img-{}", self.pending_seq),
+            width,
+            height,
+            thumbnail,
+        };
+        self.pending = Some(PendingImage {
+            attachment: attachment.clone(),
+            png,
+        });
+        vec![AiEvent::Attachment {
+            attachment: Some(attachment),
+        }]
+    }
+
+    /// 清除未发送的图片（面板点移除或新建会话）。
+    pub(crate) fn clear_pending(&mut self) -> Vec<AiEvent> {
+        self.pending = None;
+        vec![AiEvent::Attachment { attachment: None }]
     }
 
     pub(crate) fn handle_worker(&mut self, event: WorkerEvent) -> Vec<AiEvent> {
@@ -211,6 +257,7 @@ impl AiService {
             model,
             active_session,
             active_state,
+            pending_attachment: self.pending.as_ref().map(|p| p.attachment.clone()),
         }
     }
 
@@ -225,18 +272,30 @@ impl AiService {
         &mut self,
         session_id: Option<String>,
         text: &str,
+        attachment_id: Option<&str>,
         main_thread: u32,
     ) -> Vec<AiEvent> {
         if self.active.is_some() {
             return self.error("send", "正在生成中，请先停止当前回复");
         }
+        let selected = match attachment_id {
+            Some(id) => match self.pending.as_ref() {
+                Some(pending) if pending.attachment.id == id => Some(pending.clone()),
+                _ => return self.error("send", "图片已失效，请重新添加"),
+            },
+            None => None,
+        };
         let (config, key) = match self.require_ready() {
             Ok(ready) => ready,
             Err(err) => return self.error("send", &err),
         };
-        let text = text.trim();
+        let mut text = text.trim();
         if text.is_empty() {
-            return self.error("send", "请输入消息");
+            if selected.is_some() {
+                text = "解释图片";
+            } else {
+                return self.error("send", "请输入消息");
+            }
         }
         if text.chars().count() > MAX_PROMPT_CHARS {
             return self.error("send", "消息过长");
@@ -249,14 +308,45 @@ impl AiService {
             None => self.history.create_session(text),
         };
         let now = history::now_millis();
+        let mut image_meta = None;
+        let mut saved_image: Option<(String, String)> = None;
+        if let Some(pending) = &selected {
+            let index = session.messages.len();
+            let file = format!("msg-{index}.png");
+            if let Err(err) = self.history.save_image(&session.id, &file, &pending.png) {
+                return self.error("send", &format!("保存图片失败：{err}"));
+            }
+            saved_image = Some((session.id.clone(), file.clone()));
+            image_meta = Some(ImageMeta {
+                file,
+                width: pending.attachment.width,
+                height: pending.attachment.height,
+                thumbnail: pending.attachment.thumbnail.clone(),
+            });
+        }
         session.messages.push(Message {
             role: Role::User,
             content: text.to_string(),
             status: MessageStatus::Done,
             created_at: now,
+            image: image_meta,
         });
         session.updated_at = now;
-        self.begin_generation(session, config, key, main_thread)
+        let mut events = self.begin_generation(session, config, key, main_thread);
+        if selected.is_some() {
+            if matches!(events.first(), Some(AiEvent::Error { .. })) {
+                if let Some((session_id, file)) = saved_image {
+                    self.history.delete_image(&session_id, &file);
+                }
+                log::warn!("ai: 带图发送启动失败，保留待发图片");
+            } else {
+                self.pending = None;
+                let mut out = vec![AiEvent::Attachment { attachment: None }];
+                out.append(&mut events);
+                return out;
+            }
+        }
+        events
     }
 
     fn regenerate(&mut self, session_id: &str, main_thread: u32) -> Vec<AiEvent> {
@@ -291,7 +381,10 @@ impl AiService {
             Ok(url) => url,
             Err(err) => return self.error("send", &err),
         };
-        let body = build_chat_body(&config, &session);
+        let body = match self.build_chat_body(&config, &session) {
+            Ok(body) => body,
+            Err(err) => return self.error("send", &err),
+        };
         let now = history::now_millis();
         let assistant_index = session.messages.len();
         session.messages.push(Message {
@@ -299,6 +392,7 @@ impl AiService {
             content: String::new(),
             status: MessageStatus::Streaming,
             created_at: now,
+            image: None,
         });
         session.updated_at = now;
         if let Err(err) = self.history.save(&session) {
@@ -513,7 +607,8 @@ impl AiService {
             return self.error("new_chat", "正在生成中，请先停止当前回复");
         }
         self.last_session_id = None;
-        Vec::new()
+        self.pending = None;
+        vec![AiEvent::Attachment { attachment: None }]
     }
 
     fn key_get(&self) -> Vec<AiEvent> {
@@ -536,32 +631,56 @@ impl AiService {
             message: message.to_string(),
         }]
     }
-}
 
-fn build_chat_body(config: &AiConfig, session: &Session) -> String {
-    let mut messages = Vec::new();
-    for message in &session.messages {
-        match message.role {
-            Role::User => messages.push(json!({
-                "role": "user",
-                "content": message.content,
-            })),
-            Role::Assistant => {
-                if !message.content.is_empty() {
-                    messages.push(json!({
-                        "role": "assistant",
+    /// 构造 OpenAI 兼容请求体：带图用户消息从会话目录读取 PNG，以 data URL 发送；
+    /// 图片字节不进入会话 JSON 与日志；读图失败时明确报错，不静默降级为纯文本。
+    fn build_chat_body(&self, config: &AiConfig, session: &Session) -> Result<String, String> {
+        let mut messages = Vec::new();
+        for message in &session.messages {
+            match message.role {
+                Role::User => match &message.image {
+                    Some(image) => match self.history.load_image(&session.id, &image.file) {
+                        Some(bytes) => {
+                            let mut parts = Vec::new();
+                            if !message.content.is_empty() {
+                                parts.push(json!({ "type": "text", "text": message.content }));
+                            }
+                            parts.push(json!({
+                                "type": "image_url",
+                                "image_url": { "url": crate::imaging::data_url(&bytes) }
+                            }));
+                            messages.push(json!({
+                                "role": "user",
+                                "content": parts,
+                            }));
+                        }
+                        None => {
+                            log::warn!("ai: 会话图片缺失：{}", image.file);
+                            return Err(format!("会话图片缺失，无法带图发送：{}", image.file));
+                        }
+                    },
+                    None => messages.push(json!({
+                        "role": "user",
                         "content": message.content,
-                    }));
+                    })),
+                },
+                Role::Assistant => {
+                    if !message.content.is_empty() {
+                        messages.push(json!({
+                            "role": "assistant",
+                            "content": message.content,
+                        }));
+                    }
                 }
             }
         }
+        Ok(json!({
+            "model": config.model,
+            "messages": messages,
+            "stream": true,
+        })
+        .to_string())
     }
-    json!({
-        "model": config.model,
-        "messages": messages,
-        "stream": true,
-    })
-    .to_string()
 }
 
 fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
@@ -1100,27 +1219,86 @@ mod tests {
                     content: "问".into(),
                     status: MessageStatus::Done,
                     created_at: 1,
+                    image: None,
                 },
                 Message {
                     role: Role::Assistant,
                     content: "答".into(),
                     status: MessageStatus::Done,
                     created_at: 2,
+                    image: None,
                 },
                 Message {
                     role: Role::User,
                     content: "再问".into(),
                     status: MessageStatus::Done,
                     created_at: 3,
+                    image: None,
                 },
             ],
         };
-        let body: Value = serde_json::from_str(&build_chat_body(&config, &session)).unwrap();
+        let raw = AiService::new().build_chat_body(&config, &session).unwrap();
+        let body: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(body["model"], "m");
         assert_eq!(body["stream"], true);
         let messages = body["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[2]["content"], "再问");
+    }
+
+    #[test]
+    fn builds_multimodal_body_for_image_messages() {
+        let dir = std::env::temp_dir().join(format!(
+            "floatlite-engine-test-{}-{}",
+            std::process::id(),
+            history::now_millis()
+        ));
+        let service = AiService {
+            config_path: PathBuf::new(),
+            history: HistoryStore::new(dir.clone()),
+            active: None,
+            test_running: false,
+            models_running: false,
+            last_session_id: None,
+            pending: None,
+            pending_seq: 0,
+        };
+        let config = AiConfig {
+            base_url: "https://api.example.com/v1".into(),
+            model: "m".into(),
+        };
+        let mut session = service.history.create_session("解释图片");
+        let file = "msg-0.png".to_string();
+        service
+            .history
+            .save_image(&session.id, &file, &[1, 2, 3])
+            .unwrap();
+        session.messages.push(Message {
+            role: Role::User,
+            content: "解释图片".into(),
+            status: MessageStatus::Done,
+            created_at: 1,
+            image: Some(ImageMeta {
+                file,
+                width: 2,
+                height: 2,
+                thumbnail: "data:image/png;base64,AA==".into(),
+            }),
+        });
+        let raw = service.build_chat_body(&config, &session).unwrap();
+        let body: Value = serde_json::from_str(&raw).unwrap();
+        let content = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[1]["type"], "image_url");
+        assert!(content[1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        service.history.delete_image(&session.id, "msg-0.png");
+        let err = service.build_chat_body(&config, &session).unwrap_err();
+        assert!(err.contains("会话图片缺失"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
