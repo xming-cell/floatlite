@@ -1,0 +1,547 @@
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{json, Value};
+
+const VERSION: u64 = 1;
+const MAX_MESSAGES: usize = 5000;
+const MAX_CONTENT_CHARS: usize = 2_000_000;
+const MAX_TITLE_CHARS: usize = 200;
+const MAX_ID_CHARS: usize = 64;
+const TITLE_PREVIEW_CHARS: usize = 20;
+const SESSION_KEYS: [&str; 6] = [
+    "version",
+    "id",
+    "title",
+    "created_at",
+    "updated_at",
+    "messages",
+];
+const MESSAGE_KEYS: [&str; 4] = ["role", "content", "status", "created_at"];
+
+static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Role {
+    User,
+    Assistant,
+}
+
+impl Role {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Assistant => "assistant",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "user" => Some(Self::User),
+            "assistant" => Some(Self::Assistant),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MessageStatus {
+    Done,
+    Streaming,
+    Error,
+    Interrupted,
+}
+
+impl MessageStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::Streaming => "streaming",
+            Self::Error => "error",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "done" => Some(Self::Done),
+            "streaming" => Some(Self::Streaming),
+            "error" => Some(Self::Error),
+            "interrupted" => Some(Self::Interrupted),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Message {
+    pub(crate) role: Role,
+    pub(crate) content: String,
+    pub(crate) status: MessageStatus,
+    pub(crate) created_at: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Session {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) created_at: u64,
+    pub(crate) updated_at: u64,
+    pub(crate) messages: Vec<Message>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SessionSummary {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) created_at: u64,
+    pub(crate) updated_at: u64,
+    pub(crate) message_count: usize,
+}
+
+impl Session {
+    pub(crate) fn summary(&self) -> SessionSummary {
+        SessionSummary {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            message_count: self.messages.len(),
+        }
+    }
+
+    pub(crate) fn recover_interrupted(&mut self) -> bool {
+        let mut changed = false;
+        for message in &mut self.messages {
+            if message.role == Role::Assistant && message.status == MessageStatus::Streaming {
+                message.status = MessageStatus::Interrupted;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn to_value(&self) -> Value {
+        json!({
+            "version": VERSION,
+            "id": self.id,
+            "title": self.title,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "messages": self.messages.iter().map(|message| json!({
+                "role": message.role.as_str(),
+                "content": message.content,
+                "status": message.status.as_str(),
+                "created_at": message.created_at,
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    pub(crate) fn encode(&self) -> String {
+        self.to_value().to_string()
+    }
+
+    pub(crate) fn from_value(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        if !has_exact_keys(object, &SESSION_KEYS) {
+            return None;
+        }
+        if value.get("version")?.as_u64()? != VERSION {
+            return None;
+        }
+        let id = value.get("id")?.as_str()?;
+        if !valid_id(id) {
+            return None;
+        }
+        let title = value.get("title")?.as_str()?;
+        if title.chars().count() > MAX_TITLE_CHARS || title.contains('\0') {
+            return None;
+        }
+        let created_at = value.get("created_at")?.as_u64()?;
+        let updated_at = value.get("updated_at")?.as_u64()?;
+        let raw_messages = value.get("messages")?.as_array()?;
+        if raw_messages.len() > MAX_MESSAGES {
+            return None;
+        }
+        let mut messages = Vec::with_capacity(raw_messages.len());
+        for raw in raw_messages {
+            let message = raw.as_object()?;
+            if !has_exact_keys(message, &MESSAGE_KEYS) {
+                return None;
+            }
+            let role = Role::parse(raw.get("role")?.as_str()?)?;
+            let status = MessageStatus::parse(raw.get("status")?.as_str()?)?;
+            if role == Role::User && status != MessageStatus::Done {
+                return None;
+            }
+            let content = raw.get("content")?.as_str()?;
+            if content.chars().count() > MAX_CONTENT_CHARS {
+                return None;
+            }
+            messages.push(Message {
+                role,
+                content: content.to_string(),
+                status,
+                created_at: raw.get("created_at")?.as_u64()?,
+            });
+        }
+        Some(Self {
+            id: id.to_string(),
+            title: title.to_string(),
+            created_at,
+            updated_at,
+            messages,
+        })
+    }
+
+    pub(crate) fn decode(text: &str) -> Option<Self> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        Self::from_value(&value)
+    }
+}
+
+fn has_exact_keys(object: &serde_json::Map<String, Value>, expected: &[&str]) -> bool {
+    object.len() == expected.len() && expected.iter().all(|key| object.contains_key(*key))
+}
+
+pub(crate) fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID_CHARS
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub(crate) fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub(crate) fn title_from_text(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return "新会话".to_string();
+    }
+    collapsed.chars().take(TITLE_PREVIEW_CHARS).collect()
+}
+
+pub(crate) fn default_dir() -> PathBuf {
+    let base = match std::env::var_os("LOCALAPPDATA") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir).join("FloatLite"),
+        _ => std::env::temp_dir().join("FloatLite"),
+    };
+    base.join("history")
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct HistoryStore {
+    dir: PathBuf,
+}
+
+impl HistoryStore {
+    pub(crate) fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    fn path_for(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.json"))
+    }
+
+    pub(crate) fn create_session(&self, first_text: &str) -> Session {
+        let created_at = now_millis();
+        let title = title_from_text(first_text);
+        let mut id;
+        loop {
+            let counter = SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
+            id = format!("{:x}{:x}{:x}", created_at, std::process::id(), counter);
+            if invalid_id_fallback(&id) {
+                id = format!("{:x}", created_at);
+            }
+            if !self.path_for(&id).exists() {
+                break;
+            }
+        }
+        Session {
+            id,
+            title,
+            created_at,
+            updated_at: created_at,
+            messages: Vec::new(),
+        }
+    }
+
+    pub(crate) fn load(&self, id: &str) -> Option<Session> {
+        if !valid_id(id) {
+            return None;
+        }
+        let path = self.path_for(id);
+        match fs::read_to_string(&path) {
+            Ok(text) => match Session::decode(&text) {
+                Some(mut session) => {
+                    session.recover_interrupted();
+                    Some(session)
+                }
+                None => {
+                    log::warn!("history: 忽略无法解析的会话文件 {}", path.display());
+                    None
+                }
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => {
+                log::warn!("history: 读取会话文件 {} 失败：{err}", path.display());
+                None
+            }
+        }
+    }
+
+    pub(crate) fn save(&self, session: &Session) -> Result<(), String> {
+        if !valid_id(&session.id) {
+            return Err("无效的会话 ID".to_string());
+        }
+        fs::create_dir_all(&self.dir).map_err(|err| format!("创建历史目录失败：{err}"))?;
+        let path = self.path_for(&session.id);
+        let temp = self.dir.join(format!("{}.json.tmp", session.id));
+        fs::write(&temp, session.encode()).map_err(|err| format!("写入历史失败：{err}"))?;
+        fs::rename(&temp, &path).map_err(|err| format!("替换历史失败：{err}"))?;
+        Ok(())
+    }
+
+    pub(crate) fn list(&self) -> Vec<SessionSummary> {
+        let mut sessions = self
+            .all_sessions()
+            .into_iter()
+            .map(|session| session.summary())
+            .collect::<Vec<_>>();
+        sort_summaries(&mut sessions);
+        sessions
+    }
+
+    pub(crate) fn search(&self, query: &str) -> Vec<SessionSummary> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return self.list();
+        }
+        let mut sessions = self
+            .all_sessions()
+            .into_iter()
+            .filter(|session| {
+                session.title.to_lowercase().contains(&needle)
+                    || session
+                        .messages
+                        .iter()
+                        .any(|message| message.content.to_lowercase().contains(&needle))
+            })
+            .map(|session| session.summary())
+            .collect::<Vec<_>>();
+        sort_summaries(&mut sessions);
+        sessions
+    }
+
+    fn all_sessions(&self) -> Vec<Session> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => {
+                log::warn!("history: 读取历史目录 {} 失败：{err}", self.dir.display());
+                return Vec::new();
+            }
+        };
+        let mut sessions = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            if !valid_id(id) {
+                continue;
+            }
+            if let Some(session) = self.load(id) {
+                sessions.push(session);
+            }
+        }
+        sessions
+    }
+
+    pub(crate) fn delete(&self, id: &str) -> Result<bool, String> {
+        if !valid_id(id) {
+            return Err("无效的会话 ID".to_string());
+        }
+        match fs::remove_file(self.path_for(id)) {
+            Ok(()) => Ok(true),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(format!("删除会话失败：{err}")),
+        }
+    }
+
+    pub(crate) fn clear(&self) -> Result<usize, String> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(err) => return Err(format!("读取历史目录失败：{err}")),
+        };
+        let mut removed = 0;
+        let mut first_error = None;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            match fs::remove_file(&path) {
+                Ok(()) => removed += 1,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => {
+                    if first_error.is_none() {
+                        first_error = Some(format!("删除历史文件 {} 失败：{err}", path.display()));
+                    }
+                }
+            }
+        }
+        match first_error {
+            Some(err) => Err(err),
+            None => Ok(removed),
+        }
+    }
+}
+
+fn invalid_id_fallback(id: &str) -> bool {
+    !valid_id(id)
+}
+
+fn sort_summaries(sessions: &mut [SessionSummary]) {
+    sessions.sort_by(|a, b| {
+        b.updated_at
+            .cmp(&a.updated_at)
+            .then_with(|| b.created_at.cmp(&a.created_at))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_store(name: &str) -> HistoryStore {
+        let dir = std::env::temp_dir().join(format!(
+            "floatlite-ai-history-{}-{name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        HistoryStore::new(dir)
+    }
+
+    #[test]
+    fn session_round_trip_and_recovery() {
+        let session = Session {
+            id: "abc123".into(),
+            title: "标题".into(),
+            created_at: 10,
+            updated_at: 20,
+            messages: vec![
+                Message {
+                    role: Role::User,
+                    content: "问".into(),
+                    status: MessageStatus::Done,
+                    created_at: 10,
+                },
+                Message {
+                    role: Role::Assistant,
+                    content: "答".into(),
+                    status: MessageStatus::Streaming,
+                    created_at: 11,
+                },
+            ],
+        };
+        let text = session.encode();
+        assert!(!text.contains("key"));
+        let mut decoded = Session::decode(&text).unwrap();
+        assert_eq!(decoded, session);
+        assert!(decoded.recover_interrupted());
+        assert_eq!(decoded.messages[1].status, MessageStatus::Interrupted);
+        assert!(!decoded.recover_interrupted());
+    }
+
+    #[test]
+    fn rejects_malformed_sessions() {
+        let base =
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[]}"#;
+        assert!(Session::decode(base).is_some());
+        for text in [
+            r#"{}"#,
+            r#"{"version":2,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[]}"#,
+            r#"{"version":1,"id":"../x","title":"t","created_at":1,"updated_at":2,"messages":[]}"#,
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[],"extra":1}"#,
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{"role":"user","content":"x","status":"streaming","created_at":1}]}"#,
+        ] {
+            assert!(Session::decode(text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn title_collapses_whitespace_and_truncates() {
+        assert_eq!(title_from_text("  hello   world\n"), "hello world");
+        assert_eq!(title_from_text(&"字".repeat(25)), "字".repeat(20));
+        assert_eq!(title_from_text("   "), "新会话");
+    }
+
+    #[test]
+    fn store_lists_searches_deletes_and_clears() {
+        let store = temp_store("ops");
+        let mut a = store.create_session("第一个问题");
+        a.messages.push(Message {
+            role: Role::User,
+            content: "第一个问题".into(),
+            status: MessageStatus::Done,
+            created_at: 1,
+        });
+        a.updated_at = 100;
+        store.save(&a).unwrap();
+        let mut b = store.create_session("second question about rust");
+        b.messages.push(Message {
+            role: Role::Assistant,
+            content: "answer contains 关键字".into(),
+            status: MessageStatus::Done,
+            created_at: 2,
+        });
+        b.updated_at = 200;
+        store.save(&b).unwrap();
+
+        let listed = store.list();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].id, b.id);
+        assert_eq!(store.search("question").len(), 1);
+        assert_eq!(store.search("关键字")[0].id, b.id);
+        assert_eq!(store.search("不存在").len(), 0);
+        assert_eq!(store.search("").len(), 2);
+
+        assert!(store.delete(&a.id).unwrap());
+        assert!(!store.delete(&a.id).unwrap());
+        assert_eq!(store.clear().unwrap(), 1);
+        assert!(store.list().is_empty());
+        let _ = fs::remove_dir_all(store.dir());
+    }
+
+    #[test]
+    fn corrupt_files_are_skipped() {
+        let store = temp_store("corrupt");
+        fs::create_dir_all(store.dir()).unwrap();
+        fs::write(store.dir().join("bad.json"), "not json").unwrap();
+        fs::write(store.dir().join("bad2.json"), "{}").unwrap();
+        let good = store.create_session("ok");
+        store.save(&good).unwrap();
+        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.list()[0].id, good.id);
+        let _ = fs::remove_dir_all(store.dir());
+    }
+}

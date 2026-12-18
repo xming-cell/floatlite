@@ -1,14 +1,14 @@
 ﻿param([string]$Name = 'floatlite')
 
-# 汇总 floatlite 进程树（常驻壳 + 该实例拉起的 msedgewebview2 子进程）的内存。
-$root = Get-Process -Name $Name -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $root) {
+# 汇总所有 floatlite 进程（常驻壳与 --panel 子进程）及其 msedgewebview2 后代的内存。
+$roots = @(Get-Process -Name $Name -ErrorAction SilentlyContinue)
+if ($roots.Count -eq 0) {
     Write-Output "$Name is not running"
     exit 1
 }
 $all = Get-CimInstance Win32_Process
 $ids = [System.Collections.Generic.HashSet[int]]::new()
-[void]$ids.Add($root.Id)
+foreach ($r in $roots) { [void]$ids.Add($r.Id) }
 do {
     $added = $false
     foreach ($p in $all) {

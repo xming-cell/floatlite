@@ -39,6 +39,7 @@ use wry::{
     WebViewExtWindows,
 };
 
+use crate::ai::protocol::{encode_event, AiEvent};
 use crate::cli::Cli;
 use crate::core::ipc::{parse_command, Command, ResizeEdge};
 use crate::core::layout::{self, Rect};
@@ -375,6 +376,7 @@ impl ChildState {
                 log::info!("panel: quit requested");
                 *running = false;
             }
+            ShellToChild::AiEvent(event) => self.deliver_ai_event(event),
         }
     }
 
@@ -535,6 +537,7 @@ impl ChildState {
                 );
             },
             Command::Resize(edge) => self.begin_resize(edge),
+            Command::Ai(request) => emit(ChildToShell::AiRequest(request)),
         }
     }
 
@@ -558,6 +561,14 @@ impl ChildState {
                 Some(WPARAM(hit as usize)),
                 Some(LPARAM(0)),
             );
+        }
+    }
+
+    fn deliver_ai_event(&self, event: AiEvent) {
+        let value = encode_event(&event);
+        let script = format!("window.__floatliteReceive && window.__floatliteReceive({value})");
+        if let Err(err) = self.webview.evaluate_script(&script) {
+            log::warn!("panel: 转发 AI 事件失败：{err}");
         }
     }
 }

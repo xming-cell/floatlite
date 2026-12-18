@@ -18,13 +18,15 @@
 
 | 编号 | 问题 | 状态 | 来源 | 关联切片 |
 |---|---|---|---|---|
-| [0001](0001-panel-open-memory.md) | 打开面板内存仍以 WebView2 为主（Private ~192.8 MB，未达 ≤80 MB 初始预算） | open | 003 遗留 | 004 后按 D016 复评 |
+| [0001](0001-panel-open-memory.md) | 打开面板内存仍以 WebView2 为主（Private ~192.8 MB，未达 ≤80 MB 初始预算） | open | 003 遗留 | 004 后按 D016 复评（D019 保留 WebView2） |
 | [0002](0002-suspend-private-not-reclaimed.md) | 挂起只修剪工作集，Private 需空闲销毁后才回收 | open | 003 遗留 | 待定 |
 | [0003](0003-exe-rt-icon-missing.md) | exe 文件图标（RT_ICON）尚未嵌入 | open | 003 遗留 | 待定 |
 | [0004](0004-orb-old-visual.md) | 悬浮球仍为 001 的蓝色三点 | open | 003 遗留 | 待定 |
 | [0005](0005-panel-stuck-loading.md) | 面板打开后停在「加载中」骨架屏（窗口可见但内容卡在 loading） | fixed | 用户报告 2026-12-17 | 004 前置（待用户验收） |
 | [0006](0006-panel-position-reset.md) | 面板移动后关闭/重开回到默认位置，不记忆移动后的位置 | fixed | 用户报告 2026-12-17 | 004 前置（待用户验收） |
 | [0007](0007-panel-resizable.md) | 面板需要可自由放大缩小（原固定 420×600；现最小 360×480、可持久化尺寸） | fixed | 用户需求 2026-12-17 | 004 前置（待用户验收） |
+| [0008](0008-ai-config-fields-pending.md) | Q3 第 3 问：AI 配置屏字段（官网链接 / 模型）未获用户确认，按默认字段实现 | deferred | 004 实现缺口 | 004 / 后续配置屏调整 |
+| [0009](0009-reopen-after-complete-new-chat.md) | 生成完成且面板空闲销毁后重开显示「新会话」空态，不恢复刚完成会话 | open | 004 实测 2026-12-18 | 004b / 后续 |
 
 ## 新增问题
 

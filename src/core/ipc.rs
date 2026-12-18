@@ -1,3 +1,5 @@
+use crate::ai::protocol::{decode_request, AiRequest};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResizeEdge {
     North,
@@ -10,7 +12,7 @@ pub(crate) enum ResizeEdge {
     SouthWest,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
     Close,
     Ping,
@@ -18,6 +20,8 @@ pub(crate) enum Command {
     /// 页面已挂载并注册好显示回调；若面板可见，Rust 立即补发显示通知。
     PageReady,
     Resize(ResizeEdge),
+    /// AI 请求：严格解析后转给壳进程的 AI 引擎。
+    Ai(AiRequest),
 }
 
 /// 解析 IPC 载荷并映射到白名单命令；未知、非法或非字符串 cmd 一律忽略。
@@ -28,6 +32,7 @@ pub(crate) fn parse_command(body: &str) -> Option<Command> {
         "ping" => Some(Command::Ping),
         "drag" => Some(Command::Drag),
         "ready" => Some(Command::PageReady),
+        "ai" => Some(Command::Ai(decode_request(payload.get("request")?)?)),
         "resize" => {
             let edge = match payload.get("edge")?.as_str()? {
                 "n" => ResizeEdge::North,
@@ -107,6 +112,29 @@ mod tests {
             r#"{"cmd":"resize","edge":"north"}"#,
             r#"{"cmd":"resize","edge":"nn"}"#,
             r#"{"cmd":"resize","edge":1}"#,
+        ] {
+            assert_eq!(parse_command(body), None, "{body}");
+        }
+    }
+
+    #[test]
+    fn parses_ai_requests_only_with_nested_request() {
+        assert_eq!(
+            parse_command(r#"{"cmd":"ai","request":{"op":"status"}}"#),
+            Some(Command::Ai(AiRequest::Status))
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"ai","request":{"op":"send","text":"hi"}}"#),
+            Some(Command::Ai(AiRequest::Send {
+                session_id: None,
+                text: "hi".into()
+            }))
+        );
+        for body in [
+            r#"{"cmd":"ai"}"#,
+            r#"{"cmd":"ai","request":{}}"#,
+            r#"{"cmd":"ai","request":{"op":"send","text":""}}"#,
+            r#"{"cmd":"ai","request":{"op":"status","extra":1}}"#,
         ] {
             assert_eq!(parse_command(body), None, "{body}");
         }

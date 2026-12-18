@@ -1,0 +1,361 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+const VERSION: u64 = 1;
+const MAX_URL_CHARS: usize = 2048;
+const MAX_MODEL_CHARS: usize = 200;
+const KEYS: [&str; 3] = ["version", "base_url", "model"];
+
+/// 用户配置；只包含接口地址与模型名，永不包含密钥。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AiConfig {
+    pub(crate) base_url: String,
+    pub(crate) model: String,
+}
+
+impl AiConfig {
+    pub(crate) fn chat_url(&self) -> Result<HttpUrl, String> {
+        let mut url = parse_http_url(&self.base_url)?;
+        if !url.path.ends_with("/chat/completions") {
+            url.path = if url.path == "/" {
+                "/chat/completions".to_string()
+            } else {
+                format!("{}/chat/completions", url.path)
+            };
+        }
+        Ok(url)
+    }
+
+    pub(crate) fn models_url(&self) -> Result<HttpUrl, String> {
+        let mut url = parse_http_url(&self.base_url)?;
+        if let Some(prefix) = url.path.strip_suffix("/chat/completions") {
+            url.path = format!("{prefix}/models");
+        } else if url.path == "/" {
+            url.path = "/models".to_string();
+        } else {
+            url.path = format!("{}/models", url.path);
+        }
+        Ok(url)
+    }
+}
+
+/// 校验并规范化后的接口地址。主机名小写；IPv6 字面量保留方括号。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HttpUrl {
+    pub(crate) secure: bool,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) path: String,
+}
+
+pub(crate) fn validate_config(base_url: &str, model: &str) -> Result<AiConfig, String> {
+    let trimmed_url = base_url.trim();
+    if trimmed_url.is_empty() {
+        return Err("请填写接口地址".to_string());
+    }
+    if trimmed_url.chars().count() > MAX_URL_CHARS {
+        return Err("接口地址过长".to_string());
+    }
+    if trimmed_url.chars().any(|c| !c.is_ascii_graphic()) {
+        return Err("接口地址包含不支持的字符".to_string());
+    }
+    if trimmed_url.contains('?') || trimmed_url.contains('#') {
+        return Err("接口地址不能包含查询参数或片段".to_string());
+    }
+    parse_http_url(trimmed_url)?;
+    let normalized = trimmed_url.trim_end_matches('/').to_string();
+    if normalized.is_empty() || normalized.ends_with("://") {
+        return Err("接口地址格式不正确".to_string());
+    }
+
+    let trimmed_model = model.trim();
+    if trimmed_model.is_empty() {
+        return Err("请填写模型名称".to_string());
+    }
+    if trimmed_model.chars().count() > MAX_MODEL_CHARS {
+        return Err("模型名称过长".to_string());
+    }
+    if trimmed_model.chars().any(|c| c.is_control()) {
+        return Err("模型名称包含控制字符".to_string());
+    }
+    Ok(AiConfig {
+        base_url: normalized,
+        model: trimmed_model.to_string(),
+    })
+}
+
+pub(crate) fn parse_http_url(input: &str) -> Result<HttpUrl, String> {
+    let text = input.trim();
+    if text.is_empty() {
+        return Err("请填写接口地址".to_string());
+    }
+    if text.chars().count() > MAX_URL_CHARS {
+        return Err("接口地址过长".to_string());
+    }
+    if text.chars().any(|c| !c.is_ascii_graphic()) {
+        return Err("接口地址包含不支持的字符".to_string());
+    }
+    let Some((scheme, remainder)) = text.split_once("://") else {
+        return Err("接口地址需以 http:// 或 https:// 开头".to_string());
+    };
+    let secure = match scheme.to_ascii_lowercase().as_str() {
+        "http" => false,
+        "https" => true,
+        _ => return Err("只支持 http:// 或 https:// 接口地址".to_string()),
+    };
+    if remainder.is_empty() {
+        return Err("接口地址缺少主机名".to_string());
+    }
+
+    let (authority, tail) = match remainder.split_once('/') {
+        Some((authority, tail)) => (authority, tail),
+        None => (remainder, ""),
+    };
+    if authority.is_empty() {
+        return Err("接口地址缺少主机名".to_string());
+    }
+    let (host, port) = parse_authority(authority, secure)?;
+    let mut path = format!("/{tail}");
+    if path == "/" {
+        path = "/".to_string();
+    }
+    Ok(HttpUrl {
+        secure,
+        host,
+        port,
+        path,
+    })
+}
+
+fn parse_authority(authority: &str, secure: bool) -> Result<(String, u16), String> {
+    let default_port = if secure { 443 } else { 80 };
+    if authority.contains('@') {
+        return Err("接口地址不能包含用户名或密码".to_string());
+    }
+    if let Some(rest) = authority.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return Err("接口地址的 IPv6 主机格式不正确".to_string());
+        };
+        let inside = &rest[..end];
+        if inside.is_empty()
+            || !inside
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        {
+            return Err("接口地址的主机名格式不正确".to_string());
+        }
+        let after = &rest[end + 1..];
+        let port = parse_port_suffix(after, default_port)?;
+        return Ok((format!("[{}]", inside.to_ascii_lowercase()), port));
+    }
+    let (host, port_text) = match authority.rsplit_once(':') {
+        Some((host, port)) => {
+            if host.contains(':') {
+                return Err("接口地址的主机名格式不正确".to_string());
+            }
+            (host, Some(port))
+        }
+        None => (authority, None),
+    };
+    if host.is_empty() {
+        return Err("接口地址缺少主机名".to_string());
+    }
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_')
+    {
+        return Err("接口地址的主机名格式不正确".to_string());
+    }
+    let port = match port_text {
+        Some(text) => parse_port(text)?,
+        None => default_port,
+    };
+    Ok((host.to_ascii_lowercase(), port))
+}
+
+fn parse_port_suffix(suffix: &str, default_port: u16) -> Result<u16, String> {
+    if suffix.is_empty() {
+        return Ok(default_port);
+    }
+    let Some(port) = suffix.strip_prefix(':') else {
+        return Err("接口地址的主机格式不正确".to_string());
+    };
+    parse_port(port)
+}
+
+fn parse_port(text: &str) -> Result<u16, String> {
+    if text.is_empty() || !text.chars().all(|c| c.is_ascii_digit()) {
+        return Err("接口地址的端口格式不正确".to_string());
+    }
+    let port: u32 = text
+        .parse()
+        .map_err(|_| "接口地址的端口格式不正确".to_string())?;
+    if port == 0 || port > u16::MAX as u32 {
+        return Err("接口地址的端口超出范围".to_string());
+    }
+    Ok(port as u16)
+}
+
+pub(crate) fn default_path() -> PathBuf {
+    let base = match std::env::var_os("LOCALAPPDATA") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir).join("FloatLite"),
+        _ => std::env::temp_dir().join("FloatLite"),
+    };
+    base.join("config.json")
+}
+
+pub(crate) fn encode(config: &AiConfig) -> String {
+    json!({
+        "version": VERSION,
+        "base_url": config.base_url,
+        "model": config.model,
+    })
+    .to_string()
+}
+
+pub(crate) fn decode(text: &str) -> Option<AiConfig> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    let object = value.as_object()?;
+    if object.len() != KEYS.len() || KEYS.iter().any(|key| !object.contains_key(*key)) {
+        return None;
+    }
+    if value.get("version")?.as_u64()? != VERSION {
+        return None;
+    }
+    let base_url = value.get("base_url")?.as_str()?;
+    let model = value.get("model")?.as_str()?;
+    validate_config(base_url, model).ok()
+}
+
+pub(crate) fn load(path: &Path) -> Option<AiConfig> {
+    match fs::read_to_string(path) {
+        Ok(text) => match decode(&text) {
+            Some(config) => Some(config),
+            None => {
+                log::warn!("ai: 忽略无法解析的配置文件 {}", path.display());
+                None
+            }
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            log::warn!("ai: 读取配置文件 {} 失败：{err}", path.display());
+            None
+        }
+    }
+}
+
+pub(crate) fn save(path: &Path, config: &AiConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("创建配置目录 {} 失败：{err}", parent.display()))?;
+    }
+    let temp = path.with_extension("json.tmp");
+    fs::write(&temp, encode(config))
+        .map_err(|err| format!("写入配置临时文件 {} 失败：{err}", temp.display()))?;
+    fs::rename(&temp, path)
+        .map_err(|err| format!("替换配置文件 {} 失败：{err}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(url: &str, model: &str) -> AiConfig {
+        validate_config(url, model).unwrap()
+    }
+
+    #[test]
+    fn derives_chat_and_models_urls_from_base() {
+        let c = config("https://api.example.com/v1/", "gpt-4.1-mini");
+        assert_eq!(c.base_url, "https://api.example.com/v1");
+        let chat = c.chat_url().unwrap();
+        assert_eq!(chat.host, "api.example.com");
+        assert_eq!(chat.port, 443);
+        assert_eq!(chat.path, "/v1/chat/completions");
+        assert!(chat.secure);
+        let models = c.models_url().unwrap();
+        assert_eq!(models.path, "/v1/models");
+    }
+
+    #[test]
+    fn accepts_full_chat_endpoint_and_derives_models() {
+        let c = config("https://api.example.com/v1/chat/completions", "m");
+        assert_eq!(c.chat_url().unwrap().path, "/v1/chat/completions");
+        assert_eq!(c.models_url().unwrap().path, "/v1/models");
+        let c = config("http://127.0.0.1:8080/chat/completions", "m");
+        let chat = c.chat_url().unwrap();
+        assert!(!chat.secure);
+        assert_eq!(chat.port, 8080);
+        assert_eq!(chat.path, "/chat/completions");
+        assert_eq!(c.models_url().unwrap().path, "/models");
+    }
+
+    #[test]
+    fn handles_root_and_ipv6_hosts() {
+        let c = config("http://[::1]:11434", "m");
+        assert_eq!(c.chat_url().unwrap().path, "/chat/completions");
+        assert_eq!(c.models_url().unwrap().path, "/models");
+        let url = c.chat_url().unwrap();
+        assert_eq!(url.host, "[::1]");
+        assert_eq!(url.port, 11434);
+    }
+
+    #[test]
+    fn rejects_unsafe_or_malformed_urls() {
+        for url in [
+            "",
+            "api.example.com/v1",
+            "ftp://api.example.com/v1",
+            "https://user:pass@api.example.com/v1",
+            "https://api.example.com/v1?x=1",
+            "https://api.example.com/v1#frag",
+            "https://",
+            "https://api.example.com:0/v1",
+            "https://api.example.com:70000/v1",
+            "https://api.example.com/v 1",
+            "https://api.example.com/v1\nx",
+            "https://例子.example/v1",
+        ] {
+            assert!(validate_config(url, "m").is_err(), "{url:?}");
+        }
+    }
+
+    #[test]
+    fn validates_model_name() {
+        assert!(validate_config("https://api.example.com", "").is_err());
+        assert!(validate_config("https://api.example.com", "m\nx").is_err());
+        assert!(validate_config("https://api.example.com", &"x".repeat(201)).is_err());
+        assert_eq!(config("https://api.example.com", " m ").model, "m");
+    }
+
+    #[test]
+    fn round_trips_and_saves_config_without_key_field() {
+        let c = config("https://api.example.com/v1", "m");
+        assert_eq!(decode(&encode(&c)), Some(c.clone()));
+        let text = encode(&c);
+        assert!(!text.contains("key"));
+        let dir = std::env::temp_dir().join(format!("floatlite-ai-config-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("config.json");
+        save(&path, &c).unwrap();
+        assert_eq!(load(&path), Some(c));
+        assert!(!path.with_extension("json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_bad_config_json() {
+        for text in [
+            "",
+            "not json",
+            r#"{"version":2,"base_url":"https://a","model":"m"}"#,
+            r#"{"version":1,"base_url":"https://a","model":"m","key":"x"}"#,
+            r#"{"version":1,"base_url":"ftp://a","model":"m"}"#,
+        ] {
+            assert_eq!(decode(text), None, "{text}");
+        }
+    }
+}

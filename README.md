@@ -2,7 +2,7 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-当前状态：切片 001（骨架）、002（界面视觉设计）与 003（面板架构重构与启动/内存优化）已完成，tag `slice-001` / `slice-002` / `slice-003`。003 把 WebView2 面板迁出常驻壳，改由同 exe 的 `--panel` 子进程承载：热键/点击先显示原生 GDI 快窗（加载 / 失败兜底），再异步接续面板；隐藏时挂起保活，默认 180 s 空闲后彻底销毁子进程；并补齐单实例、启动超时与失败重试/查看日志/退出。**004 AI 对话进行中**（Rust 原生引擎 + 轻量展示）：2026-12-18 完成 004 前置 ISSUE-0005（页面就绪握手）/ 0006（位置记忆）/ 0007（可缩放与几何持久化，D018），待 Q3 配置屏字段确认后实现；感知/推理 worker 为 005，全系统划词为 006（排在 005 之后，依赖原生快窗与 AI 引擎）。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`；面板空态与快窗已按 002 视觉落地，悬浮球仍是 001 的蓝色三点，exe 文件图标（RT_ICON）尚未嵌入。AI 对话 / OCR / 本地推理尚未接入（见 `SLICES.md`）。
+当前状态：切片 001（骨架）、002（界面视觉设计）、003（面板架构重构与启动/内存优化）与 **004（AI 对话）** 已完成，tag `slice-001` / `slice-002` / `slice-003` / `slice-004`。003 把 WebView2 面板迁出常驻壳，改由同 exe 的 `--panel` 子进程承载：热键/点击先显示原生 GDI 快窗（加载 / 失败兜底），再异步接续面板；隐藏时挂起保活，默认 180 s 空闲后彻底销毁子进程；并补齐单实例、启动超时与失败重试/查看日志/退出。2026-12-18 完成 004 前置 ISSUE-0005（页面就绪握手）/ 0006（位置记忆）/ 0007（可缩放与几何持久化，D018），随后完成 **004 AI 对话**：Rust 壳内 OpenAI 兼容流式引擎（WinHTTP + SSE）、Windows 凭据管理器密钥、每会话 JSON 历史与本地搜索、对话 / 历史 / AI 配置三屏、Markdown 安全渲染、停止 / 错误重试 / 重新生成、隐藏或空闲销毁面板后继续生成；密钥不进配置 / 历史 / 日志（Debug 脱敏），仅 AI 配置页经 Rust 取回用于掩码 / 显隐 / 复制（D017）。Q3 第 3 问（配置屏字段）按默认实现（ISSUE-0008 deferred）；生成完成且空闲销毁后重开为新会话空态（ISSUE-0009 open）；真实第三方服务未手测。打开面板仍以 WebView2 为主，D019 复评保留方案（ISSUE-0001 open）。下一片 005 = 截图 / OCR / 本地 ASR 与 LLM worker，全系统划词为 006（排在 005 之后）。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`；悬浮球仍是 001 的蓝色三点，exe 文件图标（RT_ICON）尚未嵌入。
 
 ## 技术栈
 
@@ -12,7 +12,7 @@
 | 悬浮球 | Win32 分层窗口 + `UpdateLayeredWindow` 自绘（无控件库） |
 | 面板 | 同 exe `--panel` 子进程：`wry` 0.58.2 + WebView2，独立窗口（20px 圆角）；隐藏 `TrySuspend` + `EmptyWorkingSet`，默认空闲 180 s 后子进程销毁 |
 | 前端 | Vue 3 + Vite 8 + TypeScript 6，`vite-plugin-singlefile` 打成单个 HTML，`include_str!` 嵌进 exe |
-| 桥接 | 壳 ↔ 子进程：stdin/stdout 行 JSON 协议（`prepare/show/hide/quit` ↔ `ready/shown/close_requested/failed/geometry`）；前端 `window.ipc.postMessage(JSON)` → 面板子进程 `cmd` 白名单（`close/ping/drag/ready/resize`）→ 子进程事件循环（`close` 以 `close_requested`、移动 / 缩放以 `geometry` 通知壳） |
+| 桥接 | 壳 ↔ 子进程：stdin/stdout 行 JSON 协议（`prepare/show/hide/quit` ↔ `ready/shown/close_requested/failed/geometry`，另有 AI 命令 / 状态事件）；前端 `window.ipc.postMessage(JSON)` → 面板子进程 `cmd` 白名单（`close/ping/drag/ready/resize` 及对话、历史、配置、密钥命令）→ 子进程事件循环（`close` 以 `close_requested`、移动 / 缩放以 `geometry` 通知壳；AI 请求转交壳内引擎） |
 | 门禁 | `scripts/check.ps1`（前端 install/typecheck/build + cargo fmt/clippy/test/release，支持 `-SkipInstall/-FrontendOnly/-RustOnly/-Fast`）；`scripts/latency.ps1` 量化热键→面板可见延迟 |
 
 更完整的选型理由与决策见 `docs/decision-log.md`。
@@ -126,7 +126,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 - 热键 → 面板可见：1.3–2.0 s（4 次）。
 - 2026-12-16 复测热键 → 面板可见：997.6 / 1217.5 / 1248.1 / 1183.7 / 1126.7 ms（中位数 1183.7 ms）；`-Direct` 模式 1886.3 / 1832.4 ms。仍超 150 ms 预算。
 
-**已知缺口 / 遗留**：2026-12-18 已修复 ISSUE-0005（面板卡加载）/ 0006（位置记忆）/ 0007（可缩放，最小 360×480 逻辑、最大工作区），状态 `fixed`，详见 `docs/issues/` 与 D018。003 已解决启动延迟（快窗 ≤150 ms，实测中位 2.5–12.6 ms）、关闭后宿主私有提交残留（WebView2 已移出壳）与单实例；但面板打开期间内存仍以 WebView2 为主（Private ~192.8 MB / WS ~400 MB），未达到 ≤80 MB 的初始预算。003 保留 WebView2 面板子进程方案（空闲超时彻底销毁），暂不切纯 Rust 原生 UI，复评见 D016。挂起只修剪工作集，Private 不回落。exe 文件图标（RT_ICON）与 001 蓝色悬浮球未更新；多显示器、托盘溢出引导未做。
+**已知缺口 / 遗留**：2026-12-18 已修复 ISSUE-0005（面板卡加载）/ 0006（位置记忆）/ 0007（可缩放，最小 360×480 逻辑、最大工作区），状态 `fixed`，详见 `docs/issues/` 与 D018。004 已完成 AI 对话核心闭环（71 个单测，`CHECK OK`），实机以本地 mock SSE 验收；真实第三方 OpenAI 兼容服务尚未手测。Q3 第 3 问（配置屏字段）未获确认，按默认字段实现（ISSUE-0008 deferred）；生成完成且面板空闲销毁后重开显示新会话空态（ISSUE-0009 open）。003 已解决启动延迟（快窗 ≤150 ms，实测中位 2.5–12.6 ms）、关闭后宿主私有提交残留（WebView2 已移出壳）与单实例；但面板打开期间内存仍以 WebView2 为主（004 实测全量 8 进程 WS 391.99–402.83 MB / Private 152.69–173.69 MB），未达到 ≤80 MB 的初始预算。D019 复评保留 WebView2 面板子进程方案（空闲超时彻底销毁），暂不切纯 Rust 原生 UI。挂起只修剪工作集，Private 不回落。exe 文件图标（RT_ICON）与 001 蓝色悬浮球未更新；多显示器、托盘溢出引导未做。
 
 ## 文档怎么读
 
@@ -146,6 +146,7 @@ floatlite/
 │   ├── panel_host.rs    壳侧：拉起 --panel 子进程、stdio 行 JSON 线程、退出宽限
 │   ├── panel_child.rs   --panel 子进程：独立窗口、WebView2 生命周期、自定义协议、挂起
 │   ├── panel_state.rs   面板位置/尺寸持久化（panel.json）
+│   ├── ai/              AI 引擎：config / http / sse / credentials / history / engine / protocol
 │   ├── core/            纯函数：geometry / layout / ipc / protocol（带单元测试）
 │   ├── platform/        Win32 包装：win / tray
 │   └── ui/              orb（悬浮球）/ quick（原生快窗 QW-1/QW-3）
@@ -153,8 +154,8 @@ floatlite/
 │   └── design/          002 视觉基线静态稿、tokens、原生层规范、补充展示板与 README
 ├── assets/icon.ico      内嵌图标（scripts/gen_icon.py 生成）
 ├── scripts/             check.ps1 / mem.ps1 / latency.ps1 / gen_icon.py
-├── docs/shots/          001/002/003 与 004 前置验收截图
-├── docs/issues/         未解决问题与 bug 台账（0001–0007）
+├── docs/shots/          001–004 验收截图（含 004 前置）
+├── docs/issues/         未解决问题与 bug 台账（0001–0009）
 ├── docs/decision-log.md
 ├── Cargo.toml / Cargo.lock / build.rs
 └── AGENTS.md / SPEC.md / SLICES.md / LOG.md / README.md / TROUBLESHOOTING.md / DEV.md

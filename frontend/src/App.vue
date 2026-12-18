@@ -1,79 +1,135 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  state,
+  handleAiMessage,
+  requestSync,
+  openConfig,
+  openHistory,
+  backToChat,
+  newChat,
+  stopGeneration,
+  cancelClearHistory,
+  closeKeyDialog,
+} from './store/ai'
+import ChatView from './components/ChatView.vue'
+import HistoryView from './components/HistoryView.vue'
+import ConfigView from './components/ConfigView.vue'
+import Icon from './components/Icon.vue'
 
 const loading = ref(true)
 let revealTimer: number | null = null
-const draft = ref('')
-const composerFocused = ref(false)
-const textarea = ref<HTMLTextAreaElement | null>(null)
 const resizeEdges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
 type ResizeEdge = (typeof resizeEdges)[number]
 
-function send(payload: Record<string, unknown>) {
+function send(payload: Record<string, unknown>): void {
   window.ipc?.postMessage(JSON.stringify(payload))
 }
 
-function closePanel() {
+function closePanel(): void {
   send({ cmd: 'close' })
 }
 
-function onTitlebarMouseDown(event: MouseEvent) {
+function onTitlebarMouseDown(event: MouseEvent): void {
   if (event.button !== 0) return
   const target = event.target as HTMLElement | null
   if (target?.closest('button, a, input, textarea, select')) return
   send({ cmd: 'drag' })
 }
 
-function focusDraft() {
-  const el = textarea.value
-  if (!el) return
-  el.focus()
-  const end = el.value.length
-  el.setSelectionRange(end, end)
-}
-
-function onSend() {
-  if (!draft.value.trim()) return
-  // 对话能力在 004 接入；本片只保留输入与桥接。
-}
-
-function startResize(edge: ResizeEdge, event: PointerEvent) {
+function startResize(edge: ResizeEdge, event: PointerEvent): void {
   if (event.button !== 0) return
   event.preventDefault()
   event.stopPropagation()
   send({ cmd: 'resize', edge })
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    closePanel()
+const brandText = computed(() => {
+  if (loading.value) return '加载中'
+  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? '停止中' : '生成中'
+  if (!state.synced) return '就绪'
+  if (!state.configured) return '未配置'
+  return '就绪'
+})
+
+const brandDot = computed(() => {
+  if (loading.value) return ''
+  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? 'warn' : ''
+  if (!state.synced) return 'muted'
+  if (!state.configured) return 'warn'
+  return ''
+})
+
+const statusLeftText = computed(() => {
+  if (loading.value) return '内容载入中'
+  if (state.view === 'history') return '本地历史'
+  if (state.view === 'config') return '本地配置'
+  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? '正在停止…' : '生成中…'
+  if (!state.synced) return '就绪'
+  if (!state.configured) return '尚未配置 AI'
+  return '就绪'
+})
+
+const statusLeftDot = computed(() => {
+  if (loading.value) return ''
+  if (state.view === 'history' || state.view === 'config') return 'muted'
+  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? 'warn' : ''
+  if (!state.synced) return 'muted'
+  if (!state.configured) return 'warn'
+  return ''
+})
+
+const statusRight = computed(() => {
+  if (loading.value) return 'close'
+  if (state.view === 'chat' && state.activeSessionId !== null) return 'stop'
+  if (state.view === 'history' || state.view === 'config') return 'close'
+  return 'hotkey'
+})
+
+const newChatDisabled = computed(
+  () => state.activeSessionId !== null || state.sendPending || state.regeneratePending,
+)
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  if (state.keyDialogOpen) {
+    event.preventDefault()
+    closeKeyDialog()
+    return
   }
+  if (state.clearConfirm) {
+    event.preventDefault()
+    cancelClearHistory()
+    return
+  }
+  if (state.view === 'chat' && state.activeSessionId !== null) {
+    event.preventDefault()
+    if (state.activeState === 'streaming') stopGeneration()
+    return
+  }
+  closePanel()
 }
 
-function markShown() {
-  if (!loading.value) return
-  // 接续 QW-2 骨架屏至少一帧，再把内容层切到就绪空态。
+function markShown(): void {
+  if (!loading.value || revealTimer !== null) return
+  // 接续 QW-2 骨架屏至少一帧，再把内容层切到就绪界面。
   revealTimer = window.setTimeout(() => {
     revealTimer = null
     loading.value = false
-    nextTick(focusDraft)
   }, 180)
 }
 
 onMounted(() => {
-  window.__floatliteReceive = (message: string) => {
-    if (message === 'pong') {
-      // 桥接自检回包；本片无需额外状态。
-    }
+  window.__floatliteReceive = (message: unknown) => {
+    if (message && typeof message === 'object') handleAiMessage(message)
   }
-  window.__floatliteShown = () => {
-    markShown()
-  }
+  window.__floatliteShown = () => markShown()
   window.addEventListener('keydown', onKeydown)
   // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
   // 纯浏览器预览没有 wry IPC，直接退出骨架屏以便查看静态界面。
   if (window.ipc) {
     send({ cmd: 'ready' })
+    requestSync()
   } else {
     markShown()
   }
@@ -91,38 +147,52 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="panel" aria-label="FloatLite 面板 · 新会话">
+  <main class="panel" :aria-label="'FloatLite 面板 · ' + (state.view === 'chat' ? '对话' : state.view === 'history' ? '历史' : 'AI 配置')">
     <header class="titlebar" @mousedown="onTitlebarMouseDown">
-      <div class="brand">
-        <span class="mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 4h16v12.5h-8.6L7 20.5v-4H4z" />
-          </svg>
-        </span>
+      <div v-if="state.view === 'chat'" class="brand">
+        <span class="mark" aria-hidden="true"><Icon name="mark" /></span>
         <span class="wordmark">FloatLite</span>
-        <span class="brand-state"><span class="dot"></span>{{ loading ? '加载中' : '就绪' }}</span>
+        <span class="brand-state"><span class="dot" :class="brandDot"></span>{{ brandText }}</span>
+      </div>
+      <div v-else class="bar-nav">
+        <button class="icon-btn" type="button" aria-label="返回对话" title="返回对话" @click="backToChat">
+          <Icon name="back" />
+        </button>
+        <span class="bar-title">{{ state.view === 'history' ? '历史' : 'AI 配置' }}</span>
       </div>
       <div class="bar-actions">
-        <template v-if="!loading">
-          <button class="icon-btn" type="button" aria-label="历史" title="历史">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-              <path d="M3 3v5h5" />
-              <path d="M12 7v5l3 2" />
-            </svg>
+        <template v-if="state.view === 'chat' && !loading">
+          <button
+            class="icon-btn"
+            type="button"
+            aria-label="新建会话"
+            title="新建会话"
+            :disabled="newChatDisabled"
+            @click="newChat"
+          >
+            <Icon name="plus" />
           </button>
-          <button class="icon-btn" type="button" aria-label="设置" title="设置">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 7h9M18 7h2M4 17h2M11 17h9" />
-              <circle cx="15.5" cy="7" r="2" />
-              <circle cx="8.5" cy="17" r="2" />
-            </svg>
+          <button class="icon-btn" type="button" aria-label="历史" title="历史" @click="openHistory">
+            <Icon name="history" />
+          </button>
+          <button class="icon-btn" type="button" aria-label="AI 配置" title="AI 配置" @click="openConfig()">
+            <Icon name="settings" />
+          </button>
+        </template>
+        <template v-else-if="state.view === 'history'">
+          <button
+            class="icon-btn"
+            type="button"
+            aria-label="新建会话"
+            title="新建会话"
+            :disabled="newChatDisabled"
+            @click="newChat"
+          >
+            <Icon name="plus" />
           </button>
         </template>
         <button class="icon-btn" type="button" aria-label="关闭" title="关闭" @click="closePanel">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <Icon name="close" />
         </button>
       </div>
     </header>
@@ -154,93 +224,23 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </template>
-      <template v-else>
-        <div class="empty-screen">
-          <div class="empty-hero">
-            <div class="empty-kicker">新会话</div>
-            <h1 class="empty-title">把问题<br />写在这里。</h1>
-            <p class="empty-sub">可以是一句话，也可以是一段还没整理好的文字。</p>
-          </div>
-          <div class="empty-spacer"></div>
-        </div>
-        <div class="composer-dock empty-composer">
-          <div class="composer" :class="{ 'is-focus': composerFocused }" role="group" aria-label="输入区">
-            <textarea
-              ref="textarea"
-              v-model="draft"
-              class="composer-input"
-              rows="1"
-              placeholder="问点什么，或者粘贴一段文字…"
-              aria-label="输入消息"
-              @focus="composerFocused = true"
-              @blur="composerFocused = false"
-            ></textarea>
-            <div class="composer-bar">
-              <div class="composer-tools">
-                <details class="plus-menu">
-                  <summary class="plus-btn" title="添加内容" aria-label="添加内容">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                  </summary>
-                  <div class="plus-pop" role="menu" aria-label="添加内容">
-                    <div class="plus-head">添加</div>
-                    <button class="plus-item" type="button" role="menuitem">
-                      <span class="plus-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="M12 16V5" />
-                          <path d="M8 9l4-4 4 4" />
-                          <path d="M5 15v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
-                        </svg>
-                      </span>
-                      <span class="plus-main">
-                        <span class="plus-title">上传文件或图片</span>
-                        <span class="plus-sub">文本、PDF、图片</span>
-                      </span>
-                    </button>
-                    <button class="plus-item" type="button" role="menuitem">
-                      <span class="plus-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="M4 8V5a1 1 0 0 1 1-1h3" />
-                          <path d="M16 4h3a1 1 0 0 1 1 1v3" />
-                          <path d="M20 16v3a1 1 0 0 1-1 1h-3" />
-                          <path d="M8 20H5a1 1 0 0 1-1-1v-3" />
-                          <circle cx="12" cy="12" r="2.5" />
-                        </svg>
-                      </span>
-                      <span class="plus-main">
-                        <span class="plus-title">截图提问</span>
-                        <span class="plus-sub">截取屏幕区域后提问</span>
-                      </span>
-                    </button>
-                  </div>
-                </details>
-              </div>
-              <button
-                class="send-btn"
-                type="button"
-                aria-label="发送"
-                title="发送"
-                :disabled="!draft.trim()"
-                @click="onSend"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 19V5M6 11l6-6 6 6" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </template>
+      <ChatView v-else-if="state.view === 'chat'" />
+      <HistoryView v-else-if="state.view === 'history'" />
+      <ConfigView v-else />
     </div>
 
     <footer class="statusbar">
       <span class="status-left">
-        <span class="dot"></span>{{ loading ? '内容载入中' : '就绪' }}
+        <span class="dot" :class="statusLeftDot"></span>{{ statusLeftText }}
       </span>
-      <span v-if="loading" class="status-right"><kbd>Esc</kbd></span>
+      <span v-if="statusRight === 'stop'" class="status-right"><kbd>Esc</kbd><span>停止</span></span>
+      <span v-else-if="statusRight === 'close'" class="status-right"><kbd>Esc</kbd><span>关闭</span></span>
       <span v-else class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span>
     </footer>
+
+    <div v-if="state.toast" class="toast-host" aria-live="polite">
+      <div class="toast" :class="'is-' + state.toast.kind"><span class="toast-dot"></span>{{ state.toast.text }}</div>
+    </div>
 
     <div
       v-for="edge in resizeEdges"
@@ -306,7 +306,9 @@ body {
 .resize-sw { bottom: 0; left: 0; width: 14px; height: 14px; cursor: nesw-resize; }
 
 button,
-textarea {
+textarea,
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -319,8 +321,70 @@ svg {
   display: block;
 }
 
-.composer-input {
+input,
+textarea,
+.composer-input,
+.msg-body,
+.msg-user {
   user-select: text;
+}
+
+.link-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dot.success {
+  background: var(--success);
+}
+
+.toast-host {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 46px;
+  z-index: 9;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toast-host .toast {
+  pointer-events: auto;
+  max-width: calc(100% - 32px);
+}
+
+.caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: caret-blink 1s steps(1) infinite;
+}
+
+@keyframes caret-blink {
+  0%, 50% { opacity: 1; }
+  50.01%, 100% { opacity: 0; }
+}
+
+.msg-body .md-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.msg-body .md-link.is-blocked {
+  color: var(--muted);
+  text-decoration: line-through;
+  cursor: default;
+}
+
+.msg-body .md-image-ref {
+  color: var(--muted);
 }
 
 .quick-skeleton {
@@ -450,6 +514,10 @@ svg {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+  .caret {
+    animation: none;
+    opacity: 1;
   }
 }
 </style>

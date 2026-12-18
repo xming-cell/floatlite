@@ -1,0 +1,105 @@
+export type View = 'chat' | 'history' | 'config'
+
+export type ChatStatus = 'idle' | 'streaming' | 'stopping' | 'done' | 'error' | 'interrupted'
+export type MessageStatus = 'streaming' | 'done' | 'error' | 'interrupted'
+
+export interface Message {
+  role: 'user' | 'assistant'
+  content: string
+  status: MessageStatus
+  created_at: number
+}
+
+export interface Session {
+  id: string
+  title: string
+  created_at: number
+  updated_at: number
+  messages: Message[]
+}
+
+export interface SessionSummary {
+  id: string
+  title: string
+  created_at: number
+  updated_at: number
+  message_count: number
+}
+
+export interface UiError {
+  message: string
+  action: string | null
+  retry_after_seconds: number | null
+}
+
+export interface TestResult {
+  ok: boolean
+  model: string | null
+  latency_ms: number
+  https: boolean
+  message: string
+  action: string | null
+  retry_after_seconds: number | null
+}
+
+export type AiRequest =
+  | { op: 'status' }
+  | { op: 'sync' }
+  | { op: 'send'; text: string; session_id?: string }
+  | { op: 'regenerate'; session_id: string }
+  | { op: 'stop' }
+  | { op: 'history_list'; query?: string }
+  | { op: 'history_get'; session_id: string }
+  | { op: 'history_delete'; session_id: string }
+  | { op: 'history_clear' }
+  | { op: 'config_save'; base_url: string; model: string; key?: string }
+  | { op: 'config_test'; base_url: string; model: string; key?: string }
+  | { op: 'key_get' }
+  | { op: 'key_clear' }
+
+export type AiEvent =
+  | {
+      type: 'sync'
+      configured: boolean
+      has_key: boolean
+      base_url: string
+      model: string
+      active_session: Session | null
+      active_state: ChatStatus
+    }
+  | { type: 'session'; session: Session; state: ChatStatus }
+  | { type: 'sessions'; sessions: SessionSummary[] }
+  | { type: 'delta'; session_id: string; index: number; delta: string }
+  | { type: 'chat_state'; session_id: string; state: ChatStatus; error: UiError | null }
+  | ({ type: 'test_result' } & TestResult)
+  | { type: 'key'; key: string | null }
+  | { type: 'error'; op: string; message: string }
+
+const EVENT_TYPES = [
+  'sync',
+  'session',
+  'sessions',
+  'delta',
+  'chat_state',
+  'test_result',
+  'key',
+  'error',
+]
+
+export function isAiEvent(value: unknown): value is AiEvent {
+  if (!value || typeof value !== 'object') return false
+  const type = (value as { type?: unknown }).type
+  return typeof type === 'string' && EVENT_TYPES.includes(type)
+}
+
+export function hasIpc(): boolean {
+  return Boolean(window.ipc)
+}
+
+export function sendCommand(payload: Record<string, unknown>): void {
+  window.ipc?.postMessage(JSON.stringify(payload))
+}
+
+export function sendAi(request: AiRequest): void {
+  sendCommand({ cmd: 'ai', request })
+}

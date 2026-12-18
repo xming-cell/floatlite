@@ -29,6 +29,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
 };
 
+use crate::ai::engine::AiService;
+use crate::ai::protocol::AiEvent;
 use crate::cli::Cli;
 use crate::core::layout;
 use crate::events::{pop_event, push_event, Event};
@@ -179,6 +181,7 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         log_path,
         panel_geometry_path,
         panel_geometry,
+        ai: AiService::new(),
     };
 
     let mut msg = MSG::default();
@@ -288,6 +291,7 @@ struct State {
     cli: Cli,
     main_thread: u32,
     idle_timeout: Duration,
+    ai: AiService,
 }
 
 impl State {
@@ -328,6 +332,10 @@ impl State {
                         }
                     }
                 }
+            }
+            Event::AiWorker(event) => {
+                let events = self.ai.handle_worker(event);
+                self.dispatch_ai(events);
             }
             Event::Tick => self.tick(),
             Event::ShowMenu => self.show_menu(),
@@ -385,6 +393,19 @@ impl State {
                 log::error!("panel: child failed: {message}");
                 self.fail_open("child failed");
             }
+            ChildToShell::AiRequest(request) => {
+                let events = self.ai.handle_request(request, self.main_thread);
+                self.dispatch_ai(events);
+            }
+        }
+    }
+
+    fn dispatch_ai(&mut self, events: Vec<AiEvent>) {
+        let Some(host) = self.host.as_mut() else {
+            return;
+        };
+        for event in events {
+            host.ai(event);
         }
     }
 
@@ -625,6 +646,7 @@ impl State {
 
     fn shutdown(&mut self) {
         self.open = false;
+        self.ai.shutdown();
         if let Some(quick) = &self.quick {
             quick.hide();
         }

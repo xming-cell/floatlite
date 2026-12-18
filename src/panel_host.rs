@@ -7,6 +7,7 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
 
+use crate::ai::protocol::AiEvent;
 use crate::cli::Cli;
 use crate::core::layout::Rect;
 use crate::core::protocol::{decode_child, encode_shell, ShellToChild};
@@ -116,6 +117,10 @@ impl PanelHost {
 
     pub(crate) fn hide(&mut self) {
         self.send(ShellToChild::Hide);
+    }
+
+    pub(crate) fn ai(&mut self, event: AiEvent) {
+        self.send(ShellToChild::AiEvent(event));
     }
 
     pub(crate) fn shutdown(&mut self) {

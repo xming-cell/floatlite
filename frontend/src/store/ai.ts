@@ -1,0 +1,805 @@
+import { reactive } from 'vue'
+import { copyText } from '../lib/clipboard'
+import { isAiEvent, sendAi, hasIpc } from '../lib/ai'
+import type { AiRequest, ChatStatus, Session, SessionSummary, TestResult, UiError, View } from '../lib/ai'
+
+export type ToastKind = 'success' | 'danger' | 'warn'
+export interface Toast { kind: ToastKind; text: string }
+export type ChatErrorKind = 'send' | 'generate' | null
+
+export interface AiState {
+  view: View
+  synced: boolean
+  configured: boolean
+  hasKey: boolean
+  baseUrl: string
+  model: string
+  session: Session | null
+  chatState: ChatStatus
+  chatError: UiError | null
+  chatErrorKind: ChatErrorKind
+  retryRemaining: number
+  activeSessionId: string | null
+  activeState: ChatStatus
+  sessions: SessionSummary[]
+  historyQuery: string
+  historyBusy: boolean
+  sessionOpenPending: boolean
+  pendingOpenSessionId: string | null
+  deletingId: string | null
+  pendingDeleteId: string | null
+  clearConfirm: boolean
+  historyClearing: boolean
+  draft: string
+  pendingSendText: string | null
+  failedSendText: string | null
+  sendPending: boolean
+  regeneratePending: boolean
+  configBase: string
+  configModel: string
+  configDirty: boolean
+  configError: string
+  saving: boolean
+  testing: boolean
+  testResult: TestResult | null
+  configFocusSeq: number
+  keyDialogOpen: boolean
+  keyDraft: string
+  keyOriginal: string
+  keyLoading: boolean
+  keySaving: boolean
+  keyClearing: boolean
+  keyClearArmed: boolean
+  keyVisible: boolean
+  keyError: string
+  toast: Toast | null
+  focusSeq: number
+}
+
+export const state = reactive<AiState>({
+  view: 'chat',
+  synced: false,
+  configured: false,
+  hasKey: false,
+  baseUrl: '',
+  model: '',
+  session: null,
+  chatState: 'idle',
+  chatError: null,
+  chatErrorKind: null,
+  retryRemaining: 0,
+  activeSessionId: null,
+  activeState: 'idle',
+  sessions: [],
+  historyQuery: '',
+  historyBusy: false,
+  sessionOpenPending: false,
+  pendingOpenSessionId: null,
+  deletingId: null,
+  pendingDeleteId: null,
+  clearConfirm: false,
+  historyClearing: false,
+  draft: '',
+  pendingSendText: null,
+  failedSendText: null,
+  sendPending: false,
+  regeneratePending: false,
+  configBase: '',
+  configModel: '',
+  configDirty: false,
+  configError: '',
+  saving: false,
+  testing: false,
+  testResult: null,
+  configFocusSeq: 0,
+  keyDialogOpen: false,
+  keyDraft: '',
+  keyOriginal: '',
+  keyLoading: false,
+  keySaving: false,
+  keyClearing: false,
+  keyClearArmed: false,
+  keyVisible: false,
+  keyError: '',
+  toast: null,
+  focusSeq: 0,
+})
+
+let toastTimer: number | null = null
+let retryTimer: number | null = null
+let historyTimer: number | null = null
+
+function clearRetryTimer(): void {
+  if (retryTimer !== null) {
+    window.clearInterval(retryTimer)
+    retryTimer = null
+  }
+}
+
+export function showToast(kind: ToastKind, text: string): void {
+  if (toastTimer !== null) window.clearTimeout(toastTimer)
+  state.toast = { kind, text }
+  toastTimer = window.setTimeout(() => {
+    state.toast = null
+    toastTimer = null
+  }, 2400)
+}
+
+function setChatError(error: UiError | null, kind: ChatErrorKind): void {
+  clearRetryTimer()
+  state.chatError = error
+  state.chatErrorKind = error ? kind : null
+  state.retryRemaining = 0
+  if (error?.retry_after_seconds && error.retry_after_seconds > 0 && error.action) {
+    let remaining = Math.min(3600, error.retry_after_seconds)
+    state.retryRemaining = remaining
+    retryTimer = window.setInterval(() => {
+      remaining -= 1
+      state.retryRemaining = Math.max(0, remaining)
+      if (remaining <= 0) clearRetryTimer()
+    }, 1000)
+  }
+}
+
+function mapChatAction(message: string): string {
+  if (message.includes('密钥')) return '检查密钥'
+  if (message.includes('正在生成') || message.includes('先停止')) return '停止生成'
+  if (message.includes('会话不存在')) return '新会话'
+  if (message.includes('配置') || message.includes('接口地址') || message.includes('模型')) return '检查配置'
+  if (message.includes('网络') || message.includes('超时') || message.includes('连接')) return '检查网络或接口地址'
+  return '重试'
+}
+
+function lastAssistant() {
+  if (!state.session) return null
+  for (let index = state.session.messages.length - 1; index >= 0; index -= 1) {
+    const message = state.session.messages[index]
+    if (message.role === 'assistant') return message
+  }
+  return null
+}
+
+function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>): void {
+  const wasSaving = state.saving
+  const wasKeySaving = state.keySaving
+  state.synced = true
+  state.configured = event.configured
+  state.hasKey = event.has_key
+  state.baseUrl = event.base_url
+  state.model = event.model
+  if (!state.configDirty || wasSaving || wasKeySaving) {
+    state.configBase = event.base_url
+    state.configModel = event.model
+    state.configDirty = false
+  }
+  if (event.active_session) {
+    state.activeSessionId = event.active_session.id
+    state.activeState = event.active_state
+    if (!state.session) {
+      state.session = event.active_session
+      state.chatState = event.active_state
+    } else if (state.session.id === event.active_session.id) {
+      state.chatState = event.active_state
+    }
+  } else {
+    state.activeSessionId = null
+    state.activeState = 'idle'
+    if (state.session && (state.chatState === 'streaming' || state.chatState === 'stopping')) {
+      const message = lastAssistant()
+      if (message && message.status === 'streaming') message.status = 'interrupted'
+      state.chatState = 'interrupted'
+    }
+  }
+  if (wasSaving) {
+    state.saving = false
+    state.configError = ''
+    showToast('success', '配置已保存')
+  }
+  if (wasKeySaving) {
+    state.keySaving = false
+    closeKeyDialog(true)
+    showToast('success', '密钥已保存')
+  }
+}
+
+function applySession(event: Extract<import('../lib/ai').AiEvent, { type: 'session' }>): void {
+  if (state.pendingOpenSessionId !== null && state.pendingOpenSessionId !== event.session.id) {
+    return
+  }
+  state.session = event.session
+  state.chatState = event.state
+  setChatError(null, null)
+  state.sendPending = false
+  state.pendingSendText = null
+  state.regeneratePending = false
+  if (event.state === 'streaming' || event.state === 'stopping') {
+    state.activeSessionId = event.session.id
+    state.activeState = event.state
+  } else if (state.activeSessionId === event.session.id) {
+    state.activeSessionId = null
+    state.activeState = 'idle'
+  }
+  if (state.pendingOpenSessionId === event.session.id) {
+    state.pendingOpenSessionId = null
+    state.sessionOpenPending = false
+    state.view = 'chat'
+    focusInput()
+  }
+}
+
+function applyChatState(event: Extract<import('../lib/ai').AiEvent, { type: 'chat_state' }>): void {
+  if (event.session_id === state.activeSessionId) {
+    state.activeState = event.state
+    if (event.state !== 'streaming' && event.state !== 'stopping') {
+      state.activeSessionId = null
+      state.activeState = 'idle'
+    }
+  }
+  if (!state.session || event.session_id !== state.session.id) return
+  state.chatState = event.state
+  const message = lastAssistant()
+  if (message) {
+    if (event.state === 'done') message.status = 'done'
+    else if (event.state === 'error') message.status = 'error'
+    else if (event.state === 'interrupted') message.status = 'interrupted'
+  }
+  if (event.state === 'done' || event.state === 'stopping' || event.state === 'streaming') {
+    if (event.state !== 'stopping') setChatError(null, null)
+    return
+  }
+  if (event.error) {
+    setChatError(event.error, 'generate')
+  } else if (event.state === 'interrupted') {
+    setChatError({ message: '已停止生成', action: '重新生成', retry_after_seconds: null }, 'generate')
+  } else if (event.state === 'error') {
+    setChatError({ message: '生成失败', action: '重试', retry_after_seconds: null }, 'generate')
+  }
+}
+
+function applyTestResult(result: TestResult): void {
+  state.testing = false
+  state.testResult = result
+}
+
+function applyKey(key: string | null): void {
+  state.hasKey = key !== null
+  if (!state.keyDialogOpen) {
+    state.keyOriginal = ''
+    state.keyDraft = ''
+    return
+  }
+  const wasClearing = state.keyClearing
+  state.keyLoading = false
+  state.keyClearing = false
+  state.keyOriginal = key ?? ''
+  state.keyDraft = key ?? ''
+  state.keyVisible = false
+  if (wasClearing) {
+    state.keyClearArmed = false
+    closeKeyDialog(true)
+    showToast('success', '已清除密钥')
+  }
+}
+
+function applyError(op: string, message: string): void {
+  switch (op) {
+    case 'send': {
+      state.sendPending = false
+      if (state.pendingSendText !== null) {
+        state.failedSendText = state.pendingSendText
+        if (!state.draft) state.draft = state.pendingSendText
+        state.pendingSendText = null
+      }
+      setChatError({ message, action: mapChatAction(message), retry_after_seconds: null }, 'send')
+      break
+    }
+    case 'regenerate': {
+      state.regeneratePending = false
+      setChatError({ message, action: mapChatAction(message), retry_after_seconds: null }, 'generate')
+      break
+    }
+    case 'history_get': {
+      state.pendingOpenSessionId = null
+      state.sessionOpenPending = false
+      showToast('danger', message)
+      break
+    }
+    case 'history_delete': {
+      state.pendingDeleteId = null
+      state.deletingId = null
+      showToast('danger', message)
+      break
+    }
+    case 'history_clear': {
+      state.historyClearing = false
+      state.clearConfirm = false
+      showToast('danger', message)
+      break
+    }
+    case 'history_list': {
+      showToast('danger', message)
+      break
+    }
+    case 'config_save': {
+      if (state.keySaving) {
+        state.keySaving = false
+        state.keyError = message
+      } else {
+        state.saving = false
+        state.configError = message
+      }
+      break
+    }
+    case 'config_test': {
+      state.testing = false
+      state.testResult = {
+        ok: false,
+        model: null,
+        latency_ms: 0,
+        https: false,
+        message,
+        action: '重试',
+        retry_after_seconds: null,
+      }
+      break
+    }
+    case 'key_get': {
+      state.keyLoading = false
+      if (state.keyDialogOpen) state.keyError = message
+      else showToast('danger', message)
+      break
+    }
+    case 'key_clear': {
+      state.keyClearing = false
+      state.keyClearArmed = false
+      if (state.keyDialogOpen) state.keyError = message
+      else showToast('danger', message)
+      break
+    }
+    default:
+      showToast('danger', message)
+  }
+}
+
+export function handleAiMessage(value: unknown): boolean {
+  if (!isAiEvent(value)) return false
+  switch (value.type) {
+    case 'sync':
+      applySync(value)
+      break
+    case 'session':
+      applySession(value)
+      break
+    case 'sessions': {
+      state.sessions = value.sessions
+      state.historyBusy = false
+      const pendingDelete = state.pendingDeleteId
+      if (pendingDelete) {
+        state.pendingDeleteId = null
+        state.deletingId = null
+        if (state.session && state.session.id === pendingDelete && state.activeSessionId !== pendingDelete) {
+          state.session = null
+          state.chatState = 'idle'
+          setChatError(null, null)
+        }
+        if (state.historyQuery.trim()) fetchHistoryNow()
+      }
+      if (state.historyClearing) {
+        state.historyClearing = false
+        state.clearConfirm = false
+        if (state.activeSessionId === null) {
+          state.session = null
+          state.chatState = 'idle'
+          setChatError(null, null)
+        }
+        showToast('success', '历史已清空')
+      }
+      break
+    }
+    case 'delta': {
+      if (!state.session || value.session_id !== state.session.id) break
+      const message = state.session.messages[value.index]
+      if (message && message.role === 'assistant') message.content += value.delta
+      break
+    }
+    case 'chat_state':
+      applyChatState(value)
+      break
+    case 'test_result':
+      applyTestResult({
+        ok: value.ok,
+        model: value.model,
+        latency_ms: value.latency_ms,
+        https: value.https,
+        message: value.message,
+        action: value.action,
+        retry_after_seconds: value.retry_after_seconds,
+      })
+      break
+    case 'key':
+      applyKey(value.key)
+      break
+    case 'error':
+      applyError(value.op, value.message)
+      break
+  }
+  return true
+}
+
+export function requestSync(): void {
+  if (!hasIpc()) return
+  sendAi({ op: 'sync' })
+}
+
+function focusInput(): void {
+  state.focusSeq += 1
+}
+
+function clearSensitive(): void {
+  state.keyDraft = ''
+  state.keyOriginal = ''
+  state.keyVisible = false
+  state.keyError = ''
+  state.keyClearArmed = false
+}
+
+export function openConfig(errorMessage = ''): void {
+  if (state.keyDialogOpen) closeKeyDialog(true)
+  clearSensitive()
+  state.view = 'config'
+  state.configBase = state.baseUrl
+  state.configModel = state.model
+  state.configDirty = false
+  state.configError = errorMessage
+  state.testResult = null
+  state.saving = false
+}
+
+export function backToChat(): void {
+  if (state.keyDialogOpen) closeKeyDialog(true)
+  clearSensitive()
+  state.view = 'chat'
+  state.clearConfirm = false
+  state.configError = ''
+  focusInput()
+}
+
+export function clearHistoryQuery(): void {
+  if (historyTimer !== null) {
+    window.clearTimeout(historyTimer)
+    historyTimer = null
+  }
+  state.historyQuery = ''
+}
+
+export function openHistory(): void {
+  if (state.keyDialogOpen) closeKeyDialog(true)
+  clearSensitive()
+  state.view = 'history'
+  state.clearConfirm = false
+  state.historyQuery = ''
+  state.configError = ''
+  if (historyTimer !== null) {
+    window.clearTimeout(historyTimer)
+    historyTimer = null
+  }
+  fetchHistoryNow()
+}
+
+export function newChat(): void {
+  if (state.activeSessionId !== null) return
+  if (state.keyDialogOpen) closeKeyDialog(true)
+  clearSensitive()
+  state.view = 'chat'
+  state.session = null
+  state.chatState = 'idle'
+  setChatError(null, null)
+  state.pendingSendText = null
+  state.failedSendText = null
+  state.sendPending = false
+  state.regeneratePending = false
+  state.draft = ''
+  state.pendingOpenSessionId = null
+  state.sessionOpenPending = false
+  focusInput()
+}
+
+export function sendMessage(text: string): void {
+  const content = text.trim()
+  if (!content || state.sendPending || state.regeneratePending) return
+  if (state.activeSessionId !== null) return
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  if (!state.configured) {
+    openConfig('请先完成 AI 配置（接口地址、模型和密钥）')
+    return
+  }
+  state.pendingSendText = content
+  state.failedSendText = null
+  state.sendPending = true
+  state.draft = ''
+  setChatError(null, null)
+  const request: AiRequest = state.session
+    ? { op: 'send', text: content, session_id: state.session.id }
+    : { op: 'send', text: content }
+  sendAi(request)
+}
+
+export function stopGeneration(): void {
+  if (state.activeSessionId === null || state.activeState !== 'streaming') return
+  state.activeState = 'stopping'
+  if (state.session && state.session.id === state.activeSessionId) state.chatState = 'stopping'
+  sendAi({ op: 'stop' })
+}
+
+export function regenerate(): void {
+  if (!state.session || state.activeSessionId !== null || state.regeneratePending || state.sendPending) return
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  if (!state.configured) {
+    openConfig('请先完成 AI 配置（接口地址、模型和密钥）')
+    return
+  }
+  state.regeneratePending = true
+  setChatError(null, null)
+  sendAi({ op: 'regenerate', session_id: state.session.id })
+}
+
+export function runChatErrorAction(): void {
+  if (!state.chatError || !state.chatError.action) return
+  if (state.retryRemaining > 0) return
+  const action = state.chatError.action
+  if (action.includes('停止')) {
+    stopGeneration()
+    return
+  }
+  if (action.includes('新会话')) {
+    newChat()
+    return
+  }
+  if (action.includes('检查密钥')) {
+    openConfig()
+    openKeyDialog()
+    return
+  }
+  if (action.includes('检查配置') || action.includes('检查网络')) {
+    openConfig()
+    state.configFocusSeq += 1
+    return
+  }
+  if (action.includes('重新生成')) {
+    regenerate()
+    return
+  }
+  if (action.includes('重试')) {
+    if (state.chatErrorKind === 'send') {
+      const content = state.draft.trim() || state.failedSendText || ''
+      if (content) sendMessage(content)
+    } else {
+      regenerate()
+    }
+  }
+}
+
+function historyQueryParam(): string | null {
+  const trimmed = state.historyQuery.trim()
+  return trimmed ? trimmed : null
+}
+
+export function fetchHistoryNow(): void {
+  if (!hasIpc()) return
+  const query = historyQueryParam()
+  state.historyBusy = true
+  const request: AiRequest = query === null ? { op: 'history_list' } : { op: 'history_list', query }
+  sendAi(request)
+}
+
+export function setHistoryQuery(query: string): void {
+  state.historyQuery = query
+  if (historyTimer !== null) window.clearTimeout(historyTimer)
+  historyTimer = window.setTimeout(() => {
+    historyTimer = null
+    if (state.view === 'history') fetchHistoryNow()
+  }, 350)
+}
+
+export function loadSession(sessionId: string): void {
+  if (state.sessionOpenPending) return
+  if (state.session && state.session.id === sessionId) {
+    state.view = 'chat'
+    focusInput()
+    return
+  }
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  state.pendingOpenSessionId = sessionId
+  state.sessionOpenPending = true
+  sendAi({ op: 'history_get', session_id: sessionId })
+}
+
+export function deleteSession(sessionId: string): void {
+  if (sessionId === state.activeSessionId || state.deletingId !== null || state.historyClearing) return
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  state.deletingId = sessionId
+  state.pendingDeleteId = sessionId
+  sendAi({ op: 'history_delete', session_id: sessionId })
+}
+
+export function askClearHistory(): void {
+  if (state.activeSessionId !== null || state.historyClearing) return
+  state.clearConfirm = true
+}
+
+export function cancelClearHistory(): void {
+  state.clearConfirm = false
+}
+
+export function confirmClearHistory(): void {
+  if (state.activeSessionId !== null || state.historyClearing) return
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  state.clearConfirm = false
+  state.historyClearing = true
+  state.historyQuery = ''
+  sendAi({ op: 'history_clear' })
+}
+
+export function setConfigBase(value: string): void {
+  state.configBase = value
+  state.configDirty = state.configBase !== state.baseUrl || state.configModel !== state.model
+  state.configError = ''
+  state.testResult = null
+}
+
+export function setConfigModel(value: string): void {
+  state.configModel = value
+  state.configDirty = state.configBase !== state.baseUrl || state.configModel !== state.model
+  state.configError = ''
+  state.testResult = null
+}
+
+export function saveConfig(): void {
+  if (state.saving || state.testing || state.keyDialogOpen) return
+  const base = state.configBase.trim()
+  const model = state.configModel.trim()
+  if (!base || !model) {
+    state.configError = '请填写接口地址和模型'
+    return
+  }
+  if (!hasIpc()) {
+    state.configError = '面板通信不可用'
+    return
+  }
+  state.configError = ''
+  state.saving = true
+  sendAi({ op: 'config_save', base_url: base, model })
+}
+
+export function runTest(): void {
+  if (state.testing || state.saving || state.keyDialogOpen) return
+  const base = state.configBase.trim()
+  const model = state.configModel.trim()
+  if (!base || !model) {
+    state.configError = '请填写接口地址和模型'
+    return
+  }
+  if (!hasIpc()) {
+    state.configError = '面板通信不可用'
+    return
+  }
+  state.configError = ''
+  state.testResult = null
+  state.testing = true
+  sendAi({ op: 'config_test', base_url: base, model })
+}
+
+export function runTestAction(): void {
+  if (!state.testResult || !state.testResult.action || state.testing) return
+  const action = state.testResult.action
+  if (action.includes('密钥')) {
+    openKeyDialog()
+    return
+  }
+  if (action.includes('重试')) {
+    runTest()
+    return
+  }
+  if (action.includes('配置') || action.includes('网络') || action.includes('接口')) {
+    state.configFocusSeq += 1
+  }
+}
+
+export function openKeyDialog(): void {
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  clearSensitive()
+  state.keyDialogOpen = true
+  state.keyLoading = true
+  state.keySaving = false
+  state.keyClearing = false
+  state.keyDraft = ''
+  state.keyOriginal = ''
+  sendAi({ op: 'key_get' })
+}
+
+export function closeKeyDialog(force = false): void {
+  if (!force && (state.keySaving || state.keyClearing)) return
+  state.keyDialogOpen = false
+  clearSensitive()
+  state.keyLoading = false
+  state.keySaving = false
+  state.keyClearing = false
+}
+
+export function applyKeyDialog(): void {
+  if (state.keySaving || state.keyLoading) return
+  const key = state.keyDraft.trim()
+  if (!key) {
+    state.keyError = '请输入密钥'
+    return
+  }
+  const base = state.configBase.trim()
+  const model = state.configModel.trim()
+  if (!base || !model) {
+    state.keyError = '请先填写接口地址和模型'
+    return
+  }
+  if (!hasIpc()) {
+    state.keyError = '面板通信不可用'
+    return
+  }
+  state.keyError = ''
+  state.keySaving = true
+  sendAi({ op: 'config_save', base_url: base, model, key })
+}
+
+export function armKeyClear(): void {
+  if (!state.hasKey || state.keyClearing || state.keySaving) return
+  state.keyClearArmed = true
+}
+
+export function clearStoredKey(): void {
+  if (!state.hasKey || state.keyClearing || state.keySaving) return
+  if (!state.keyClearArmed) {
+    state.keyClearArmed = true
+    return
+  }
+  if (!hasIpc()) {
+    state.keyError = '面板通信不可用'
+    return
+  }
+  state.keyError = ''
+  state.keyClearArmed = false
+  state.keyClearing = true
+  sendAi({ op: 'key_clear' })
+}
+
+export function toggleKeyVisible(): void {
+  if (state.keyLoading) return
+  state.keyVisible = !state.keyVisible
+}
+
+export async function copyKey(): Promise<void> {
+  const text = state.keyDraft
+  if (!text) return
+  const ok = await copyText(text)
+  if (ok) showToast('success', '已复制密钥')
+  else showToast('danger', '复制失败，请手动选择文本')
+}
+
+export function focusChatInput(): void {
+  focusInput()
+}

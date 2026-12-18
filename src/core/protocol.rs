@@ -1,5 +1,8 @@
 use serde_json::{json, Value};
 
+use crate::ai::protocol::{
+    decode_event, decode_request, encode_event, encode_request, AiEvent, AiRequest,
+};
 use crate::core::layout::Rect;
 
 /// 壳进程发给 `--panel` 子进程的命令（标准输入，一行一个 JSON）。
@@ -9,6 +12,7 @@ pub(crate) enum ShellToChild {
     Show,
     Hide,
     Quit,
+    AiEvent(AiEvent),
 }
 
 /// `--panel` 子进程发给壳事件（标准输出，一行一个 JSON）。
@@ -25,6 +29,7 @@ pub(crate) enum ChildToShell {
     Failed {
         message: String,
     },
+    AiRequest(AiRequest),
 }
 
 const MAX_MESSAGE_CHARS: usize = 4096;
@@ -45,6 +50,10 @@ pub(crate) fn encode_shell(message: &ShellToChild) -> String {
         ShellToChild::Show => json!({ "type": "show" }),
         ShellToChild::Hide => json!({ "type": "hide" }),
         ShellToChild::Quit => json!({ "type": "quit" }),
+        ShellToChild::AiEvent(event) => json!({
+            "type": "ai_event",
+            "event": encode_event(event),
+        }),
     };
     encode_line(&value)
 }
@@ -67,6 +76,10 @@ pub(crate) fn encode_child(message: &ChildToShell) -> String {
         ChildToShell::Failed { message } => {
             json!({ "type": "failed", "message": truncate(message, MAX_MESSAGE_CHARS) })
         }
+        ChildToShell::AiRequest(request) => json!({
+            "type": "ai_request",
+            "request": encode_request(request),
+        }),
     };
     encode_line(&value)
 }
@@ -118,6 +131,10 @@ pub(crate) fn decode_shell(line: &str) -> Option<ShellToChild> {
             exact_keys(&value, &["type"])?;
             Some(ShellToChild::Quit)
         }
+        "ai_event" => {
+            exact_keys(&value, &["type", "event"])?;
+            Some(ShellToChild::AiEvent(decode_event(value.get("event")?)?))
+        }
         _ => None,
     }
 }
@@ -165,6 +182,12 @@ pub(crate) fn decode_child(line: &str) -> Option<ChildToShell> {
             Some(ChildToShell::Failed {
                 message: truncate(message, MAX_MESSAGE_CHARS),
             })
+        }
+        "ai_request" => {
+            exact_keys(&value, &["type", "request"])?;
+            Some(ChildToShell::AiRequest(decode_request(
+                value.get("request")?,
+            )?))
         }
         _ => None,
     }

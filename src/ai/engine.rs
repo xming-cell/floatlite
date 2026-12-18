@@ -1,0 +1,1029 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use super::config::{self, AiConfig};
+use super::credentials;
+use super::history::{self, HistoryStore, Message, MessageStatus, Role, Session};
+use super::http::{self, HttpError, HttpErrorKind, HttpTimeouts, ResponseHead};
+use super::protocol::{AiEvent, AiRequest, TestResult, UiError, MAX_PROMPT_CHARS};
+use super::sse::SseParser;
+use crate::events::{push_event_wake, Event};
+
+const BODY_LIMIT_BYTES: usize = 1024 * 1024;
+const ERROR_BODY_LIMIT: usize = 64 * 1024;
+const ERROR_TEXT_CHARS: usize = 200;
+const SAVE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// 后台请求线程送回壳主线程的事件。
+#[derive(Debug, Clone)]
+pub(crate) enum WorkerEvent {
+    Delta {
+        session_id: String,
+        delta: String,
+    },
+    Finished {
+        session_id: String,
+        state: String,
+        error: Option<UiError>,
+    },
+    TestResult(TestResult),
+}
+
+struct ActiveChat {
+    session: Session,
+    assistant_index: usize,
+    cancel: Arc<AtomicBool>,
+    state: &'static str,
+    last_saved: Instant,
+}
+
+pub(crate) struct AiService {
+    config_path: PathBuf,
+    history: HistoryStore,
+    active: Option<ActiveChat>,
+    test_running: bool,
+}
+
+impl AiService {
+    pub(crate) fn new() -> Self {
+        Self {
+            config_path: config::default_path(),
+            history: HistoryStore::new(history::default_dir()),
+            active: None,
+            test_running: false,
+        }
+    }
+
+    pub(crate) fn handle_request(&mut self, request: AiRequest, main_thread: u32) -> Vec<AiEvent> {
+        match request {
+            AiRequest::Status | AiRequest::Sync => vec![self.sync_event()],
+            AiRequest::Send { session_id, text } => self.start_send(session_id, &text, main_thread),
+            AiRequest::Regenerate { session_id } => self.regenerate(&session_id, main_thread),
+            AiRequest::Stop => self.stop(),
+            AiRequest::HistoryList { query } => self.history_list(query.as_deref()),
+            AiRequest::HistoryGet { session_id } => self.history_get(&session_id),
+            AiRequest::HistoryDelete { session_id } => self.history_delete(&session_id),
+            AiRequest::HistoryClear => self.history_clear(),
+            AiRequest::ConfigSave {
+                base_url,
+                model,
+                key,
+            } => self.config_save(&base_url, &model, key),
+            AiRequest::ConfigTest {
+                base_url,
+                model,
+                key,
+            } => self.config_test(&base_url, &model, key, main_thread),
+            AiRequest::KeyGet => self.key_get(),
+            AiRequest::KeyClear => self.key_clear(),
+        }
+    }
+
+    pub(crate) fn handle_worker(&mut self, event: WorkerEvent) -> Vec<AiEvent> {
+        match event {
+            WorkerEvent::Delta { session_id, delta } => {
+                let Some(active) = self.active.as_mut() else {
+                    return Vec::new();
+                };
+                if active.session.id != session_id {
+                    return Vec::new();
+                }
+                if let Some(message) = active.session.messages.get_mut(active.assistant_index) {
+                    message.content.push_str(&delta);
+                }
+                if active.last_saved.elapsed() >= SAVE_INTERVAL {
+                    active.last_saved = Instant::now();
+                    let snapshot = active.session.clone();
+                    if let Err(err) = self.history.save(&snapshot) {
+                        log::warn!("ai: 保存流式内容失败：{err}");
+                    }
+                }
+                vec![AiEvent::Delta {
+                    session_id,
+                    index: active.assistant_index,
+                    delta,
+                }]
+            }
+            WorkerEvent::Finished {
+                session_id,
+                state,
+                error,
+            } => {
+                let Some(mut active) = self.active.take() else {
+                    return Vec::new();
+                };
+                if active.session.id != session_id {
+                    self.active = Some(active);
+                    return Vec::new();
+                }
+                let status = match state.as_str() {
+                    "interrupted" => MessageStatus::Interrupted,
+                    "error" => MessageStatus::Error,
+                    _ => MessageStatus::Done,
+                };
+                if let Some(message) = active.session.messages.get_mut(active.assistant_index) {
+                    message.status = status;
+                }
+                active.session.updated_at = history::now_millis();
+                if let Err(err) = self.history.save(&active.session) {
+                    log::warn!("ai: 保存会话失败：{err}");
+                }
+                vec![AiEvent::ChatState {
+                    session_id,
+                    state,
+                    error,
+                }]
+            }
+            WorkerEvent::TestResult(result) => {
+                self.test_running = false;
+                vec![AiEvent::TestResult(result)]
+            }
+        }
+    }
+
+    /// 退出前取消并保存生成中的会话，下次加载时按 interrupted 恢复。
+    pub(crate) fn shutdown(&mut self) {
+        let Some(mut active) = self.active.take() else {
+            return;
+        };
+        active.cancel.store(true, Ordering::Relaxed);
+        if let Some(message) = active.session.messages.get_mut(active.assistant_index) {
+            if message.status == MessageStatus::Streaming {
+                message.status = MessageStatus::Interrupted;
+            }
+        }
+        active.session.updated_at = history::now_millis();
+        if let Err(err) = self.history.save(&active.session) {
+            log::warn!("ai: 退出时保存会话失败：{err}");
+        }
+    }
+
+    fn sync_event(&self) -> AiEvent {
+        let config = config::load(&self.config_path);
+        let has_key = match credentials::status() {
+            Ok(value) => value,
+            Err(err) => {
+                log::warn!("ai: 读取凭据状态失败：{err}");
+                false
+            }
+        };
+        let configured = config.is_some() && has_key;
+        let (base_url, model) = config
+            .map(|config| (config.base_url, config.model))
+            .unwrap_or_default();
+        let active_session = self.active.as_ref().map(|active| active.session.clone());
+        let active_state = self
+            .active
+            .as_ref()
+            .map(|active| active.state.to_string())
+            .unwrap_or_else(|| "idle".to_string());
+        AiEvent::Sync {
+            configured,
+            has_key,
+            base_url,
+            model,
+            active_session,
+            active_state,
+        }
+    }
+
+    fn require_ready(&self) -> Result<(AiConfig, String), String> {
+        let config =
+            config::load(&self.config_path).ok_or_else(|| "尚未配置 AI 接口".to_string())?;
+        let key = credentials::get()?.ok_or_else(|| "尚未设置 API 密钥".to_string())?;
+        Ok((config, key))
+    }
+
+    fn start_send(
+        &mut self,
+        session_id: Option<String>,
+        text: &str,
+        main_thread: u32,
+    ) -> Vec<AiEvent> {
+        if self.active.is_some() {
+            return self.error("send", "正在生成中，请先停止当前回复");
+        }
+        let (config, key) = match self.require_ready() {
+            Ok(ready) => ready,
+            Err(err) => return self.error("send", &err),
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            return self.error("send", "请输入消息");
+        }
+        if text.chars().count() > MAX_PROMPT_CHARS {
+            return self.error("send", "消息过长");
+        }
+        let mut session = match session_id {
+            Some(id) => match self.history.load(&id) {
+                Some(session) => session,
+                None => return self.error("send", "会话不存在或已损坏"),
+            },
+            None => self.history.create_session(text),
+        };
+        let now = history::now_millis();
+        session.messages.push(Message {
+            role: Role::User,
+            content: text.to_string(),
+            status: MessageStatus::Done,
+            created_at: now,
+        });
+        session.updated_at = now;
+        self.begin_generation(session, config, key, main_thread)
+    }
+
+    fn regenerate(&mut self, session_id: &str, main_thread: u32) -> Vec<AiEvent> {
+        if self.active.is_some() {
+            return self.error("regenerate", "正在生成中，请先停止当前回复");
+        }
+        let (config, key) = match self.require_ready() {
+            Ok(ready) => ready,
+            Err(err) => return self.error("regenerate", &err),
+        };
+        let Some(mut session) = self.history.load(session_id) else {
+            return self.error("regenerate", "会话不存在或已损坏");
+        };
+        while matches!(session.messages.last(), Some(message) if message.role == Role::Assistant) {
+            session.messages.pop();
+        }
+        if !matches!(session.messages.last(), Some(message) if message.role == Role::User) {
+            return self.error("regenerate", "没有可重新生成的用户消息");
+        }
+        session.updated_at = history::now_millis();
+        self.begin_generation(session, config, key, main_thread)
+    }
+
+    fn begin_generation(
+        &mut self,
+        mut session: Session,
+        config: AiConfig,
+        key: String,
+        main_thread: u32,
+    ) -> Vec<AiEvent> {
+        let url = match config.chat_url() {
+            Ok(url) => url,
+            Err(err) => return self.error("send", &err),
+        };
+        let body = build_chat_body(&config, &session);
+        let now = history::now_millis();
+        let assistant_index = session.messages.len();
+        session.messages.push(Message {
+            role: Role::Assistant,
+            content: String::new(),
+            status: MessageStatus::Streaming,
+            created_at: now,
+        });
+        session.updated_at = now;
+        if let Err(err) = self.history.save(&session) {
+            return self.error("send", &format!("保存会话失败：{err}"));
+        }
+        let session_id = session.id.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let worker_session = session_id.clone();
+        self.active = Some(ActiveChat {
+            session: session.clone(),
+            assistant_index,
+            cancel,
+            state: "streaming",
+            last_saved: Instant::now(),
+        });
+        let spawned = thread::Builder::new()
+            .name("ai-chat".to_string())
+            .spawn(move || {
+                run_chat_worker(url, body, &key, worker_session, worker_cancel, main_thread);
+            });
+        if let Err(err) = spawned {
+            self.active = None;
+            log::error!("ai: 启动生成线程失败：{err}");
+            return self.error("send", "无法启动生成线程");
+        }
+        vec![AiEvent::Session {
+            session,
+            state: "streaming".to_string(),
+        }]
+    }
+
+    fn stop(&mut self) -> Vec<AiEvent> {
+        let Some(active) = self.active.as_mut() else {
+            return Vec::new();
+        };
+        active.cancel.store(true, Ordering::Relaxed);
+        active.state = "stopping";
+        vec![AiEvent::ChatState {
+            session_id: active.session.id.clone(),
+            state: "stopping".to_string(),
+            error: None,
+        }]
+    }
+
+    fn history_list(&self, query: Option<&str>) -> Vec<AiEvent> {
+        let sessions = match query {
+            Some(query) if !query.trim().is_empty() => self.history.search(query),
+            _ => self.history.list(),
+        };
+        vec![AiEvent::Sessions { sessions }]
+    }
+
+    fn history_get(&self, session_id: &str) -> Vec<AiEvent> {
+        if let Some(active) = &self.active {
+            if active.session.id == session_id {
+                return vec![AiEvent::Session {
+                    session: active.session.clone(),
+                    state: active.state.to_string(),
+                }];
+            }
+        }
+        match self.history.load(session_id) {
+            Some(session) => vec![AiEvent::Session {
+                session,
+                state: "idle".to_string(),
+            }],
+            None => self.error("history_get", "会话不存在或已损坏"),
+        }
+    }
+
+    fn history_delete(&mut self, session_id: &str) -> Vec<AiEvent> {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|active| active.session.id == session_id)
+        {
+            return self.error("history_delete", "正在生成的会话不能删除");
+        }
+        if let Err(err) = self.history.delete(session_id) {
+            return self.error("history_delete", &err);
+        }
+        vec![AiEvent::Sessions {
+            sessions: self.history.list(),
+        }]
+    }
+
+    fn history_clear(&mut self) -> Vec<AiEvent> {
+        if self.active.is_some() {
+            return self.error("history_clear", "正在生成中，无法清空历史");
+        }
+        if let Err(err) = self.history.clear() {
+            return self.error("history_clear", &err);
+        }
+        vec![AiEvent::Sessions {
+            sessions: self.history.list(),
+        }]
+    }
+
+    fn config_save(&mut self, base_url: &str, model: &str, key: Option<String>) -> Vec<AiEvent> {
+        let config = match config::validate_config(base_url, model) {
+            Ok(config) => config,
+            Err(err) => return self.error("config_save", &err),
+        };
+        if let Some(key) = key.as_deref().filter(|key| !key.trim().is_empty()) {
+            if let Err(err) = credentials::validate_key(key) {
+                return self.error("config_save", &err);
+            }
+        }
+        if let Err(err) = config::save(&self.config_path, &config) {
+            return self.error("config_save", &err);
+        }
+        if let Some(key) = key.as_deref().filter(|key| !key.trim().is_empty()) {
+            if let Err(err) = credentials::set(key) {
+                return self.error("config_save", &err);
+            }
+        }
+        vec![self.sync_event()]
+    }
+
+    fn config_test(
+        &mut self,
+        base_url: &str,
+        model: &str,
+        key: Option<String>,
+        main_thread: u32,
+    ) -> Vec<AiEvent> {
+        if self.test_running {
+            return self.error("config_test", "正在测试连接，请稍候");
+        }
+        let config = match config::validate_config(base_url, model) {
+            Ok(config) => config,
+            Err(err) => return vec![AiEvent::TestResult(test_failure(&err, false, 0))],
+        };
+        let key = match key.filter(|key| !key.trim().is_empty()) {
+            Some(key) => match credentials::validate_key(&key) {
+                Ok(key) => key,
+                Err(err) => return vec![AiEvent::TestResult(test_failure(&err, false, 0))],
+            },
+            None => match credentials::get() {
+                Ok(Some(key)) => key,
+                Ok(None) => {
+                    return vec![AiEvent::TestResult(test_failure("请先填写密钥", false, 0))];
+                }
+                Err(err) => return vec![AiEvent::TestResult(test_failure(&err, false, 0))],
+            },
+        };
+        self.test_running = true;
+        let spawned = thread::Builder::new()
+            .name("ai-test".to_string())
+            .spawn(move || {
+                let result = test_connection(&config, &key);
+                push_event_wake(
+                    Event::AiWorker(WorkerEvent::TestResult(result)),
+                    main_thread,
+                );
+            });
+        if let Err(err) = spawned {
+            self.test_running = false;
+            log::error!("ai: 启动测试线程失败：{err}");
+            return self.error("config_test", "无法启动测试线程");
+        }
+        Vec::new()
+    }
+
+    fn key_get(&self) -> Vec<AiEvent> {
+        match credentials::get() {
+            Ok(key) => vec![AiEvent::Key { key }],
+            Err(err) => self.error("key_get", &err),
+        }
+    }
+
+    fn key_clear(&self) -> Vec<AiEvent> {
+        match credentials::delete() {
+            Ok(_) => vec![AiEvent::Key { key: None }],
+            Err(err) => self.error("key_clear", &err),
+        }
+    }
+
+    fn error(&self, op: &str, message: &str) -> Vec<AiEvent> {
+        vec![AiEvent::Error {
+            op: op.to_string(),
+            message: message.to_string(),
+        }]
+    }
+}
+
+fn build_chat_body(config: &AiConfig, session: &Session) -> String {
+    let mut messages = Vec::new();
+    for message in &session.messages {
+        match message.role {
+            Role::User => messages.push(json!({
+                "role": "user",
+                "content": message.content,
+            })),
+            Role::Assistant => {
+                if !message.content.is_empty() {
+                    messages.push(json!({
+                        "role": "assistant",
+                        "content": message.content,
+                    }));
+                }
+            }
+        }
+    }
+    json!({
+        "model": config.model,
+        "messages": messages,
+        "stream": true,
+    })
+    .to_string()
+}
+
+fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
+    let authorization = format!("Bearer {key}");
+    (
+        authorization,
+        vec![
+            ("Content-Type", "application/json".to_string()),
+            ("Accept", "text/event-stream".to_string()),
+        ],
+    )
+}
+
+fn run_chat_worker(
+    url: super::config::HttpUrl,
+    body: String,
+    key: &str,
+    session_id: String,
+    cancel: Arc<AtomicBool>,
+    main_thread: u32,
+) {
+    let (authorization, extra_headers) = chat_headers(key);
+    let mut headers: Vec<(&str, &str)> = vec![("Authorization", authorization.as_str())];
+    for (name, value) in &extra_headers {
+        headers.push((name, value.as_str()));
+    }
+    let mut parser = SseParser::new();
+    let mut stream_state = StreamState::default();
+    let result = http::request(
+        "POST",
+        &url,
+        &headers,
+        Some(body.as_bytes()),
+        HttpTimeouts::default(),
+        &cancel,
+        |head, chunk| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(HttpError::cancelled());
+            }
+            if !(200..300).contains(&head.status) {
+                append_limited(&mut stream_state.error_body, chunk, ERROR_BODY_LIMIT);
+                return Ok(());
+            }
+            if stream_state.done || stream_state.stream_error.is_some() {
+                return Ok(());
+            }
+            for event in parser.feed(chunk) {
+                process_sse_event(event, &mut stream_state, &session_id, &cancel, main_thread);
+                if stream_state.done || stream_state.stream_error.is_some() {
+                    break;
+                }
+            }
+            Ok(())
+        },
+    );
+    let cancelled = cancel.load(Ordering::Relaxed)
+        || matches!(&result, Err(error) if error.kind == HttpErrorKind::Cancelled);
+    if matches!(&result, Ok(head) if (200..300).contains(&head.status)) {
+        if let Some(event) = parser.finish() {
+            if event.data == "[DONE]" {
+                stream_state.done = true;
+            } else if !event.data.is_empty() {
+                process_sse_event(event, &mut stream_state, &session_id, &cancel, main_thread);
+            }
+        }
+    }
+    let outcome = if cancelled {
+        ("interrupted", None)
+    } else {
+        match result {
+            Err(error) => ("error", Some(http_error_to_ui(&error))),
+            Ok(head) => {
+                if !(200..300).contains(&head.status) {
+                    ("error", Some(status_error(&head, &stream_state.error_body)))
+                } else if let Some(message) = stream_state.stream_error.take() {
+                    (
+                        "error",
+                        Some(UiError {
+                            message,
+                            action: Some("重试".to_string()),
+                            retry_after_seconds: None,
+                        }),
+                    )
+                } else if stream_state.got_text || stream_state.done {
+                    ("done", None)
+                } else {
+                    (
+                        "error",
+                        Some(UiError {
+                            message: "服务返回了空响应".to_string(),
+                            action: Some("重试".to_string()),
+                            retry_after_seconds: None,
+                        }),
+                    )
+                }
+            }
+        }
+    };
+    push_event_wake(
+        Event::AiWorker(WorkerEvent::Finished {
+            session_id,
+            state: outcome.0.to_string(),
+            error: outcome.1,
+        }),
+        main_thread,
+    );
+}
+
+#[derive(Debug, Clone, Default)]
+struct StreamState {
+    error_body: Vec<u8>,
+    done: bool,
+    got_text: bool,
+    stream_error: Option<String>,
+}
+
+fn process_sse_event(
+    event: super::sse::SseEvent,
+    state: &mut StreamState,
+    session_id: &str,
+    cancel: &Arc<AtomicBool>,
+    main_thread: u32,
+) {
+    if cancel.load(Ordering::Relaxed) {
+        return;
+    }
+    if event.data == "[DONE]" {
+        state.done = true;
+        return;
+    }
+    let Ok(value) = serde_json::from_str::<Value>(&event.data) else {
+        return;
+    };
+    if let Some(error) = value.get("error") {
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("服务返回了错误");
+        state.stream_error = Some(sanitize_error_text(message));
+        return;
+    }
+    let Some(choices) = value.get("choices").and_then(Value::as_array) else {
+        return;
+    };
+    for choice in choices {
+        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+            if !reason.is_empty() {
+                state.done = true;
+            }
+        }
+        let delta = choice
+            .get("delta")
+            .and_then(|delta| delta.get("content"))
+            .and_then(Value::as_str)
+            .or_else(|| {
+                choice
+                    .get("message")
+                    .and_then(|message| message.get("content"))
+                    .and_then(Value::as_str)
+            });
+        if let Some(delta) = delta {
+            if !delta.is_empty() {
+                state.got_text = true;
+                push_event_wake(
+                    Event::AiWorker(WorkerEvent::Delta {
+                        session_id: session_id.to_string(),
+                        delta: delta.to_string(),
+                    }),
+                    main_thread,
+                );
+            }
+        }
+    }
+}
+
+fn test_connection(config: &AiConfig, key: &str) -> TestResult {
+    let started = Instant::now();
+    let https = config.chat_url().map(|url| url.secure).unwrap_or(false);
+    let models_url = match config.models_url() {
+        Ok(url) => url,
+        Err(err) => return test_failure_at(&err, https, started),
+    };
+    let authorization = format!("Bearer {key}");
+    let headers = [
+        ("Authorization", authorization.as_str()),
+        ("Accept", "application/json"),
+    ];
+    let cancel = AtomicBool::new(false);
+    let mut body = Vec::new();
+    let response = http::request(
+        "GET",
+        &models_url,
+        &headers,
+        None,
+        HttpTimeouts::default(),
+        &cancel,
+        |head, chunk| {
+            if (200..300).contains(&head.status) {
+                append_limited(&mut body, chunk, BODY_LIMIT_BYTES);
+            } else {
+                append_limited(&mut body, chunk, ERROR_BODY_LIMIT);
+            }
+            Ok(())
+        },
+    );
+    match response {
+        Err(error) => test_failure_at_ui(http_error_to_ui(&error), https, started),
+        Ok(head) if head.status == 200 => {
+            if models_contain(&body, &config.model) {
+                test_success(&config.model, https, started)
+            } else if models_parse_ok(&body) {
+                test_failure_at("模型列表中未找到该模型", https, started)
+            } else {
+                test_failure_at("无法解析模型列表", https, started)
+            }
+        }
+        Ok(head) if head.status == 404 || head.status == 405 => {
+            test_fallback_chat(config, key, https, started)
+        }
+        Ok(head) => {
+            let error = status_error(&head, &body);
+            test_failure_at_ui(error, https, started)
+        }
+    }
+}
+
+fn test_fallback_chat(config: &AiConfig, key: &str, https: bool, started: Instant) -> TestResult {
+    let chat_url = match config.chat_url() {
+        Ok(url) => url,
+        Err(err) => return test_failure_at(&err, https, started),
+    };
+    let authorization = format!("Bearer {key}");
+    let headers = [
+        ("Authorization", authorization.as_str()),
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json"),
+    ];
+    let body = json!({
+        "model": config.model,
+        "messages": [{ "role": "user", "content": "ping" }],
+        "max_tokens": 1,
+        "stream": false,
+    })
+    .to_string();
+    let cancel = AtomicBool::new(false);
+    let mut response_body = Vec::new();
+    let response = http::request(
+        "POST",
+        &chat_url,
+        &headers,
+        Some(body.as_bytes()),
+        HttpTimeouts::default(),
+        &cancel,
+        |head, chunk| {
+            if (200..300).contains(&head.status) {
+                append_limited(&mut response_body, chunk, BODY_LIMIT_BYTES);
+            } else {
+                append_limited(&mut response_body, chunk, ERROR_BODY_LIMIT);
+            }
+            Ok(())
+        },
+    );
+    match response {
+        Err(error) => test_failure_at_ui(http_error_to_ui(&error), https, started),
+        Ok(head) if (200..300).contains(&head.status) => {
+            test_success(&config.model, https, started)
+        }
+        Ok(head) => {
+            let error = status_error(&head, &response_body);
+            test_failure_at_ui(error, https, started)
+        }
+    }
+}
+
+fn test_success(model: &str, https: bool, started: Instant) -> TestResult {
+    TestResult {
+        ok: true,
+        model: Some(model.to_string()),
+        latency_ms: started.elapsed().as_millis() as u64,
+        https,
+        message: "连接成功".to_string(),
+        action: None,
+        retry_after_seconds: None,
+    }
+}
+
+fn test_failure(message: &str, https: bool, latency_ms: u64) -> TestResult {
+    TestResult {
+        ok: false,
+        model: None,
+        latency_ms,
+        https,
+        message: message.to_string(),
+        action: Some("重试".to_string()),
+        retry_after_seconds: None,
+    }
+}
+
+fn test_failure_at(message: &str, https: bool, started: Instant) -> TestResult {
+    test_failure(message, https, started.elapsed().as_millis() as u64)
+}
+
+fn test_failure_at_ui(error: UiError, https: bool, started: Instant) -> TestResult {
+    TestResult {
+        ok: false,
+        model: None,
+        latency_ms: started.elapsed().as_millis() as u64,
+        https,
+        message: error.message,
+        action: error.action,
+        retry_after_seconds: error.retry_after_seconds,
+    }
+}
+
+fn models_parse_ok(body: &[u8]) -> bool {
+    let value: Value = match serde_json::from_slice(body) {
+        Ok(value) => value,
+        Err(_) => return false,
+    };
+    value.get("data").is_some_and(Value::is_array) || value.is_array()
+}
+
+fn models_contain(body: &[u8], model: &str) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    if let Some(items) = value.get("data").and_then(Value::as_array) {
+        return items.iter().any(|item| {
+            item.get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| id == model)
+        });
+    }
+    if let Some(items) = value.as_array() {
+        return items.iter().any(|item| {
+            item.as_str().is_some_and(|id| id == model)
+                || item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id == model)
+        });
+    }
+    false
+}
+
+fn append_limited(buffer: &mut Vec<u8>, chunk: &[u8], limit: usize) {
+    let remaining = limit.saturating_sub(buffer.len());
+    if remaining > 0 {
+        let take = remaining.min(chunk.len());
+        buffer.extend_from_slice(&chunk[..take]);
+    }
+}
+
+fn sanitize_error_text(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return "服务返回了错误".to_string();
+    }
+    let mut result: String = collapsed.chars().take(ERROR_TEXT_CHARS).collect();
+    if result.is_empty() {
+        result = "服务返回了错误".to_string();
+    }
+    result
+}
+
+fn error_detail(body: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let message = value
+        .get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(Value::as_str)
+        .or_else(|| value.get("message").and_then(Value::as_str))?;
+    let text = sanitize_error_text(message);
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+fn status_error(head: &ResponseHead, body: &[u8]) -> UiError {
+    let status = head.status;
+    match status {
+        401 | 403 => UiError {
+            message: "密钥无效或无权限".to_string(),
+            action: Some("检查密钥".to_string()),
+            retry_after_seconds: None,
+        },
+        429 => {
+            let retry_after_seconds = head.retry_after_seconds.map(|seconds| seconds.min(3600));
+            let message = match retry_after_seconds {
+                Some(seconds) if seconds > 0 => {
+                    format!("请求过于频繁，请 {seconds} 秒后重试")
+                }
+                _ => "请求过于频繁，请稍后重试".to_string(),
+            };
+            UiError {
+                message,
+                action: Some("重试".to_string()),
+                retry_after_seconds,
+            }
+        }
+        400 => {
+            let message = match error_detail(body) {
+                Some(detail) => format!("请求被拒绝：{detail}"),
+                None => "请求被拒绝，请检查配置或模型".to_string(),
+            };
+            UiError {
+                message,
+                action: Some("检查配置".to_string()),
+                retry_after_seconds: None,
+            }
+        }
+        404 => UiError {
+            message: "接口地址或模型不存在".to_string(),
+            action: Some("检查配置".to_string()),
+            retry_after_seconds: None,
+        },
+        500..=599 => UiError {
+            message: format!("服务暂时不可用（HTTP {status}）"),
+            action: Some("重试".to_string()),
+            retry_after_seconds: None,
+        },
+        _ => UiError {
+            message: format!("接口返回错误（HTTP {status}）"),
+            action: Some("重试".to_string()),
+            retry_after_seconds: None,
+        },
+    }
+}
+
+fn http_error_to_ui(error: &HttpError) -> UiError {
+    let (message, action) = match &error.kind {
+        HttpErrorKind::Timeout => ("请求超时".to_string(), "重试"),
+        HttpErrorKind::CannotConnect => ("无法连接到接口地址".to_string(), "检查网络或接口地址"),
+        HttpErrorKind::ConnectionError => ("连接已中断".to_string(), "重试"),
+        HttpErrorKind::Tls => ("HTTPS 证书校验失败".to_string(), "检查接口地址"),
+        HttpErrorKind::TooLarge => ("请求内容过大".to_string(), "缩短消息"),
+        HttpErrorKind::Cancelled => ("已停止生成".to_string(), "重试"),
+        HttpErrorKind::WinHttp(code) => (format!("网络请求失败（错误 {code}）"), "重试"),
+    };
+    UiError {
+        message,
+        action: Some(action.to_string()),
+        retry_after_seconds: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_chat_body_from_visible_messages() {
+        let config = AiConfig {
+            base_url: "https://api.example.com/v1".into(),
+            model: "m".into(),
+        };
+        let session = Session {
+            id: "s".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            messages: vec![
+                Message {
+                    role: Role::User,
+                    content: "问".into(),
+                    status: MessageStatus::Done,
+                    created_at: 1,
+                },
+                Message {
+                    role: Role::Assistant,
+                    content: "答".into(),
+                    status: MessageStatus::Done,
+                    created_at: 2,
+                },
+                Message {
+                    role: Role::User,
+                    content: "再问".into(),
+                    status: MessageStatus::Done,
+                    created_at: 3,
+                },
+            ],
+        };
+        let body: Value = serde_json::from_str(&build_chat_body(&config, &session)).unwrap();
+        assert_eq!(body["model"], "m");
+        assert_eq!(body["stream"], true);
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[2]["content"], "再问");
+    }
+
+    #[test]
+    fn maps_http_statuses_to_one_line_errors() {
+        let unauthorized = status_error(&head(401, None), b"{}");
+        assert_eq!(unauthorized.message, "密钥无效或无权限");
+        let limited = status_error(&head(429, Some(7)), b"{}");
+        assert_eq!(limited.retry_after_seconds, Some(7));
+        assert!(limited.message.contains("7"));
+        let body = br#"{"error":{"message":"bad model\ncheck"}}"#;
+        let bad = status_error(&head(400, None), body);
+        assert!(bad.message.contains("bad model check"));
+        assert_eq!(
+            status_error(&head(500, None), b"{}").message,
+            "服务暂时不可用（HTTP 500）"
+        );
+    }
+
+    fn head(status: u16, retry_after_seconds: Option<u64>) -> ResponseHead {
+        ResponseHead {
+            status,
+            retry_after_seconds,
+            https: true,
+        }
+    }
+
+    #[test]
+    fn parses_model_lists() {
+        assert!(models_contain(br#"{"data":[{"id":"m"},{"id":"x"}]}"#, "m"));
+        assert!(!models_contain(br#"{"data":[{"id":"x"}]}"#, "m"));
+        assert!(models_contain(br#"["m"]"#, "m"));
+        assert!(models_parse_ok(br#"{"data":[]}"#));
+        assert!(!models_parse_ok(b"not json"));
+    }
+
+    #[test]
+    fn maps_transport_errors() {
+        let error = HttpError {
+            kind: HttpErrorKind::Timeout,
+            code: None,
+        };
+        assert_eq!(http_error_to_ui(&error).message, "请求超时");
+        let error = HttpError {
+            kind: HttpErrorKind::Tls,
+            code: None,
+        };
+        assert!(http_error_to_ui(&error).message.contains("证书"));
+    }
+}

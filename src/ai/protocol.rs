@@ -1,0 +1,931 @@
+use serde_json::{json, Value};
+
+use super::history::{valid_id, Session, SessionSummary};
+
+pub(crate) const MAX_PROMPT_CHARS: usize = 200_000;
+const MAX_QUERY_CHARS: usize = 200;
+const MAX_KEY_CHARS: usize = 4096;
+const MAX_ERROR_CHARS: usize = 300;
+
+/// 前端经白名单 IPC 发来的 AI 请求（子进程转给壳进程）。
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum AiRequest {
+    Status,
+    Sync,
+    Send {
+        session_id: Option<String>,
+        text: String,
+    },
+    Regenerate {
+        session_id: String,
+    },
+    Stop,
+    HistoryList {
+        query: Option<String>,
+    },
+    HistoryGet {
+        session_id: String,
+    },
+    HistoryDelete {
+        session_id: String,
+    },
+    HistoryClear,
+    ConfigSave {
+        base_url: String,
+        model: String,
+        key: Option<String>,
+    },
+    ConfigTest {
+        base_url: String,
+        model: String,
+        key: Option<String>,
+    },
+    KeyGet,
+    KeyClear,
+}
+
+impl std::fmt::Debug for AiRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AiRequest::Status => f.write_str("Status"),
+            AiRequest::Sync => f.write_str("Sync"),
+            AiRequest::Send { session_id, text } => f
+                .debug_struct("Send")
+                .field("session_id", session_id)
+                .field("text_chars", &text.chars().count())
+                .finish(),
+            AiRequest::Regenerate { session_id } => f
+                .debug_struct("Regenerate")
+                .field("session_id", session_id)
+                .finish(),
+            AiRequest::Stop => f.write_str("Stop"),
+            AiRequest::HistoryList { query } => f
+                .debug_struct("HistoryList")
+                .field("has_query", &query.is_some())
+                .finish(),
+            AiRequest::HistoryGet { session_id } => f
+                .debug_struct("HistoryGet")
+                .field("session_id", session_id)
+                .finish(),
+            AiRequest::HistoryDelete { session_id } => f
+                .debug_struct("HistoryDelete")
+                .field("session_id", session_id)
+                .finish(),
+            AiRequest::HistoryClear => f.write_str("HistoryClear"),
+            AiRequest::ConfigSave {
+                base_url,
+                model,
+                key,
+            } => f
+                .debug_struct("ConfigSave")
+                .field("base_url", base_url)
+                .field("model", model)
+                .field("key", &key.as_ref().map(|_| "[redacted]"))
+                .finish(),
+            AiRequest::ConfigTest {
+                base_url,
+                model,
+                key,
+            } => f
+                .debug_struct("ConfigTest")
+                .field("base_url", base_url)
+                .field("model", model)
+                .field("key", &key.as_ref().map(|_| "[redacted]"))
+                .finish(),
+            AiRequest::KeyGet => f.write_str("KeyGet"),
+            AiRequest::KeyClear => f.write_str("KeyClear"),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct UiError {
+    pub(crate) message: String,
+    pub(crate) action: Option<String>,
+    pub(crate) retry_after_seconds: Option<u64>,
+}
+
+impl std::fmt::Debug for UiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiError")
+            .field("message", &self.message)
+            .field("action", &self.action)
+            .field("retry_after_seconds", &self.retry_after_seconds)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TestResult {
+    pub(crate) ok: bool,
+    pub(crate) model: Option<String>,
+    pub(crate) latency_ms: u64,
+    pub(crate) https: bool,
+    pub(crate) message: String,
+    pub(crate) action: Option<String>,
+    pub(crate) retry_after_seconds: Option<u64>,
+}
+
+/// 壳进程发给面板的 AI 事件。
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum AiEvent {
+    Sync {
+        configured: bool,
+        has_key: bool,
+        base_url: String,
+        model: String,
+        active_session: Option<Session>,
+        active_state: String,
+    },
+    Session {
+        session: Session,
+        state: String,
+    },
+    Sessions {
+        sessions: Vec<SessionSummary>,
+    },
+    Delta {
+        session_id: String,
+        index: usize,
+        delta: String,
+    },
+    ChatState {
+        session_id: String,
+        state: String,
+        error: Option<UiError>,
+    },
+    TestResult(TestResult),
+    Key {
+        key: Option<String>,
+    },
+    Error {
+        op: String,
+        message: String,
+    },
+}
+
+impl std::fmt::Debug for AiEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AiEvent::Sync {
+                configured,
+                has_key,
+                base_url,
+                model,
+                active_session,
+                active_state,
+            } => f
+                .debug_struct("Sync")
+                .field("configured", configured)
+                .field("has_key", has_key)
+                .field("base_url", base_url)
+                .field("model", model)
+                .field("active_session", &active_session.as_ref().map(|s| &s.id))
+                .field("active_state", active_state)
+                .finish(),
+            AiEvent::Session { session, state } => f
+                .debug_struct("Session")
+                .field("session", &session.id)
+                .field("state", state)
+                .finish(),
+            AiEvent::Sessions { sessions } => f
+                .debug_struct("Sessions")
+                .field("count", &sessions.len())
+                .finish(),
+            AiEvent::Delta {
+                session_id,
+                index,
+                delta,
+            } => f
+                .debug_struct("Delta")
+                .field("session_id", session_id)
+                .field("index", index)
+                .field("delta_chars", &delta.chars().count())
+                .finish(),
+            AiEvent::ChatState {
+                session_id,
+                state,
+                error,
+            } => f
+                .debug_struct("ChatState")
+                .field("session_id", session_id)
+                .field("state", state)
+                .field("error", error)
+                .finish(),
+            AiEvent::TestResult(result) => f.debug_tuple("TestResult").field(result).finish(),
+            AiEvent::Key { key } => f
+                .debug_struct("Key")
+                .field("key", &key.as_ref().map(|_| "[redacted]"))
+                .finish(),
+            AiEvent::Error { op, message } => f
+                .debug_struct("Error")
+                .field("op", op)
+                .field("message", message)
+                .finish(),
+        }
+    }
+}
+
+pub(crate) fn encode_request(request: &AiRequest) -> Value {
+    match request {
+        AiRequest::Status => json!({ "op": "status" }),
+        AiRequest::Sync => json!({ "op": "sync" }),
+        AiRequest::Send { session_id, text } => {
+            let mut value = json!({ "op": "send", "text": text });
+            if let Some(id) = session_id {
+                value["session_id"] = json!(id);
+            }
+            value
+        }
+        AiRequest::Regenerate { session_id } => {
+            json!({ "op": "regenerate", "session_id": session_id })
+        }
+        AiRequest::Stop => json!({ "op": "stop" }),
+        AiRequest::HistoryList { query } => match query {
+            Some(query) => json!({ "op": "history_list", "query": query }),
+            None => json!({ "op": "history_list" }),
+        },
+        AiRequest::HistoryGet { session_id } => {
+            json!({ "op": "history_get", "session_id": session_id })
+        }
+        AiRequest::HistoryDelete { session_id } => {
+            json!({ "op": "history_delete", "session_id": session_id })
+        }
+        AiRequest::HistoryClear => json!({ "op": "history_clear" }),
+        AiRequest::ConfigSave {
+            base_url,
+            model,
+            key,
+        } => {
+            let mut value = json!({ "op": "config_save", "base_url": base_url, "model": model });
+            if let Some(key) = key {
+                value["key"] = json!(key);
+            }
+            value
+        }
+        AiRequest::ConfigTest {
+            base_url,
+            model,
+            key,
+        } => {
+            let mut value = json!({ "op": "config_test", "base_url": base_url, "model": model });
+            if let Some(key) = key {
+                value["key"] = json!(key);
+            }
+            value
+        }
+        AiRequest::KeyGet => json!({ "op": "key_get" }),
+        AiRequest::KeyClear => json!({ "op": "key_clear" }),
+    }
+}
+
+pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
+    let op = value.get("op")?.as_str()?;
+    match op {
+        "status" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::Status)
+        }
+        "sync" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::Sync)
+        }
+        "send" => {
+            allowed_keys(value, &["op", "text"], &["session_id"])?;
+            let text = value.get("text")?.as_str()?;
+            if text.is_empty() || text.chars().count() > MAX_PROMPT_CHARS {
+                return None;
+            }
+            let session_id = optional_id(value)?;
+            Some(AiRequest::Send {
+                session_id,
+                text: text.to_string(),
+            })
+        }
+        "regenerate" | "history_get" | "history_delete" => {
+            exact_keys(value, &["op", "session_id"])?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            Some(match op {
+                "regenerate" => AiRequest::Regenerate {
+                    session_id: session_id.to_string(),
+                },
+                "history_get" => AiRequest::HistoryGet {
+                    session_id: session_id.to_string(),
+                },
+                _ => AiRequest::HistoryDelete {
+                    session_id: session_id.to_string(),
+                },
+            })
+        }
+        "stop" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::Stop)
+        }
+        "history_list" => {
+            allowed_keys(value, &["op"], &["query"])?;
+            let query = match value.get("query") {
+                Some(raw) => {
+                    let text = raw.as_str()?;
+                    if text.chars().count() > MAX_QUERY_CHARS {
+                        return None;
+                    }
+                    Some(text.to_string())
+                }
+                None => None,
+            };
+            Some(AiRequest::HistoryList { query })
+        }
+        "history_clear" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::HistoryClear)
+        }
+        "config_save" | "config_test" => {
+            allowed_keys(value, &["op", "base_url", "model"], &["key"])?;
+            let base_url = value.get("base_url")?.as_str()?;
+            let model = value.get("model")?.as_str()?;
+            if base_url.chars().count() > 2048 || model.chars().count() > 200 {
+                return None;
+            }
+            let key = optional_key(value)?;
+            let base_url = base_url.to_string();
+            let model = model.to_string();
+            Some(if op == "config_save" {
+                AiRequest::ConfigSave {
+                    base_url,
+                    model,
+                    key,
+                }
+            } else {
+                AiRequest::ConfigTest {
+                    base_url,
+                    model,
+                    key,
+                }
+            })
+        }
+        "key_get" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::KeyGet)
+        }
+        "key_clear" => {
+            exact_keys(value, &["op"])?;
+            Some(AiRequest::KeyClear)
+        }
+        _ => None,
+    }
+}
+
+fn optional_id(value: &Value) -> Option<Option<String>> {
+    match value.get("session_id") {
+        None => Some(None),
+        Some(raw) => {
+            let id = raw.as_str()?;
+            if !valid_id(id) {
+                return None;
+            }
+            Some(Some(id.to_string()))
+        }
+    }
+}
+
+fn optional_key(value: &Value) -> Option<Option<String>> {
+    match value.get("key") {
+        None => Some(None),
+        Some(raw) => {
+            let key = raw.as_str()?;
+            if key.chars().count() > MAX_KEY_CHARS || key.chars().any(|c| c.is_control()) {
+                return None;
+            }
+            Some(Some(key.to_string()))
+        }
+    }
+}
+
+pub(crate) fn encode_event(event: &AiEvent) -> Value {
+    match event {
+        AiEvent::Sync {
+            configured,
+            has_key,
+            base_url,
+            model,
+            active_session,
+            active_state,
+        } => json!({
+            "type": "sync",
+            "configured": configured,
+            "has_key": has_key,
+            "base_url": base_url,
+            "model": model,
+            "active_session": active_session.as_ref().map(Session::to_value),
+            "active_state": active_state,
+        }),
+        AiEvent::Session { session, state } => json!({
+            "type": "session",
+            "session": session.to_value(),
+            "state": state,
+        }),
+        AiEvent::Sessions { sessions } => json!({
+            "type": "sessions",
+            "sessions": sessions.iter().map(summary_to_value).collect::<Vec<_>>(),
+        }),
+        AiEvent::Delta {
+            session_id,
+            index,
+            delta,
+        } => json!({
+            "type": "delta",
+            "session_id": session_id,
+            "index": index,
+            "delta": delta,
+        }),
+        AiEvent::ChatState {
+            session_id,
+            state,
+            error,
+        } => json!({
+            "type": "chat_state",
+            "session_id": session_id,
+            "state": state,
+            "error": error.as_ref().map(ui_error_to_value),
+        }),
+        AiEvent::TestResult(result) => json!({
+            "type": "test_result",
+            "ok": result.ok,
+            "model": result.model,
+            "latency_ms": result.latency_ms,
+            "https": result.https,
+            "message": result.message,
+            "action": result.action,
+            "retry_after_seconds": result.retry_after_seconds,
+        }),
+        AiEvent::Key { key } => json!({
+            "type": "key",
+            "key": key,
+        }),
+        AiEvent::Error { op, message } => json!({
+            "type": "error",
+            "op": op,
+            "message": message,
+        }),
+    }
+}
+
+pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
+    let kind = value.get("type")?.as_str()?;
+    match kind {
+        "sync" => {
+            exact_keys(
+                value,
+                &[
+                    "type",
+                    "configured",
+                    "has_key",
+                    "base_url",
+                    "model",
+                    "active_session",
+                    "active_state",
+                ],
+            )?;
+            let configured = value.get("configured")?.as_bool()?;
+            let has_key = value.get("has_key")?.as_bool()?;
+            let base_url = value.get("base_url")?.as_str()?;
+            let model = value.get("model")?.as_str()?;
+            let active_session = match value.get("active_session") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(Session::from_value(raw)?),
+                None => return None,
+            };
+            let active_state = value.get("active_state")?.as_str()?;
+            if base_url.chars().count() > 2048 || model.chars().count() > 200 {
+                return None;
+            }
+            if !valid_state(active_state) {
+                return None;
+            }
+            Some(AiEvent::Sync {
+                configured,
+                has_key,
+                base_url: base_url.to_string(),
+                model: model.to_string(),
+                active_session,
+                active_state: active_state.to_string(),
+            })
+        }
+        "session" => {
+            exact_keys(value, &["type", "session", "state"])?;
+            let session = Session::from_value(value.get("session")?)?;
+            let state = value.get("state")?.as_str()?;
+            if !valid_state(state) {
+                return None;
+            }
+            Some(AiEvent::Session {
+                session,
+                state: state.to_string(),
+            })
+        }
+        "sessions" => {
+            exact_keys(value, &["type", "sessions"])?;
+            let raw = value.get("sessions")?.as_array()?;
+            if raw.len() > 10_000 {
+                return None;
+            }
+            let mut sessions = Vec::with_capacity(raw.len());
+            for item in raw {
+                sessions.push(summary_from_value(item)?);
+            }
+            Some(AiEvent::Sessions { sessions })
+        }
+        "delta" => {
+            exact_keys(value, &["type", "session_id", "index", "delta"])?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            let index = value.get("index")?.as_u64()? as usize;
+            let delta = value.get("delta")?.as_str()?;
+            if delta.len() > 1024 * 1024 {
+                return None;
+            }
+            Some(AiEvent::Delta {
+                session_id: session_id.to_string(),
+                index,
+                delta: delta.to_string(),
+            })
+        }
+        "chat_state" => {
+            exact_keys(value, &["type", "session_id", "state", "error"])?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            let state = value.get("state")?.as_str()?;
+            if !valid_state(state) {
+                return None;
+            }
+            let error = match value.get("error") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(ui_error_from_value(raw)?),
+                None => return None,
+            };
+            Some(AiEvent::ChatState {
+                session_id: session_id.to_string(),
+                state: state.to_string(),
+                error,
+            })
+        }
+        "test_result" => {
+            exact_keys(
+                value,
+                &[
+                    "type",
+                    "ok",
+                    "model",
+                    "latency_ms",
+                    "https",
+                    "message",
+                    "action",
+                    "retry_after_seconds",
+                ],
+            )?;
+            let model = match value.get("model") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(raw.as_str()?.to_string()),
+                None => return None,
+            };
+            let action = match value.get("action") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(raw.as_str()?.to_string()),
+                None => return None,
+            };
+            let retry_after_seconds = match value.get("retry_after_seconds") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(raw.as_u64()?),
+                None => return None,
+            };
+            Some(AiEvent::TestResult(TestResult {
+                ok: value.get("ok")?.as_bool()?,
+                model,
+                latency_ms: value.get("latency_ms")?.as_u64()?,
+                https: value.get("https")?.as_bool()?,
+                message: value.get("message")?.as_str()?.to_string(),
+                action,
+                retry_after_seconds,
+            }))
+        }
+        "key" => {
+            exact_keys(value, &["type", "key"])?;
+            let key = match value.get("key") {
+                Some(Value::Null) => None,
+                Some(raw) => {
+                    let text = raw.as_str()?;
+                    if text.chars().count() > MAX_KEY_CHARS {
+                        return None;
+                    }
+                    Some(text.to_string())
+                }
+                None => return None,
+            };
+            Some(AiEvent::Key { key })
+        }
+        "error" => {
+            exact_keys(value, &["type", "op", "message"])?;
+            let op = value.get("op")?.as_str()?;
+            let message = value.get("message")?.as_str()?;
+            if op.chars().count() > 40 || message.chars().count() > MAX_ERROR_CHARS {
+                return None;
+            }
+            Some(AiEvent::Error {
+                op: op.to_string(),
+                message: message.to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn summary_to_value(summary: &SessionSummary) -> Value {
+    json!({
+        "id": summary.id,
+        "title": summary.title,
+        "created_at": summary.created_at,
+        "updated_at": summary.updated_at,
+        "message_count": summary.message_count,
+    })
+}
+
+fn summary_from_value(value: &Value) -> Option<SessionSummary> {
+    exact_keys(
+        value,
+        &["id", "title", "created_at", "updated_at", "message_count"],
+    )?;
+    let id = value.get("id")?.as_str()?;
+    if !valid_id(id) {
+        return None;
+    }
+    let title = value.get("title")?.as_str()?;
+    if title.chars().count() > 200 {
+        return None;
+    }
+    let message_count = value.get("message_count")?.as_u64()?;
+    if message_count > 100_000 {
+        return None;
+    }
+    Some(SessionSummary {
+        id: id.to_string(),
+        title: title.to_string(),
+        created_at: value.get("created_at")?.as_u64()?,
+        updated_at: value.get("updated_at")?.as_u64()?,
+        message_count: message_count as usize,
+    })
+}
+
+fn ui_error_to_value(error: &UiError) -> Value {
+    json!({
+        "message": error.message,
+        "action": error.action,
+        "retry_after_seconds": error.retry_after_seconds,
+    })
+}
+
+fn ui_error_from_value(value: &Value) -> Option<UiError> {
+    exact_keys(value, &["message", "action", "retry_after_seconds"])?;
+    let message = value.get("message")?.as_str()?;
+    if message.chars().count() > MAX_ERROR_CHARS {
+        return None;
+    }
+    let action = match value.get("action") {
+        Some(Value::Null) => None,
+        Some(raw) => Some(raw.as_str()?.to_string()),
+        None => return None,
+    };
+    let retry_after_seconds = match value.get("retry_after_seconds") {
+        Some(Value::Null) => None,
+        Some(raw) => Some(raw.as_u64()?),
+        None => return None,
+    };
+    Some(UiError {
+        message: message.to_string(),
+        action,
+        retry_after_seconds,
+    })
+}
+
+pub(crate) fn valid_state(state: &str) -> bool {
+    matches!(
+        state,
+        "idle" | "streaming" | "stopping" | "done" | "error" | "interrupted"
+    )
+}
+
+fn exact_keys(value: &Value, expected: &[&str]) -> Option<()> {
+    let object = value.as_object()?;
+    if object.len() != expected.len() || object.keys().any(|key| !expected.contains(&key.as_str()))
+    {
+        return None;
+    }
+    Some(())
+}
+
+fn allowed_keys(value: &Value, required: &[&str], optional: &[&str]) -> Option<()> {
+    let object = value.as_object()?;
+    if required.iter().any(|key| !object.contains_key(*key)) {
+        return None;
+    }
+    if object
+        .keys()
+        .any(|key| !required.contains(&key.as_str()) && !optional.contains(&key.as_str()))
+    {
+        return None;
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::history::{Message, MessageStatus, Role, Session};
+
+    fn sample_session() -> Session {
+        Session {
+            id: "s1".into(),
+            title: "标题".into(),
+            created_at: 1,
+            updated_at: 2,
+            messages: vec![Message {
+                role: Role::User,
+                content: "你好".into(),
+                status: MessageStatus::Done,
+                created_at: 1,
+            }],
+        }
+    }
+
+    #[test]
+    fn requests_round_trip() {
+        let requests = [
+            AiRequest::Status,
+            AiRequest::Sync,
+            AiRequest::Send {
+                session_id: None,
+                text: "hi".into(),
+            },
+            AiRequest::Send {
+                session_id: Some("s1".into()),
+                text: "hi".into(),
+            },
+            AiRequest::Regenerate {
+                session_id: "s1".into(),
+            },
+            AiRequest::Stop,
+            AiRequest::HistoryList { query: None },
+            AiRequest::HistoryList {
+                query: Some("q".into()),
+            },
+            AiRequest::HistoryGet {
+                session_id: "s1".into(),
+            },
+            AiRequest::HistoryDelete {
+                session_id: "s1".into(),
+            },
+            AiRequest::HistoryClear,
+            AiRequest::ConfigSave {
+                base_url: "https://a".into(),
+                model: "m".into(),
+                key: None,
+            },
+            AiRequest::ConfigSave {
+                base_url: "https://a".into(),
+                model: "m".into(),
+                key: Some("k".into()),
+            },
+            AiRequest::ConfigTest {
+                base_url: "https://a".into(),
+                model: "m".into(),
+                key: None,
+            },
+            AiRequest::KeyGet,
+            AiRequest::KeyClear,
+        ];
+        for request in requests {
+            let encoded = encode_request(&request);
+            assert_eq!(decode_request(&encoded), Some(request));
+        }
+    }
+
+    #[test]
+    fn request_debug_redacts_secrets_and_prompt() {
+        let save = AiRequest::ConfigSave {
+            base_url: "https://a".into(),
+            model: "m".into(),
+            key: Some("sk-secret-value".into()),
+        };
+        let text = format!("{save:?}");
+        assert!(!text.contains("sk-secret-value"));
+        assert!(text.contains("[redacted]"));
+
+        let send = AiRequest::Send {
+            session_id: None,
+            text: "private prompt body".into(),
+        };
+        let text = format!("{send:?}");
+        assert!(!text.contains("private prompt body"));
+        assert!(text.contains("text_chars"));
+    }
+
+    #[test]
+    fn events_round_trip() {
+        let session = sample_session();
+        let events = [
+            AiEvent::Sync {
+                configured: true,
+                has_key: true,
+                base_url: "https://a".into(),
+                model: "m".into(),
+                active_session: Some(session.clone()),
+                active_state: "streaming".into(),
+            },
+            AiEvent::Session {
+                session: session.clone(),
+                state: "idle".into(),
+            },
+            AiEvent::Sessions {
+                sessions: vec![session.summary()],
+            },
+            AiEvent::Delta {
+                session_id: "s1".into(),
+                index: 1,
+                delta: "你".into(),
+            },
+            AiEvent::ChatState {
+                session_id: "s1".into(),
+                state: "error".into(),
+                error: Some(UiError {
+                    message: "失败".into(),
+                    action: Some("重试".into()),
+                    retry_after_seconds: None,
+                }),
+            },
+            AiEvent::TestResult(TestResult {
+                ok: true,
+                model: Some("m".into()),
+                latency_ms: 12,
+                https: true,
+                message: "连接成功".into(),
+                action: None,
+                retry_after_seconds: None,
+            }),
+            AiEvent::Key {
+                key: Some("secret".into()),
+            },
+            AiEvent::Key { key: None },
+            AiEvent::Error {
+                op: "send".into(),
+                message: "未配置".into(),
+            },
+        ];
+        for event in events {
+            let encoded = encode_event(&event);
+            assert_eq!(decode_event(&encoded), Some(event));
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_requests_and_events() {
+        for value in [
+            json!({}),
+            json!({ "op": "send" }),
+            json!({ "op": "send", "text": "" }),
+            json!({ "op": "send", "text": "hi", "extra": 1 }),
+            json!({ "op": "send", "text": "hi", "session_id": "../x" }),
+            json!({ "op": "history_get", "session_id": 1 }),
+            json!({ "op": "config_save", "base_url": "a", "model": "m", "key": 1 }),
+        ] {
+            assert_eq!(decode_request(&value), None, "{value}");
+        }
+        for value in [
+            json!({}),
+            json!({ "type": "sync" }),
+            json!({ "type": "delta", "session_id": "s", "index": 0, "delta": "x", "extra": 1 }),
+            json!({ "type": "chat_state", "session_id": "s", "state": "bogus", "error": null }),
+            json!({ "type": "key" }),
+            json!({ "type": "error", "op": "x", "message": "y", "extra": 1 }),
+        ] {
+            assert_eq!(decode_event(&value), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn key_is_redacted_in_debug() {
+        let text = format!(
+            "{:?}",
+            AiEvent::Key {
+                key: Some("secret-value".into())
+            }
+        );
+        assert!(!text.contains("secret-value"));
+        assert!(text.contains("redacted"));
+    }
+}

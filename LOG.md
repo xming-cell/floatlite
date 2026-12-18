@@ -240,3 +240,35 @@
   - ISSUE-0005/0006/0007 状态 fixed，待用户验收后关闭；100% DPI 实机缩放待验。
   - 004 实现待 Q3 第 3 问（配置屏字段：是否官网链接 / 保留模型）；Rust 侧配置 / 凭据 / 请求可按 SPEC 准备。
   - 003 遗留 0001–0004 未变；D016 打开内存复评留待 004 后。
+
+## 2026-12-18 · 004 · AI 对话（Rust 原生引擎 + 轻量展示）
+
+- 用时：约一天（跨 2026-12-17/18 多轮：设计确认、实现、release + mock 验收、文档收尾）
+- 结果：完成；分支 `slice-004`，tag `slice-004`；实现、单测与验收证据均已提交。
+- 背景：按已确认的 Q1（只做 OpenAI 兼容）、Q2（测试连接 `/models` + 404/405 回退）、Q3 选项 1（密钥规则边界，D017）、Q4（B1 每会话 JSON）、Q5（关闭面板继续生成）、Q6（核心闭环，重命名 / 高亮 / 编辑等留 004b）、Q7（发送全部历史）、Q8（004 前置 0005/0006/0007 先做）与 A1 WinHTTP / B1 / C1 markdown-it 方案实现。**Q3 第 3 问（配置屏字段：官网链接 / 模型）未获用户答复**，按推荐默认实现（保留模型、无官网链接），记录 ISSUE-0008（deferred）。
+- 交付：
+  - Rust AI 引擎 `src/ai/`：`config.rs`（配置校验、URL、测试连接）、`credentials.rs`（Windows 凭据 `FloatLite/AI-API-Key`）、`http.rs`（WinHTTP + 取消）、`sse.rs`（流式解析）、`history.rs`（每会话 JSON、原子写、本地搜索）、`engine.rs`（请求线程、状态机、流式落库、停止 / 重新生成 / 删除 / 清空）、`protocol.rs`（AI 命令 / 事件 + 手写 Debug 脱敏）；`src/panel_child.rs` / `panel_host.rs` / `app.rs` / `events.rs` / `core/{protocol,ipc}.rs` 接协议与调度；`Cargo.toml` 加 WinHTTP / Credentials features。
+  - 前端：`frontend/src/components/{ChatView,ConfigView,HistoryView,MarkdownBody,ChatErrorAlert,Icon}.vue`、`frontend/src/lib/{ai,markdown,format,clipboard}.ts`、`frontend/src/store/ai.ts`、`App.vue`；`markdown-it` 依赖；对话 / 历史 / AI 配置三屏、错误条、停止 / 重试 / 重新生成 / 代码复制、密钥掩码 / 显隐 / 复制 / 清除二次确认、测试连接三态。配置与历史在 `%LOCALAPPDATA%\FloatLite\`（`config.json` 无密钥，`history\<id>.json`）；密钥只存 Windows 凭据管理器。
+  - 修正：`AiRequest` 不再 derive Debug，`src/ai/protocol.rs` 手写 Debug（ConfigSave / ConfigTest key 显示 `[redacted]`，Send 只显示 `text_chars`，HistoryList 只显示 `has_query`），新增单测 `request_debug_redacts_secrets_and_prompt`，修复旧版 `panel_child.rs:516` 日志泄露密钥 / prompt（旧日志已删除）；`scripts/mem.ps1` 改为汇总所有 `floatlite` 根进程及其后代，避免漏算壳。
+  - 测试：单测 38 → 71（SSE、配置、历史、错误映射、凭据校验、协议、Debug 脱敏等）；证据截图约 20 张（`docs/shots/004-*.png`）。
+- 实测证据（2026-12-18，release，2560×1600@144DPI，面板约 630×900，本地 mock SSE + 8 s 慢 mock）：
+  - 门禁：完整 `scripts/check.ps1` → 71 passed / 0 failed，fmt / clippy 通过，前端 typecheck + build（`dist/index.html` 260.66 kB / gzip 92.52 kB），release 构建 19.40 s，`CHECK OK`。
+  - 配置 / 密钥：保存后 `config.json` 只有 base_url / model / version，无密钥；`cmdkey /list` 显示 `FloatLite/AI-API-Key`；配置页眼睛显隐、复制、清除二次确认均实测；重建后的日志仅 `Ai(ConfigSave ... key: Some("[redacted]"))` / `Ai(Send { ... text_chars: 12 })`；`%LOCALAPPDATA%\FloatLite` 与仓库文件（含 PNG 二进制）扫描测试密钥无命中。
+  - 测试连接：开始（8 s 慢 mock）→「测试中…」；成功（193 ms / 2558 ms，显示模型、耗时、未使用 HTTPS）；失败（无监听端口，一句原因 + 重试，无密钥）；测试期间磁盘 `config.json` 保持原地址，不保存表单。
+  - 流式与错误：真实流式增量、停止（interrupted，保留 1496 chars）、隐藏继续生成 60 段、HTTP 500 错误条 + 重试（日志 `Ai(Regenerate ...)`，mock 二次 POST）；`004-stop-*.png`、`004-hidden-during-stream.png`、`004-chat-error-retry*.png`。
+  - 历史：跨重启恢复 6 条消息（Markdown / 错误 / 停止状态）；本地搜索不联网（mock 日志行数不变）；单条删除与清空均二次确认，删除后仅余另一 JSON、config / 凭据不变；`004-history-*.png`。
+  - 面板重建：生成中隐藏 → 空闲销毁 panel（`destroying child pid=2744 (idle timeout)`）→ 壳内继续生成并落库（mock 随后 `LONG STREAM DONE`，history streaming → done 2040 chars）→ 生成中重开恢复流式（pid=21580 轮，`004-idle-reopen-while-streaming.png` / `...-done.png`）。生成完成且空闲销毁后重开显示「新会话」空态（结果在历史），记录 ISSUE-0009。销毁后仅剩壳，`webview2=0`。
+  - 内存 / D019 复评：启动空闲壳 WS 11.05 / Private 1.67 MB（003 为 10.89 / 1.64）；使用过面板后壳约 17.09 / 3.44 MB（观察项）；打开面板全量 8 进程 WS 391.99–402.83 / Private 152.69–173.69 MB（003 记录 399.96 / 192.82）；D016 复评保留 WebView2 `--panel` 子进程，仍高于 ≤80 MB 预算（ISSUE-0001 open）。
+  - 视觉：按 002 瓷白松石、20px 圆角、teal 主色目视核对对话 / 历史 / AI 配置三屏与消息操作。真实第三方 OpenAI 兼容服务未手测（仅本地 mock）。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. 含密钥或用户内容的协议类型不要 derive Debug；`ipc: {command:?}` 一旦打印就会把密钥 / prompt 写入日志，必须手写脱敏 Debug 并有单测；修复后必须重建并重启 release，清理旧日志。
+  2. 本地 mock SSE 的 chunked 响应在 `[DONE]` 后必须有终止块 `0\r\n\r\n` 并关闭连接，否则 WinHTTP 等到 60 s receive timeout；旧 mock 过度转义反引号也会让 Markdown 显示异常。
+  3. markdown-it 必须 `html:false` 并用自定义 `link_open` / `image` / `fence` 渲染器落实「仅 https? 链接、无远程图片、代码转义 + 复制」；前端当前无单测脚本。
+  4. WebView2 真机自动化：`Snapshot(use_dom)` 对 wry 不可用；密码框用 Click + Clipboard + Ctrl+V；截图 `save_path` 先删旧文件；`run_code` 内不要用 `mcp__windows__Wait`；全屏坐标先裁剪并按 origin / 1.333 换算。
+  5. `mem.ps1` 取第一个 `floatlite` 会漏壳，已改为所有根进程；统计打开面板内存时先确认 8 进程口径。
+  6. 空闲销毁只销毁面板子进程，生成在壳内继续；完成后 active 被清空导致重开为新会话空态（ISSUE-0009），生成中重开可恢复。
+- 遗留：
+  - ISSUE-0001（WebView2 内存，open，D019 保留方案）、0002（挂起 Private 不回收）、0003（exe RT_ICON）、0004（悬浮球旧视觉）未变；ISSUE-0005/0006/0007 已 fixed（待用户验收，100% DPI 实机缩放未测）。
+  - ISSUE-0008（Q3 第 3 问配置屏字段，deferred，按默认实现）；ISSUE-0009（生成完成且空闲销毁后重开新会话空态，open）。
+  - 真实第三方 OpenAI 兼容服务未手测；壳使用后内存（约 17 / 3.4 MB）待观察。
+  - 收尾清理：测试用 config / history / logs、临时 mock 脚本与含明文密钥的临时截图、测试凭据与剪贴板均已清除；`%LOCALAPPDATA%\FloatLite` 仅留 003 前的旧 `history.json` / `settings.json`（非本片产物，未删）。

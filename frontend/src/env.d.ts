@@ -9,8 +9,8 @@ declare module '*.vue' {
 interface Window {
   /** wry 注入的 IPC 入口（仅当 WebViewBuilder 设置了 ipc handler 时存在）。 */
   ipc?: { postMessage: (message: string) => void }
-  /** Rust 通过 evaluate_script 回调的入口，由 App.vue 注册。 */
-  __floatliteReceive?: (message: string) => void
-  /** 面板子进程显示窗口后通知页面退出骨架屏，切到空态。 */
+  /** Rust 通过 evaluate_script 回调的入口，由 App.vue 注册；AI 事件为对象，ping 回包为字符串。 */
+  __floatliteReceive?: (message: unknown) => void
+  /** 面板子进程显示窗口后通知页面退出骨架屏，切到界面。 */
   __floatliteShown?: () => void
 }
