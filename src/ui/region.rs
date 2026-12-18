@@ -3,12 +3,13 @@ use std::cell::RefCell;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, Ellipse,
-    EndPaint, GetStockObject, InvalidateRect, LineTo, MoveToEx, Rectangle, RoundRect, SelectObject,
-    SetBkMode, SetTextColor, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT,
-    DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HDC, HFONT, HGDIOBJ, NULL_BRUSH,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_DOT, PS_SOLID, SRCCOPY, TRANSPARENT,
+    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+    CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, GetStockObject,
+    InvalidateRect, LineTo, MoveToEx, Rectangle, RoundRect, SelectObject, SetBkMode, SetTextColor,
+    StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
+    DT_VCENTER, HBITMAP, HDC, HFONT, HGDIOBJ, NULL_BRUSH, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_DOT,
+    PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN,
@@ -56,7 +57,7 @@ enum Drag {
     New {
         start_x: i32,
         start_y: i32,
-        before: Sel,
+        before: Option<Sel>,
     },
     Move {
         start_x: i32,
@@ -80,9 +81,57 @@ struct Buttons {
 struct RegionState {
     image: CapturedImage,
     dimmed: Vec<u8>,
-    sel: Sel,
+    sel: Option<Sel>,
     drag: Option<Drag>,
     finished: bool,
+    back: Option<BackBuffer>,
+}
+
+/// 离屏内存 DC + 位图：整帧先画在这里，再一次性 BitBlt 到窗口，避免拖动时闪烁。
+struct BackBuffer {
+    hdc: HDC,
+    bitmap: HBITMAP,
+    old_bitmap: HGDIOBJ,
+}
+
+impl BackBuffer {
+    unsafe fn new(reference: HDC, width: i32, height: i32) -> Option<Self> {
+        let hdc = CreateCompatibleDC(Some(reference));
+        if hdc.0.is_null() {
+            return None;
+        }
+        let bitmap = CreateCompatibleBitmap(reference, width, height);
+        if bitmap.0.is_null() {
+            let _ = DeleteDC(hdc);
+            return None;
+        }
+        let old_bitmap = SelectObject(hdc, HGDIOBJ(bitmap.0));
+        Some(Self {
+            hdc,
+            bitmap,
+            old_bitmap,
+        })
+    }
+}
+
+impl Drop for BackBuffer {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = SelectObject(self.hdc, self.old_bitmap);
+            let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
+            let _ = DeleteDC(self.hdc);
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HitTarget {
+    Copy,
+    Cancel,
+    Confirm,
+    Resize(Handle),
+    Move,
+    New,
 }
 
 thread_local! {
@@ -119,23 +168,16 @@ pub(crate) fn create(hinstance: HINSTANCE, image: CapturedImage) -> Result<Regio
         .iter()
         .map(|channel| ((u16::from(*channel) * 140) / 255) as u8)
         .collect::<Vec<u8>>();
-    let sel_w = ((width as f32 * 0.6).round() as i32).max(1).min(width);
-    let sel_h = ((height as f32 * 0.6).round() as i32).max(1).min(height);
-    let sel = Sel {
-        x: (width - sel_w) / 2,
-        y: (height - sel_h) / 2,
-        w: sel_w,
-        h: sel_h,
-    };
     let origin_x = image.origin_x;
     let origin_y = image.origin_y;
     REGION.with(|cell| {
         *cell.borrow_mut() = Some(RegionState {
             image,
             dimmed,
-            sel,
+            sel: None,
             drag: None,
             finished: false,
+            back: None,
         });
     });
     let class = win::wide("FloatLiteRegion");
@@ -321,6 +363,51 @@ fn applied_drag(drag: Drag, x: i32, y: i32, screen_w: i32, screen_h: i32) -> Sel
     }
 }
 
+fn selection_on_release(sel: Sel, before: Option<Sel>) -> Option<Sel> {
+    if sel.w < 4 || sel.h < 4 {
+        before
+    } else {
+        Some(sel)
+    }
+}
+
+fn crop_selection(image: &CapturedImage, sel: Option<Sel>) -> Option<CapturedImage> {
+    let sel = sel?;
+    image.crop(sel.x, sel.y, sel.w, sel.h)
+}
+
+fn hit_target(sel: Option<Sel>, screen_w: i32, screen_h: i32, x: i32, y: i32) -> HitTarget {
+    let Some(sel) = sel else {
+        return HitTarget::New;
+    };
+    let buttons = toolbar_rects(sel, screen_w, screen_h);
+    if inside(&buttons.copy, x, y) {
+        return HitTarget::Copy;
+    }
+    if inside(&buttons.cancel, x, y) {
+        return HitTarget::Cancel;
+    }
+    if inside(&buttons.confirm, x, y) {
+        return HitTarget::Confirm;
+    }
+    if let Some(handle) = hit_handle(sel, x, y) {
+        return HitTarget::Resize(handle);
+    }
+    if inside(
+        &RECT {
+            left: sel.x,
+            top: sel.y,
+            right: sel.x + sel.w,
+            bottom: sel.y + sel.h,
+        },
+        x,
+        y,
+    ) {
+        return HitTarget::Move;
+    }
+    HitTarget::New
+}
+
 fn finish_confirm(hwnd: HWND) {
     let image = REGION.with(|cell| {
         let mut guard = cell.borrow_mut();
@@ -328,10 +415,9 @@ fn finish_confirm(hwnd: HWND) {
         if state.finished {
             return None;
         }
+        let image = crop_selection(&state.image, state.sel)?;
         state.finished = true;
-        state
-            .image
-            .crop(state.sel.x, state.sel.y, state.sel.w, state.sel.h)
+        Some(image)
     });
     if let Some(image) = image {
         unsafe {
@@ -367,10 +453,9 @@ fn finish_copy(hwnd: HWND) {
         if state.finished {
             return None;
         }
+        let image = crop_selection(&state.image, state.sel)?;
         state.finished = true;
-        state
-            .image
-            .crop(state.sel.x, state.sel.y, state.sel.w, state.sel.h)
+        Some(image)
     });
     let Some(image) = image else {
         return;
@@ -402,55 +487,49 @@ fn mouse_down(hwnd: HWND, x: i32, y: i32) {
         }
         let screen_w = state.image.width as i32;
         let screen_h = state.image.height as i32;
-        let sel = state.sel;
-        let buttons = toolbar_rects(sel, screen_w, screen_h);
-        if inside(&buttons.copy, x, y) {
-            return MouseAction::Copy;
+        match hit_target(state.sel, screen_w, screen_h, x, y) {
+            HitTarget::Copy => MouseAction::Copy,
+            HitTarget::Cancel => MouseAction::Cancel,
+            HitTarget::Confirm => MouseAction::Confirm,
+            HitTarget::Resize(handle) => {
+                let Some(sel) = state.sel else {
+                    return MouseAction::None;
+                };
+                state.drag = Some(Drag::Resize {
+                    handle,
+                    before: sel,
+                });
+                MouseAction::StartDrag
+            }
+            HitTarget::Move => {
+                let Some(sel) = state.sel else {
+                    return MouseAction::None;
+                };
+                state.drag = Some(Drag::Move {
+                    start_x: x,
+                    start_y: y,
+                    before: sel,
+                });
+                MouseAction::StartDrag
+            }
+            HitTarget::New => {
+                let sx = x.clamp(0, (screen_w - 1).max(0));
+                let sy = y.clamp(0, (screen_h - 1).max(0));
+                let before = state.sel;
+                state.sel = Some(Sel {
+                    x: sx,
+                    y: sy,
+                    w: 1,
+                    h: 1,
+                });
+                state.drag = Some(Drag::New {
+                    start_x: sx,
+                    start_y: sy,
+                    before,
+                });
+                MouseAction::StartDrag
+            }
         }
-        if inside(&buttons.cancel, x, y) {
-            return MouseAction::Cancel;
-        }
-        if inside(&buttons.confirm, x, y) {
-            return MouseAction::Confirm;
-        }
-        if let Some(handle) = hit_handle(sel, x, y) {
-            state.drag = Some(Drag::Resize {
-                handle,
-                before: sel,
-            });
-            return MouseAction::StartDrag;
-        }
-        if inside(
-            &RECT {
-                left: sel.x,
-                top: sel.y,
-                right: sel.x + sel.w,
-                bottom: sel.y + sel.h,
-            },
-            x,
-            y,
-        ) {
-            state.drag = Some(Drag::Move {
-                start_x: x,
-                start_y: y,
-                before: sel,
-            });
-            return MouseAction::StartDrag;
-        }
-        let sx = x.clamp(0, (screen_w - 1).max(0));
-        let sy = y.clamp(0, (screen_h - 1).max(0));
-        state.sel = Sel {
-            x: sx,
-            y: sy,
-            w: 1,
-            h: 1,
-        };
-        state.drag = Some(Drag::New {
-            start_x: sx,
-            start_y: sy,
-            before: sel,
-        });
-        MouseAction::StartDrag
     });
     match action {
         MouseAction::None => {}
@@ -483,8 +562,8 @@ fn mouse_move(hwnd: HWND, x: i32, y: i32) {
             state.image.width as i32,
             state.image.height as i32,
         );
-        if next != state.sel {
-            state.sel = next;
+        if Some(next) != state.sel {
+            state.sel = Some(next);
             true
         } else {
             false
@@ -504,8 +583,8 @@ fn mouse_up(hwnd: HWND) {
             return;
         };
         if let Some(Drag::New { before, .. }) = state.drag {
-            if state.sel.w < 4 || state.sel.h < 4 {
-                state.sel = before;
+            if let Some(sel) = state.sel {
+                state.sel = selection_on_release(sel, before);
             }
         }
         state.drag = None;
@@ -632,14 +711,7 @@ unsafe fn draw_tool_button(hdc: HDC, rect: &RECT, label: &str, kind: u8, font: H
     draw_text_left(hdc, label, &text_rect, font, TEXT_DARK);
 }
 
-unsafe fn draw_overlay(
-    hdc: HDC,
-    sel: Sel,
-    screen_w: i32,
-    screen_h: i32,
-    label_font: HFONT,
-    bar_font: HFONT,
-) {
+unsafe fn draw_selection_frame(hdc: HDC, sel: Sel) {
     let dot_pen = CreatePen(PS_DOT, 1, FRAME_DARK);
     let null_brush = GetStockObject(NULL_BRUSH);
     let old_pen = SelectObject(hdc, HGDIOBJ(dot_pen.0));
@@ -648,6 +720,17 @@ unsafe fn draw_overlay(
     SelectObject(hdc, old_brush);
     SelectObject(hdc, old_pen);
     let _ = DeleteObject(HGDIOBJ(dot_pen.0));
+}
+
+unsafe fn draw_overlay(
+    hdc: HDC,
+    sel: Sel,
+    screen_w: i32,
+    screen_h: i32,
+    label_font: HFONT,
+    bar_font: HFONT,
+) {
+    draw_selection_frame(hdc, sel);
 
     // 8 个白色圆形把手。
     let white = CreateSolidBrush(COLORREF(0x00FFFFFF));
@@ -727,13 +810,40 @@ unsafe fn draw_overlay(
     draw_tool_button(hdc, &buttons.confirm, "确认", 2, bar_font);
 }
 
+unsafe fn draw_hint(hdc: HDC, screen_w: i32, screen_h: i32, font: HFONT) {
+    let text = "按住鼠标拖动框选区域 · Esc 取消";
+    let (tw, th) = measure_text(hdc, text, font);
+    let pad_x = 18;
+    let pad_y = 10;
+    let w = tw + pad_x * 2;
+    let h = th + pad_y * 2;
+    let left = (screen_w - w) / 2;
+    let top = (screen_h - h) / 2;
+    let rect = RECT {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    };
+    let brush = CreateSolidBrush(COLORREF(0x00202020));
+    let pen = CreatePen(PS_SOLID, 1, COLORREF(0x00202020));
+    let old_brush = SelectObject(hdc, HGDIOBJ(brush.0));
+    let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
+    let _ = RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, 18, 18);
+    SelectObject(hdc, old_pen);
+    SelectObject(hdc, old_brush);
+    let _ = DeleteObject(HGDIOBJ(brush.0));
+    let _ = DeleteObject(HGDIOBJ(pen.0));
+    draw_text_center(hdc, text, &rect, font, COLORREF(0x00FFFFFF));
+}
+
 fn paint(hwnd: HWND) {
     unsafe {
         let mut ps = PAINTSTRUCT::default();
         let hdc = BeginPaint(hwnd, &mut ps);
         REGION.with(|cell| {
-            let guard = cell.borrow();
-            let Some(state) = guard.as_ref() else {
+            let mut guard = cell.borrow_mut();
+            let Some(state) = guard.as_mut() else {
                 return;
             };
             let w = state.image.width as i32;
@@ -741,6 +851,10 @@ fn paint(hwnd: HWND) {
             if w <= 0 || h <= 0 {
                 return;
             }
+            if state.back.is_none() {
+                state.back = BackBuffer::new(hdc, w, h);
+            }
+            let target = state.back.as_ref().map_or(hdc, |back| back.hdc);
             let bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -754,7 +868,7 @@ fn paint(hwnd: HWND) {
                 ..Default::default()
             };
             let _ = StretchDIBits(
-                hdc,
+                target,
                 0,
                 0,
                 w,
@@ -768,29 +882,41 @@ fn paint(hwnd: HWND) {
                 DIB_RGB_COLORS,
                 SRCCOPY,
             );
-            let sel = state.sel;
-            if sel.w > 0 && sel.h > 0 {
-                let _ = StretchDIBits(
-                    hdc,
-                    sel.x,
-                    sel.y,
-                    sel.w,
-                    sel.h,
-                    sel.x,
-                    sel.y,
-                    sel.w,
-                    sel.h,
-                    Some(state.image.bgra.as_ptr().cast()),
-                    &bmi,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
+            if let Some(sel) = state.sel {
+                if sel.w > 0 && sel.h > 0 {
+                    let _ = StretchDIBits(
+                        target,
+                        sel.x,
+                        sel.y,
+                        sel.w,
+                        sel.h,
+                        sel.x,
+                        sel.y,
+                        sel.w,
+                        sel.h,
+                        Some(state.image.bgra.as_ptr().cast()),
+                        &bmi,
+                        DIB_RGB_COLORS,
+                        SRCCOPY,
+                    );
+                }
+                if matches!(state.drag, Some(Drag::New { .. })) {
+                    draw_selection_frame(target, sel);
+                } else {
+                    let label_font = make_font(-14, 600);
+                    let bar_font = make_font(-15, 500);
+                    draw_overlay(target, sel, w, h, label_font, bar_font);
+                    let _ = DeleteObject(HGDIOBJ(label_font.0));
+                    let _ = DeleteObject(HGDIOBJ(bar_font.0));
+                }
+            } else {
+                let hint_font = make_font(-18, 500);
+                draw_hint(target, w, h, hint_font);
+                let _ = DeleteObject(HGDIOBJ(hint_font.0));
             }
-            let label_font = make_font(-14, 600);
-            let bar_font = make_font(-15, 500);
-            draw_overlay(hdc, sel, w, h, label_font, bar_font);
-            let _ = DeleteObject(HGDIOBJ(label_font.0));
-            let _ = DeleteObject(HGDIOBJ(bar_font.0));
+            if let Some(back) = state.back.as_ref() {
+                let _ = BitBlt(hdc, 0, 0, w, h, Some(back.hdc), 0, 0, SRCCOPY);
+            }
         });
         let _ = EndPaint(hwnd, &ps);
     }
@@ -913,5 +1039,80 @@ mod tests {
         assert!(buttons.bar.bottom <= 1080);
         assert!(buttons.copy.right <= buttons.cancel.left + 1);
         assert!(buttons.confirm.left >= buttons.cancel.right);
+    }
+
+    #[test]
+    fn no_selection_click_always_starts_new_drag() {
+        for (x, y) in [(0, 0), (500, 500), (1900, 1000)] {
+            assert_eq!(hit_target(None, 1920, 1080, x, y), HitTarget::New);
+        }
+    }
+
+    #[test]
+    fn selected_hit_target_covers_toolbar_handle_and_move() {
+        let sel = Sel {
+            x: 200,
+            y: 200,
+            w: 400,
+            h: 300,
+        };
+        let buttons = toolbar_rects(sel, 1920, 1080);
+        let copy_x = (buttons.copy.left + buttons.copy.right) / 2;
+        let copy_y = (buttons.copy.top + buttons.copy.bottom) / 2;
+        assert_eq!(
+            hit_target(Some(sel), 1920, 1080, copy_x, copy_y),
+            HitTarget::Copy
+        );
+        assert_eq!(
+            hit_target(Some(sel), 1920, 1080, 200, 200),
+            HitTarget::Resize(Handle::TopLeft)
+        );
+        assert_eq!(hit_target(Some(sel), 1920, 1080, 300, 300), HitTarget::Move);
+        assert_eq!(hit_target(Some(sel), 1920, 1080, 100, 100), HitTarget::New);
+    }
+
+    #[test]
+    fn tiny_new_drag_restores_previous_selection_or_none() {
+        let tiny = Sel {
+            x: 10,
+            y: 10,
+            w: 1,
+            h: 1,
+        };
+        assert_eq!(selection_on_release(tiny, None), None);
+        let old = Sel {
+            x: 100,
+            y: 100,
+            w: 50,
+            h: 40,
+        };
+        assert_eq!(selection_on_release(tiny, Some(old)), Some(old));
+        let valid = Sel {
+            x: 10,
+            y: 10,
+            w: 100,
+            h: 80,
+        };
+        assert_eq!(selection_on_release(valid, Some(old)), Some(valid));
+    }
+
+    #[test]
+    fn confirm_and_copy_require_a_selection() {
+        let image = CapturedImage {
+            width: 4,
+            height: 4,
+            bgra: vec![0; 4 * 4 * 4],
+            origin_x: 0,
+            origin_y: 0,
+        };
+        assert!(crop_selection(&image, None).is_none());
+        let sel = Sel {
+            x: 1,
+            y: 1,
+            w: 2,
+            h: 2,
+        };
+        let cropped = crop_selection(&image, Some(sel)).unwrap();
+        assert_eq!((cropped.width, cropped.height), (2, 2));
     }
 }

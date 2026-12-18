@@ -49,7 +49,7 @@ const HOTKEY_ID: i32 = 1;
 const TIMER_ID: usize = 1;
 /// 截图前等待面板与悬浮球隐藏的延时定时器。
 const TIMER_SHOT: usize = 2;
-const CAPTURE_DELAY_MS: u32 = 160;
+const CAPTURE_DELAY_MS: u32 = 120;
 const MENU_OPEN: u32 = 1;
 const MENU_QUIT: u32 = 2;
 const MUTEX_NAME: &str = "Local\\FloatLite.Shell";
@@ -193,6 +193,7 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         overlay: None,
         capturing: false,
         pending_capture: None,
+        capture_started: None,
     };
 
     let mut msg = MSG::default();
@@ -313,6 +314,7 @@ struct State {
     /// 正在截图/选区中：面板与悬浮球已隐藏，不响应面板开关与菜单。
     capturing: bool,
     pending_capture: Option<CaptureMode>,
+    capture_started: Option<Instant>,
 }
 
 impl State {
@@ -459,6 +461,7 @@ impl State {
         if self.capturing || self.overlay.is_some() {
             return;
         }
+        self.capture_started = Some(Instant::now());
         log::info!("capture: begin {mode:?}");
         self.capturing = true;
         self.pending_capture = Some(mode);
@@ -479,6 +482,7 @@ impl State {
         let Some(mode) = self.pending_capture.take() else {
             return;
         };
+        let grab_started = Instant::now();
         let image = match capture::capture_screen() {
             Ok(image) => image,
             Err(err) => {
@@ -492,11 +496,14 @@ impl State {
             }
         };
         log::info!(
-            "capture: grabbed {}x{} at ({},{})",
+            "capture: grabbed {}x{} at ({},{}) in {} ms (+{} ms)",
             image.width,
             image.height,
             image.origin_x,
-            image.origin_y
+            image.origin_y,
+            grab_started.elapsed().as_millis(),
+            self.capture_started
+                .map_or(0, |started| started.elapsed().as_millis())
         );
         match mode {
             CaptureMode::Fullscreen => self.finish_capture_with_image(image),
@@ -545,6 +552,7 @@ impl State {
     }
 
     fn finish_capture_with_image(&mut self, image: CapturedImage) {
+        let encode_started = Instant::now();
         let encoded = match imaging::encode_bgra(image.width, image.height, &image.bgra) {
             Ok(encoded) => encoded,
             Err(err) => {
@@ -557,6 +565,14 @@ impl State {
                 return;
             }
         };
+        log::info!(
+            "capture: encoded {}x{} png={} bytes thumb={} chars in {} ms",
+            encoded.width,
+            encoded.height,
+            encoded.png.len(),
+            encoded.thumbnail.len(),
+            encode_started.elapsed().as_millis()
+        );
         let events = self.ai.set_pending_image(
             encoded.png,
             encoded.width,
@@ -564,7 +580,17 @@ impl State {
             encoded.thumbnail,
         );
         self.restore_after_capture();
+        log::info!(
+            "capture: restore requested (+{} ms)",
+            self.capture_started
+                .map_or(0, |started| started.elapsed().as_millis())
+        );
         self.dispatch_ai(events);
+        log::info!(
+            "capture: attachment dispatched (+{} ms)",
+            self.capture_started
+                .map_or(0, |started| started.elapsed().as_millis())
+        );
     }
 
     fn restore_after_capture(&mut self) {

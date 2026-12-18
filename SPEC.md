@@ -105,3 +105,14 @@
 - 非法 / 超大上传仅单测，未做 UI 实拍；重新生成带图未单独真机回归。
 - 桌面「图标」按设备上唯一候选解释为悬浮球并改为双气泡；本机没有桌面快捷方式，未新建快捷方式（如需要另做）。
 - OCR / 一次性翻译 / 截图动作条、本地 ASR / LLM worker 不在本片，见 ISSUE-0012 / 0013（deferred）。
+
+### 005 收尾（2026-12-18，ISSUE-0014 / 0015 / 0016）
+
+| # | 结果 | 证据 |
+|---|------|------|
+| 11 | 通过 | `005-wrap-region-no-selection.png`：选区覆盖窗初始无自动选区，全屏暗化 + 居中提示「按住鼠标拖动框选区域 · Esc 取消」；无选区按 Enter 不触发，Esc 取消恢复面板（日志 `capture: cancelled` / `panel: shown`）。 |
+| 12 | 通过 | `005-wrap-region-drag.png` / `005-wrap-region-drag.gif` / `005-wrap-region-recording-mid.png` / `005-wrap-region-recording-end.png`：拖动新建中仅显示虚线框，松手后显示 600×400 标签、8 把手与复制 / 取消 / 确认工具条；整体移动与右下把手缩放录屏 74 帧未见闪烁；确认后恢复面板并出现裁剪图待发缩略图。 |
+| 13 | 通过 | 共享屏幕点击→附件送达 12:32:40.608→40.985 = 377 ms（同方案前一次 329 ms，基线 651 ms）；`bitblt 107 ms / copy 11 ms`、`grabbed 120 ms (+258)`、`encoded 56 ms`、`panel shown 54 ms`；`005-wrap-share-pending.png` 显示 2560×1600 待发缩略图。 |
+| 14 | 通过 | 完整 `scripts/check.ps1` → 85 tests passed / `CHECK OK`；`src/ui/region.rs` 新增 4 个手动选区 / 命中 / 确认单测。 |
+
+收尾实现：选区初始无选区且确认 / 复制需有选区；`BackBuffer` 离屏双缓冲 + 单次整窗 BitBlt；PNG `Fast + Up` 编码；`CAPTURE_DELAY_MS=120` 并保留 `CAPTUREBLT`。

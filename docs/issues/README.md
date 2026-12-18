@@ -22,9 +22,6 @@
 | [0011](0011-symbolic-math-worker.md) | 通用符号计算（化简/因式分解/微积分）按需 SymPy worker 未决 | deferred | 方向讨论 2026-12-18（D020） | 008 / 后续 |
 | [0012](0012-ocr-translate-actions.md) | OCR / 一次性翻译 / 截图动作条（旧 005 范围）后续评估 | deferred | 005 需求重定 2026-12-18（D020 / D024） | 005 已删除项 / 后续 |
 | [0013](0013-local-asr-llm-worker.md) | 本地 ASR / 本地 LLM worker（旧 005 范围）后续评估 | deferred | 005 需求重定 2026-12-18（D024） | 005 已删除项 / 后续 |
-| [0014](0014-screenshot-manual-selection.md) | 截图选区应先手动框选、再调整（当前自动预选 60%） | open | 用户反馈 2026-12-18 | 005 后续迭代 |
-| [0015](0015-screenshot-region-flicker.md) | 截图选区调整时画面闪烁 | open | 用户反馈 2026-12-18 | 005 后续迭代 |
-| [0016](0016-share-screen-latency.md) | 点击共享屏幕后耗时偏长 | open | 用户反馈 2026-12-18 | 005 后续迭代 |
 | [0017](0017-non-image-upload-formats.md) | 文件上传后续支持文档等非图片格式 | deferred | 用户规划 2026-12-18 | 后续 |
 
 ## 新增问题

@@ -1,5 +1,6 @@
 use std::ffi::c_void;
 use std::ptr;
+use std::time::Instant;
 
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::Graphics::Gdi::{
@@ -96,6 +97,7 @@ pub(crate) fn capture_screen() -> Result<CapturedImage, String> {
                 }
             };
         let previous = SelectObject(memory_dc, HGDIOBJ(bitmap.0));
+        let blit_started = Instant::now();
         let result = BitBlt(
             memory_dc,
             0,
@@ -107,9 +109,16 @@ pub(crate) fn capture_screen() -> Result<CapturedImage, String> {
             origin_y,
             ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0),
         );
+        let blit_ms = blit_started.elapsed().as_millis();
+        let copy_started = Instant::now();
         let captured = if result.is_ok() && !bits.is_null() {
             let len = width as usize * height as usize * 4;
             let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), len).to_vec();
+            log::info!(
+                "capture: bitblt {} ms, copy {} ms",
+                blit_ms,
+                copy_started.elapsed().as_millis()
+            );
             Ok(CapturedImage {
                 width: width as u32,
                 height: height as u32,

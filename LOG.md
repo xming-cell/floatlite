@@ -356,3 +356,30 @@
 - 结果：新增 `scripts/test-launch.ps1`（复制真实 config.json 到 `%TEMP%\FloatLite-test\FloatLite`，仅对测试进程覆盖 `LOCALAPPDATA` 后启动 release；密钥仍由应用从 Windows 凭据管理器读取）；更新 `DEV.md` §6、`AGENTS.md` 常用命令 / 目录地图 / 当前状态、`docs/decision-log.md` D025。未改产品代码与测试。
 - 实测：`-NoLaunch` 成功准备隔离目录并复制真实 config.json（base_url `https://maas.qianwenaiapi.com/compatible-mode/v1`、model `deepseek-v4.1-flash-1214`，无密钥）；隔离目录落盘位置正确；当前有用户 dev 实例运行时，不带 `-NoLaunch` 的启动前检查按预期拒绝并列出 PID。完整启动路径待 dev 实例退出后用 release exe 复验。
 - 教训：用户真实配置的凭据条目 `FloatLite/AI-API-Key` 全局唯一，测试 UI 中不要保存新密钥；测试实例与日常实例因单实例互斥不能同时运行。
+
+## 2026-12-18 · 005 收尾（ISSUE-0014 / 0015 / 0016）
+
+- 用时：约 40 分钟（实现、对比实测、release 真机验收与录屏、文档收尾）。
+- 结果：完成。截图选区改为初始手动框选（不再自动预选 60%；无选区不能确认 / 复制；拖拽新建时仅画虚线框，松手后才显示把手 / 标签 / 工具条）；选区覆盖窗改离屏双缓冲并整窗一次 BitBlt，消除拖动 / 缩放闪烁；共享屏幕点击→附件事件由基线 651 ms 降至 329–377 ms（约省 42–49%）。完整 `scripts/check.ps1` → 85 tests passed / `CHECK OK`；已删除 0014 / 0015 / 0016 台账。
+- 决策：无新增不可逆决策。0016 采用 PNG Fast+Up 编码、抓屏延时 120 ms，并保留 CAPTUREBLT（包含分层窗口；实测去掉仅快约 8–56 ms，不值得失去该能力）。
+- 交付：
+  - `src/ui/region.rs`：`Drag::New.before` / `RegionState.sel` 改为 `Option<Sel>`；新增 `BackBuffer`（离屏 DIB，Drop 释放）、`HitTarget`、`selection_on_release`、`crop_selection`、`hit_target`；初始 `sel: None` 并画居中提示「按住鼠标拖动框选区域 · Esc 取消」；`paint` 懒建后缓冲，dimmed + 选区原图 + overlay 合成后一次 `BitBlt`；拖拽新建中只画选区框；无选区时确认 / 复制直接返回。新增 4 个单测（无选区点击必新建、工具条 / 把手 / 移动命中、微小拖拽恢复原选区、确认 / 复制需选区）。
+  - `src/app.rs`：`State.capture_started: Option<Instant>` 计时；`begin_capture` 起点；日志 `capture: grabbed … in … ms (+…)`、`capture: encoded …`、`capture: restore requested (+…)`、`capture: attachment dispatched (+…)`。`src/panel_child.rs`：附件下发成功后日志 `panel: pending attachment delivered`。
+  - `src/capture.rs`：新增 `capture: bitblt {} ms, copy {} ms` 计时日志（保留用于后续排查）；`CAPTURE_DELAY_MS` 160 → 120；保留 `CAPTUREBLT`。
+  - `src/imaging.rs`：PNG 改为 `PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Up)`；2560×1600 合成图 release 基准 204.9 ms → 26.2 ms（PNG 3,073,700 B 不变），实拍 2560×1600 抓屏编码 54–56 ms（PNG ~1.12 MB）。
+  - 证据：新增 `docs/shots/005-wrap-region-no-selection.png`、`005-wrap-region-drag.png`、`005-wrap-region-drag.gif`（74 帧，1,774,829 B）、`005-wrap-region-recording-mid.png`、`005-wrap-region-recording-end.png`、`005-wrap-share-pending.png`；临时录屏脚本 `%TEMP%\fl-record-region.py`（Pillow ImageGrab + ctypes 鼠标，DPI-aware）不在仓库。
+  - 文档：删除 `docs/issues/0014-screenshot-manual-selection.md`、`0015-screenshot-region-flicker.md`、`0016-share-screen-latency.md`，更新台账索引、`SPEC.md` 验收记录、`SLICES.md`、`README.md`、`AGENTS.md`、`TROUBLESHOOTING.md`。
+- 实测证据（2026-12-18，release，2560×1600@150%，`scripts/test-launch.ps1 -ExePath .\target\release\floatlite.exe` 隔离启动，真实 config 只读、密钥由凭据管理器读取）：
+  - 手动框选：打开「+ → 截图提问」初始全屏暗化 + 居中提示，无选区 / 把手 / 工具条；拖动 (700,400)→(1300,800) 松手后显示 `600 * 400` 标签、8 把手与复制 / 取消 / 确认工具条；点确认后恢复面板并出现裁剪图待发缩略图；再次打开无选区按 Enter 无反应（覆盖层仍在），Esc 取消（日志 `capture: cancelled` / `panel: shown`）。
+  - 选区动效：录屏覆盖新建拖动、整体移动 (+100,+100)、右下把手缩放 (+60,+50)；逐帧检查未见闪烁 / 闪白，拖拽中仅虚线框、松手后才显示把手与尺寸标签。
+  - 共享屏幕计时：12:32:40.608 点击 → 40.681 面板隐藏 → `bitblt 107 ms, copy 11 ms` → grabbed 120 ms (+258 ms) → encoded 56 ms（png=1,119,179 B）→ restore +318 ms / dispatched +319 ms → panel shown 54 ms → 12:32:40.985 附件送达 = 377 ms。同方案前一次实测 329 ms（bitblt 74 / copy 6 / grabbed 82 / encoded 54 / panel shown 65）；基线（Fast+Adaptive、延时 160 ms）651 ms；去掉 CAPTUREBLT 实验 321 ms。
+  - 门禁：完整 `scripts/check.ps1` → 85 tests passed / `CHECK OK`（fmt / clippy / 前端 typecheck + build / release 构建）。
+- 教训 / 新坑：
+  1. 选区覆盖窗每帧直绘 `StretchDIBits` 易闪，必须离屏双缓冲再一次提交；拖拽新建过程中不要画把手 / 标签，松手后再画，避免抖动与视觉噪声。
+  2. 自动化测试 exe 最终名必须是 `floatlite.exe` 并放独立目录，否则单实例守卫与 `Get-Process -Name floatlite` 检查会漏；清理用 `Get-CimInstance Win32_Process` 匹配 `floatlite*`。
+  3. 工具 Wait 的 `duration` 必须为整数秒；MCP Move 用 `from_loc + loc + drag` 完成拖拽；截图 `save_path` 保存的是预览尺寸，物理坐标需按比例换算。
+  4. 静态截图不能证明「不闪」，用 Pillow ImageGrab + ctypes 鼠标模拟录制 GIF 作动效证据。
+  5. `test-launch.ps1` 与隔离数据目录可安全做真机验收但不改真实配置；测试实例不要保存新密钥。
+- 遗留：
+  - 台账现存：0001（open）、0011 / 0012 / 0013 / 0017（deferred）；0014 / 0015 / 0016 已解决删除。
+  - 多显示器不同缩放 / HDR / 受保护内容仍未验证（GDI BitBlt 边界）；100% DPI 实机缩放仍待验；共享屏幕已 ~0.33–0.38 s，暂不继续压缩。下一片候选 006（全系统划词）。

@@ -1,5 +1,5 @@
 use base64::Engine as _;
-use image::codecs::png::PngEncoder;
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder as _, ImageFormat, RgbaImage};
 
 use crate::ai::history::MAX_IMAGE_DIMENSION;
@@ -87,7 +87,7 @@ fn encode_rgba(image: RgbaImage) -> Result<EncodedImage, String> {
 fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
     let (width, height) = image.dimensions();
     let mut out = Vec::new();
-    PngEncoder::new(&mut out)
+    PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Up)
         .write_image(image.as_raw(), width, height, ExtendedColorType::Rgba8)
         .map_err(|err| format!("图片编码失败：{err}"))?;
     Ok(out)

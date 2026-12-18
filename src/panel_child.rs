@@ -648,10 +648,18 @@ impl ChildState {
     }
 
     fn deliver_ai_event(&self, event: AiEvent) {
+        let pending_attachment = matches!(
+            &event,
+            AiEvent::Attachment {
+                attachment: Some(_)
+            }
+        );
         let value = encode_event(&event);
         let script = format!("window.__floatliteReceive && window.__floatliteReceive({value})");
         if let Err(err) = self.webview.evaluate_script(&script) {
             log::warn!("panel: 转发 AI 事件失败：{err}");
+        } else if pending_attachment {
+            log::info!("panel: pending attachment delivered");
         }
     }
 }
