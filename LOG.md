@@ -349,3 +349,10 @@
   - 台账：ISSUE-0001（打开面板内存仍以 WebView2 为主，open）；ISSUE-0011（SymPy 类按需 worker）、0012（OCR / 一次性翻译 / 截图动作条）、0013（本地 ASR / LLM worker）均 deferred；旧 0003–0010 已解决。旧 005 的 OCR / ASR 等不在本片。
   - 未做：非法 / 超大上传 UI 实拍（仅单测）；重新生成带图单独真机回归（与追问共用 build_chat_body）；多显示器不同缩放 / HDR / 受保护窗口；桌面快捷方式（本机无，用户「桌面图标」按悬浮球解释）；100% DPI 实机缩放仍待验。下一片候选为 006（全系统划词）。
   - 工作区保留用户侧 `.gitattributes` 未提交改动，未纳入本片提交。
+
+## 2026-12-18 · 测试方式改为真实配置 + 隔离数据目录（D025）
+
+- 用时：约 10 分钟。
+- 结果：新增 `scripts/test-launch.ps1`（复制真实 config.json 到 `%TEMP%\FloatLite-test\FloatLite`，仅对测试进程覆盖 `LOCALAPPDATA` 后启动 release；密钥仍由应用从 Windows 凭据管理器读取）；更新 `DEV.md` §6、`AGENTS.md` 常用命令 / 目录地图 / 当前状态、`docs/decision-log.md` D025。未改产品代码与测试。
+- 实测：`-NoLaunch` 成功准备隔离目录并复制真实 config.json（base_url `https://maas.qianwenaiapi.com/compatible-mode/v1`、model `deepseek-v4.1-flash-1214`，无密钥）；隔离目录落盘位置正确；当前有用户 dev 实例运行时，不带 `-NoLaunch` 的启动前检查按预期拒绝并列出 PID。完整启动路径待 dev 实例退出后用 release exe 复验。
+- 教训：用户真实配置的凭据条目 `FloatLite/AI-API-Key` 全局唯一，测试 UI 中不要保存新密钥；测试实例与日常实例因单实例互斥不能同时运行。

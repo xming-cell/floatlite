@@ -28,6 +28,7 @@ cargo build --release
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1 -SkipInstall -Fast
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1
 Start-Process .\target\release\floatlite.exe
 & .\scripts\mem.ps1
 Get-Content "$env:LOCALAPPDATA\FloatLite\logs\floatlite.log" -Tail 20 -Encoding UTF8
@@ -53,6 +54,7 @@ cargo run -- --devtools
 - `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML；`src/components/` 对话/配置/历史/Markdown、`src/lib/` AI IPC/Markdown/格式化/剪贴板、`src/store/ai.ts` 状态）；`frontend/design/` 002 视觉基线静态稿、tokens、原生层规范与 10 张补充展示板
 - `assets/icon.ico` 内嵌图标；`scripts/gen_icon.py` 生成脚本
 - `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→快窗首帧延迟（默认窗口类 `FloatLiteQuick`）
+- `scripts/test-launch.ps1` 真实配置隔离测试启动（复制真实 config.json 到临时 LOCALAPPDATA，D025）
 - `DEV.md` 本地 dev 模式速查（启动、HMR、日志、停止）；`docs/shots/` 验收截图；`docs/decision-log.md`
 
 ## 一次会话一个切片
@@ -70,3 +72,5 @@ cargo run -- --devtools
 2026-12-18 用户决策与收尾（D022/D023）：ISSUE-0002 选 A 接受挂起只修剪工作集、Private 待空闲销毁回收；ISSUE-0008 接受默认配置屏字段（无官网链接、保留模型）；ISSUE-0009 选 B 重开恢复最近完成会话，点击「新建」才算新会话；ISSUE-0010 已实现配置页模型输入框右侧「获取模型列表」按钮（点击后带当前表单地址与已存密钥向 Rust 请求 `/models`，单选搜索弹层，仅对本次返回列表搜索，失败保留手工输入并提示，与「测试连接」独立）。单测 74，完整 `check.ps1` → `CHECK OK`；真机 release 证据 `docs/shots/0010-model-*`、`0009-*`；已删除 0002/0008/0009/0010 台账。台账现存 0001（打开面板内存，open）、0011（符号计算 worker，deferred）。下一片候选为 006。
 
 2026-12-18 完成 **005 图片附件与截图提问**（tag `slice-005`，D024）：输入框「+」菜单（上传图片 / 截图提问 / 共享屏幕）、GDI BitBlt 抓屏与选区（8 把手 / 拖动 / 标签 / 复制 / 取消 / 确认）、待发单图与默认「解释图片 →」、图片入历史（JSON image 元数据 + 每会话图片目录）、追问 / 重新生成带 image_url（缺图明确报错）、手动保存图片、删除 / 清空清图；悬浮球改双气泡；上传 / 保存对话框由 `--panel` 子进程实现；旧 005 的 OCR / 一次性翻译 / 截图动作条与本地 ASR / LLM worker 移入 ISSUE-0012/0013（deferred）。单测 81，完整 `check.ps1` → `CHECK OK`；release 真机证据 `docs/shots/005-*.png`；实测空闲壳 WS 11.53 / Private 1.71 MB，面板全量 8 进程 WS 483.89 / Private 238.42 MB，共享屏幕截图后 WS 422.92 / Private 251.74 MB。台账现存：0001（open），0011/0012/0013/0017（deferred），0014/0015/0016（open，005 后续优化：手动框选、选区闪烁、共享屏幕耗时；0017 为非图片上传格式扩展）。
+
+2026-12-18 测试方式决定（D025）：AI 验收测试主流程直接使用用户真实 AI 配置与凭据管理器中的密钥；`scripts/test-launch.ps1` 复制真实 `config.json`（不含密钥）到临时 `LOCALAPPDATA` 启动 release，隔离测试历史 / 日志 / 面板状态；mock 仅保留给异常路径与单元测试，详见 `DEV.md` §6。

@@ -104,3 +104,21 @@ Get-Process floatlite -ErrorAction SilentlyContinue
 - **测试桥接按钮显示“当前环境没有 IPC 通道”**：在纯浏览器里打开时是预期行为；必须用壳的 WebView2。
 - **快窗一直停在“正在唤醒面板”或变成失败态**：检查 `panel:` 日志。子进程 `webview ready` 超过 10 s 未就绪会按启动超时进入 QW-3 失败态；可点“重试”或“查看日志”，或检查 WebView2 Runtime / `--dev-url` 地址是否可访问。
 - **关掉面板后 `floatlite --panel` 进程还在**：这是隐藏挂起保活，默认 180 s 空闲后才销毁；想快速验证销毁可加 `--panel-idle-seconds 2`。
+
+## 6. AI 验收测试：真实配置 + 隔离数据目录（D025）
+
+AI 测试主流程直接使用真实 AI 配置，不再备份 / 替换 / 恢复 `config.json`，也不为正常流程起 mock。用脚本以隔离的数据目录启动 release 实例，测试产生的历史、日志、面板状态都落在临时目录，不碰真实历史与日志：
+
+```powershell
+# 先退出正在运行的 FloatLite（单实例互斥；dev 模式也需先停）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1                       # 默认：%TEMP%\FloatLite-test\FloatLite，每次清空
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1 -Keep                # 保留上次测试数据
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1 -ExtraArgs "--panel-idle-seconds 2"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1 -NoLaunch            # 只准备测试目录，不启动
+```
+
+- 原理：复制真实 `%LOCALAPPDATA%\FloatLite\config.json`（不含密钥）到 `%TEMP%\FloatLite-test\FloatLite`，只对本次启动的进程把 `LOCALAPPDATA` 指向 `%TEMP%\FloatLite-test`；密钥仍由应用从 Windows 凭据管理器读取。
+- 测试日志在 `%TEMP%\FloatLite-test\FloatLite\logs\floatlite.log`，测试历史在 `%TEMP%\FloatLite-test\FloatLite\history`。
+- 真实接口会消耗额度且回复不确定，断言不要依赖具体回复文本。
+- 不要在测试界面保存新密钥：Windows 凭据管理器条目 `FloatLite/AI-API-Key` 全局唯一，会覆盖真实密钥。
+- mock 仍用于异常路径（401 / 超时 / SSE 解析 / 上下文超长等）与单元测试；主流程（发送、流式、停止、重新生成、图片、历史）直接用真实配置。
