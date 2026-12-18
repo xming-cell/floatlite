@@ -259,7 +259,7 @@
   - 历史：跨重启恢复 6 条消息（Markdown / 错误 / 停止状态）；本地搜索不联网（mock 日志行数不变）；单条删除与清空均二次确认，删除后仅余另一 JSON、config / 凭据不变；`004-history-*.png`。
   - 面板重建：生成中隐藏 → 空闲销毁 panel（`destroying child pid=2744 (idle timeout)`）→ 壳内继续生成并落库（mock 随后 `LONG STREAM DONE`，history streaming → done 2040 chars）→ 生成中重开恢复流式（pid=21580 轮，`004-idle-reopen-while-streaming.png` / `...-done.png`）。生成完成且空闲销毁后重开显示「新会话」空态（结果在历史），记录 ISSUE-0009。销毁后仅剩壳，`webview2=0`。
   - 内存 / D019 复评：启动空闲壳 WS 11.05 / Private 1.67 MB（003 为 10.89 / 1.64）；使用过面板后壳约 17.09 / 3.44 MB（观察项）；打开面板全量 8 进程 WS 391.99–402.83 / Private 152.69–173.69 MB（003 记录 399.96 / 192.82）；D016 复评保留 WebView2 `--panel` 子进程，仍高于 ≤80 MB 预算（ISSUE-0001 open）。
-  - 视觉：按 002 瓷白松石、20px 圆角、teal 主色目视核对对话 / 历史 / AI 配置三屏与消息操作。真实第三方 OpenAI 兼容服务未手测（仅本地 mock）。
+  - 视觉：按 002 瓷白松石、20px 圆角、teal 主色目视核对对话 / 历史 / AI 配置三屏与消息操作。真实第三方 OpenAI 兼容服务由用户 2026-12-18 手测正常（自动化端到端使用本地 mock）。
 - 教训 / 新坑（已写 TROUBLESHOOTING）：
   1. 含密钥或用户内容的协议类型不要 derive Debug；`ipc: {command:?}` 一旦打印就会把密钥 / prompt 写入日志，必须手写脱敏 Debug 并有单测；修复后必须重建并重启 release，清理旧日志。
   2. 本地 mock SSE 的 chunked 响应在 `[DONE]` 后必须有终止块 `0\r\n\r\n` 并关闭连接，否则 WinHTTP 等到 60 s receive timeout；旧 mock 过度转义反引号也会让 Markdown 显示异常。
@@ -269,6 +269,6 @@
   6. 空闲销毁只销毁面板子进程，生成在壳内继续；完成后 active 被清空导致重开为新会话空态（ISSUE-0009），生成中重开可恢复。
 - 遗留：
   - ISSUE-0001（WebView2 内存，open，D019 保留方案）、0002（挂起 Private 不回收）、0003（exe RT_ICON）、0004（悬浮球旧视觉）未变；ISSUE-0005/0006/0007 已 fixed（待用户验收，100% DPI 实机缩放未测）。
-  - ISSUE-0008（Q3 第 3 问配置屏字段，deferred，按默认实现）；ISSUE-0009（生成完成且空闲销毁后重开新会话空态，open）。
-  - 真实第三方 OpenAI 兼容服务未手测；壳使用后内存（约 17 / 3.4 MB）待观察。
+  - ISSUE-0008（Q3 第 3 问配置屏字段，deferred，按默认实现）；ISSUE-0009（生成完成且空闲销毁后重开新会话空态，open）；ISSUE-0010（AI 配置页按接口地址自动获取模型列表按钮，open，未决策）。
+  - 真实第三方 OpenAI 兼容服务用户已于 2026-12-18 手测正常；壳使用后内存（约 17 / 3.4 MB）待观察。
   - 收尾清理：测试用 config / history / logs、临时 mock 脚本与含明文密钥的临时截图、测试凭据与剪贴板均已清除；`%LOCALAPPDATA%\FloatLite` 仅留 003 前的旧 `history.json` / `settings.json`（非本片产物，未删）。

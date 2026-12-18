@@ -1,6 +1,6 @@
 # SPEC · 004 AI 对话（已完成 · 2026-12-18）
 
-> 状态：2026-12-18 完成实现与 release 真机 / 本地 mock 端到端验收，分支 `slice-004`。Q3 选项 1（D017）、Q8 排期已确认；前置 ISSUE-0005/0006/0007 已修复并实测（`fixed`，D018）。**Q3 第 3 问（配置屏字段：是否增加「官网链接」、是否保留「模型」）在实现期间未获用户答复**，按推荐默认实现：只借鉴 API Key 控件（掩码 / 显隐 / 复制 / 清除），保留「模型」，不增加「官网链接」；待用户确认，如需调整见 ISSUE-0008（deferred）。
+> 状态：2026-12-18 完成实现与 release 真机 / 本地 mock 端到端验收，分支 `slice-004`。Q3 选项 1（D017）、Q8 排期已确认；前置 ISSUE-0005/0006/0007 已修复并实测（`fixed`，D018）。**Q3 第 3 问（配置屏字段：是否增加「官网链接」、是否保留「模型」）在实现期间未获用户答复**，按推荐默认实现：只借鉴 API Key 控件（掩码 / 显隐 / 复制 / 清除），保留「模型」，不增加「官网链接」；待用户确认，如需调整见 ISSUE-0008（deferred）。用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常。
 > 视觉基线：002（瓷白松石）；相关决策：D008 / D012 / D016 / D017 / D018 / D019（D016 复评）。
 
 ## 一句话目标
@@ -61,7 +61,7 @@
    - 加号菜单「上传文件或图片 / 截图提问」为 005 预留：004 中禁用或提示「将在 005 提供」，不弹文件选择、不发请求。
 4. **测试与证据**
    - 单测 71 项（SSE 解析、配置 URL 校验、历史存取与搜索、协议往返、错误映射、凭据校验、HTTP 状态 / 失败映射、Debug 脱敏、上下文拼装等）；不把真实密钥写进测试。
-   - 本地 mock SSE 服务跑通端到端流式（release，144 DPI）；真实第三方 OpenAI 兼容服务未手测（无真实密钥）。
+   - 本地 mock SSE 服务跑通端到端流式（release，144 DPI）；真实第三方 OpenAI 兼容服务由用户 2026-12-18 手测正常（自动化端到端仍为本地 mock）。
    - 完整 `scripts/check.ps1` → `CHECK OK`；`mem.ps1` 对比 003 基线；空闲销毁后无面板 / msedgewebview2 残留；密钥默认掩码，仅在配置页显隐时可出现在 WebView 内存 / DevTools；仓库、构建产物、日志、历史与配置无密钥。
 
 ## 不做什么
@@ -99,7 +99,7 @@
 
 | # | 验收项 | 预期 | 结果 | 证据 |
 |---|--------|------|------|------|
-| 1 | 流式对话 | 配置后可发送；增量显示；生成中可停止并保留已生成内容；错误可重试且不清空输入 | 通过（本地 mock；真实第三方服务未手测） | 首轮流式增量与停止：`004-stop-streaming.png` / `004-stop-after.png`（interrupted，保留 1496 chars）；隐藏继续生成 60 段：`004-hidden-during-stream.png`（mock 在隐藏期间 `LONG STREAM DONE`）；HTTP 500 错误与重试：`004-chat-error-retry.png`（用户消息保留、错误条 + 重试 + 重新生成）、`004-chat-error-retry-attempt.png`（点重试后日志 `Ai(Regenerate { session_id: "1a287a6c74b443c3" })`，mock 第二次 POST，日志 22→23）；发送前校验失败保留草稿（`frontend/src/store/ai.ts:284-295`）。 |
+| 1 | 流式对话 | 配置后可发送；增量显示；生成中可停止并保留已生成内容；错误可重试且不清空输入 | 通过（本地 mock 自动化；用户 2026-12-18 真实第三方服务手测正常） | 首轮流式增量与停止：`004-stop-streaming.png` / `004-stop-after.png`（interrupted，保留 1496 chars）；隐藏继续生成 60 段：`004-hidden-during-stream.png`（mock 在隐藏期间 `LONG STREAM DONE`）；HTTP 500 错误与重试：`004-chat-error-retry.png`（用户消息保留、错误条 + 重试 + 重新生成）、`004-chat-error-retry-attempt.png`（点重试后日志 `Ai(Regenerate { session_id: "1a287a6c74b443c3" })`，mock 第二次 POST，日志 22→23）；发送前校验失败保留草稿（`frontend/src/store/ai.ts:284-295`）。 |
 | 2 | 密钥安全（Q3 选项 1，D017） | 只存 Windows 凭据管理器；仅 AI 配置页经 Rust 取回用于掩码显示 / 显隐 / 复制；不进仓库 / 日志 / 历史 / 配置，测试与请求仅由 Rust 发往配置的接口；测试失败不回显密钥 | 通过 | 密码框默认圆点；眼睛显示、复制值（过程验证，含明文临时截图已删除）；清除二次确认后 `cmdkey /list` 无 FloatLite，重录后为 `LegacyGeneric:target=FloatLite/AI-API-Key`；`config.json` = `{"base_url":"http://127.0.0.1:8765/v1","model":"mock-model","version":1}` 无 key；重建后日志仅 `ipc: Ai(ConfigSave ... key: Some("[redacted]"))` / `Ai(Send { session_id: None, text_chars: 12 })`；收尾扫描 `%LOCALAPPDATA%\FloatLite` 与仓库非 node_modules/target/.git 文件无测试密钥明文；单测 `request_debug_redacts_secrets_and_prompt`。 |
 | 3 | 测试连接三态 | 进行中 / 成功（模型 · 延迟 · 证书）/ 失败（一句原因 + 重试）且不保存配置 | 通过 | 进行中 `004-config-test-running.png`（8 s 慢 mock，文案「测试中…」）；成功 `004-config-test-success.png`（193 ms）与 `004-config-test-slow-success.png`（2558 ms）；失败 `004-config-test-failure.png`（无监听端口，一句原因 + 动作，无密钥）；测试期间磁盘 `config.json` 保持 8765，`runTest` 不保存配置。 |
 | 4 | 历史 | 跨重启保留；本地搜索不联网；删除 / 清空需确认；只删历史 | 通过 | 重启后历史列表与打开恢复：`004-history-list.png`、`004-history-reopen-after-restart.png`、`004-history-reopen-top.png`（6 条消息含 Markdown 与错误/停止状态）；本地搜索 `004-history-search.png`，搜索前后 mock 日志行数均 21，应用日志 `HistoryList { has_query: true }`；单条删除确认 `004-history-delete-confirm.png`（删后仅余另一 JSON，config / 凭据不变）；清空确认 `004-history-clear-confirm.png`、`004-history-cleared.png`（historyCount=0，config 仍 8765，凭据仍 1 条，日志 `HistoryClear`）。 |
@@ -118,12 +118,12 @@
 - 已完成（004 前置，D018）：`src/app.rs`、`src/core/layout.rs`、`src/core/protocol.rs`、`src/core/ipc.rs`、`src/panel_child.rs`、`src/panel_state.rs`、`src/lib.rs`、`frontend/src/App.vue`。
 
 ## 风险 / 遗留
-1. **真实第三方服务未手测**：端到端仅用本地 mock SSE（请求 / 流式 / 超时 / HTTP 500 / 429 触发器）；用户录入真实密钥后需补一次真实 OpenAI 兼容服务手测（TLS、代理、/models 行为）。
+1. **真实第三方服务（用户已手测）**：自动化端到端使用本地 mock SSE（请求 / 流式 / 超时 / HTTP 500 / 429 触发器）；用户 2026-12-18 录入真实密钥手测真实 OpenAI 兼容服务，结果正常。后续接入其它兼容服务仍需按需验证。
 2. **内存 / D016 复评（D019）**：打开面板仍以 WebView2 为主（约 392–403 MB WS / 153–174 MB Private）；004 需要富文本 / Markdown 渲染，保留 `--panel` 子进程 + 空闲销毁方案，未达 ≤80 MB 初始预算；继续由 ISSUE-0001 跟踪。
 3. **Q3 第 3 问字段未确认**：按默认字段实现；若确认需要官网链接 / 去模型等，见 ISSUE-0008。
 4. **完成后重开空态**：生成中可恢复；生成完成后若面板已空闲销毁，重开不自动回到刚完成会话，结果在历史（ISSUE-0009，open，待后续设计）。
 5. **壳使用后内存观察**：启动空闲 11.05 / 1.67 MB，使用过面板后约 17.09 / 3.44 MB；绝对量仍小，后续可观察是否需要 `EmptyWorkingSet` 或避免常驻大缓冲。
 6. **上下文与费用**：不自动截断可能触发上下文超限；长对话每次请求携带全部历史，费用与延迟随轮数增长，留待后续优化。
 7. **本地历史隐私**：历史按明文 JSON 存本机用户目录；需要更严保护（加密 / 掩码 / 自动清理）时另立决策。
-8. **兼容性**：OpenAI 兼容服务千差万别（base URL 是否含 `/v1`、`/models` 是否存在、错误 JSON 形态、429 `Retry-After`、SSE chunk 边界）；解析与错误映射已按保守方式实现并单测，但真实服务覆盖有限。
+8. **兼容性**：OpenAI 兼容服务千差万别（base URL 是否含 `/v1`、`/models` 是否存在、错误 JSON 形态、429 `Retry-After`、SSE chunk 边界）；解析与错误映射已按保守方式实现并单测，目前至少 1 个真实第三方服务由用户 2026-12-18 手测正常，覆盖仍有限。
 9. **遗留旧问题**：ISSUE-0001（WebView2 内存）、0002（挂起 Private 不回收）、0003（exe RT_ICON）、0004（悬浮球旧视觉）未变；100% DPI 实机缩放（0007）仍未测。
