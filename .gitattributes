@@ -7,3 +7,6 @@
 *.ps1 text eol=crlf
 *.ico binary
 *.png binary
+
+# 设计稿是 002 验收基线文档，不计入 GitHub 语言统计
+frontend/design/** linguist-documentation=true
