@@ -2,7 +2,7 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-当前状态：切片 001（骨架）、002（界面视觉设计）、003（面板架构重构与启动/内存优化）、**004（AI 对话）**、**005（图片附件与截图提问）** 与 **006a（全系统划词）** 已完成，tag `slice-001` / `slice-002` / `slice-003` / `slice-004` / `slice-005` / `slice-006a`。003 把 WebView2 面板迁出常驻壳，改由同 exe 的 `--panel` 子进程承载：热键/点击先显示原生 GDI 快窗（加载 / 失败兜底），再异步接续面板；隐藏时挂起保活，默认 180 s 空闲后彻底销毁子进程；并补齐单实例、启动超时与失败重试/查看日志/退出。2026-12-18 完成 004 前置 ISSUE-0005（页面就绪握手）/ 0006（位置记忆）/ 0007（可缩放与几何持久化，D018），随后完成 **004 AI 对话**：Rust 壳内 OpenAI 兼容流式引擎（WinHTTP + SSE）、Windows 凭据管理器密钥、每会话 JSON 历史与本地搜索、对话 / 历史 / AI 配置三屏、Markdown 安全渲染、停止 / 错误重试 / 重新生成、隐藏或空闲销毁面板后继续生成；密钥不进配置 / 历史 / 日志（Debug 脱敏），仅 AI 配置页经 Rust 取回用于掩码 / 显隐 / 复制（D017）。Q3 第 3 问（配置屏字段）2026-12-18 已确认按默认字段（无官网链接、保留模型，D022）；生成完成且空闲销毁后重开恢复最近完成会话，「新建」后重开保持空态；AI 配置页可按接口地址手动获取模型列表并单选搜索回填（D023）；用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常。2026-12-18 完成 **005 图片附件与截图提问**：输入框「+」三项菜单（上传图片 / 截图提问 / 共享屏幕）；GDI BitBlt 抓屏与 8 把手选区（复制 / 取消 / 确认、Enter / Esc）；待发单图与默认「解释图片 →」；图片附件入历史（JSON image 元数据 + 每会话图片目录）、追问 / 重新生成带 image_url、对话内手动保存图片、删除 / 清空一并清图；读图失败明确报错；悬浮球改为双气泡（D024）；上传 / 保存对话框在 `--panel` 子进程。2026-12-18 005 收尾（ISSUE-0014/0015/0016 已解决）：选区初始手动框选、覆盖窗双缓冲消闪、共享屏幕点击→附件 651 → 329–377 ms（85 tests / `CHECK OK`，证据 `docs/shots/005-wrap-*`；2026-12-18 回归修复缩放预览源 Y 偏移，86 tests / `CHECK OK`，证据 `docs/shots/005-preview-fixed-*`）。旧 005 的 OCR / 一次性翻译 / 截图动作条 / 本地 ASR / 本地 LLM worker 移入 ISSUE-0012/0013（deferred）。2026-12-18 完成 **006a 全系统划词**（tag `slice-006a`，D026）：悬浮球/托盘右键菜单可勾选「划词助手」（默认关闭，`selection.json` 持久化）；仅用 UI Automation 读取选区（不读剪贴板）；选区上方 8 逻辑 px 的无焦点原生工具条（AI 搜索 / 翻译 / 总结 / 复制），单次动作做一次性流式请求（当前主模型、不接搜索 API、不写会话历史、不进面板）；长选区 >8000 字只提示不发送，未配置可「去配置」；文本只留内存、不写日志；103 tests / `CHECK OK`，release 证据 `docs/shots/006a-*.png`。006b（追问 / 进面板 / 写历史）待开；TTS、剪贴板兼容模式、窗口固定记 ISSUE-0018/0019/0020（deferred）。打开面板仍以 WebView2 为主，D019 复评保留方案（ISSUE-0001 open）。后续 007 = 联网搜索 + 上下文轻量显示、008 = 工具调用最小集；不内置免费模型插件，不做终端/PowerShell/代码执行等（D020）。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`；2026-12-18 已修复 ISSUE-0003/0004：exe 文件图标（RT_ICON，9 档）由 `build.rs` 调用 Windows SDK `rc.exe` 嵌入，悬浮球按 002 稿落为松石绿气泡（64 逻辑像素，悬停 / 按下 / 拖动 / 打开五态；005 起为双气泡，D024）。
+当前状态：切片 001（骨架）、002（界面视觉设计）、003（面板架构重构与启动/内存优化）、**004（AI 对话）**、**005（图片附件与截图提问）**、**006a（全系统划词）** 与 **006b（划词追问）** 已完成，tag `slice-001` / `slice-002` / `slice-003` / `slice-004` / `slice-005` / `slice-006a` / `slice-006b`。003 把 WebView2 面板迁出常驻壳，改由同 exe 的 `--panel` 子进程承载：热键/点击先显示原生 GDI 快窗（加载 / 失败兜底），再异步接续面板；隐藏时挂起保活，默认 180 s 空闲后彻底销毁子进程；并补齐单实例、启动超时与失败重试/查看日志/退出。2026-12-18 完成 004 前置 ISSUE-0005（页面就绪握手）/ 0006（位置记忆）/ 0007（可缩放与几何持久化，D018），随后完成 **004 AI 对话**：Rust 壳内 OpenAI 兼容流式引擎（WinHTTP + SSE）、Windows 凭据管理器密钥、每会话 JSON 历史与本地搜索、对话 / 历史 / AI 配置三屏、Markdown 安全渲染、停止 / 错误重试 / 重新生成、隐藏或空闲销毁面板后继续生成；密钥不进配置 / 历史 / 日志（Debug 脱敏），仅 AI 配置页经 Rust 取回用于掩码 / 显隐 / 复制（D017）。Q3 第 3 问（配置屏字段）2026-12-18 已确认按默认字段（无官网链接、保留模型，D022）；生成完成且空闲销毁后重开恢复最近完成会话，「新建」后重开保持空态；AI 配置页可按接口地址手动获取模型列表并单选搜索回填（D023）；用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常。2026-12-18 完成 **005 图片附件与截图提问**：输入框「+」三项菜单（上传图片 / 截图提问 / 共享屏幕）；GDI BitBlt 抓屏与 8 把手选区（复制 / 取消 / 确认、Enter / Esc）；待发单图与默认「解释图片 →」；图片附件入历史（JSON image 元数据 + 每会话图片目录）、追问 / 重新生成带 image_url、对话内手动保存图片、删除 / 清空一并清图；读图失败明确报错；悬浮球改为双气泡（D024）；上传 / 保存对话框在 `--panel` 子进程。2026-12-18 005 收尾（ISSUE-0014/0015/0016 已解决）：选区初始手动框选、覆盖窗双缓冲消闪、共享屏幕点击→附件 651 → 329–377 ms（85 tests / `CHECK OK`，证据 `docs/shots/005-wrap-*`；2026-12-18 回归修复缩放预览源 Y 偏移，86 tests / `CHECK OK`，证据 `docs/shots/005-preview-fixed-*`）。旧 005 的 OCR / 一次性翻译 / 截图动作条 / 本地 ASR / 本地 LLM worker 移入 ISSUE-0012/0013（deferred）。2026-12-18 完成 **006a 全系统划词**（tag `slice-006a`，D026）：悬浮球/托盘右键菜单可勾选「划词助手」（默认关闭，`selection.json` 持久化）；仅用 UI Automation 读取选区（不读剪贴板）；选区上方 8 逻辑 px 的无焦点原生工具条（AI 搜索 / 翻译 / 总结 / 复制），单次动作做一次性流式请求（当前主模型、不接搜索 API、不写会话历史、不进面板）；长选区 >8000 字只提示不发送，未配置可「去配置」；文本只留内存、不写日志；103 tests / `CHECK OK`，release 证据 `docs/shots/006a-*.png`。2026-12-19 完成 **006b 划词追问**（tag `slice-006b`，D028）：工具条增加「追问」，原生无焦点卡片（引用选区 + 多行输入 + Ctrl+Enter 发送），发送后进入面板新建 `origin=selection_ask` 会话并写历史（标题「追问：…」、用户消息 `选中的这段“<选区>”，<问题>`），可继续多轮/重开恢复；历史列表与标题栏显示「划词追问」；未配置先落 AI 配置页；生成中提示先停止不排队；单次动作仍不入历史；选区/问题不读剪贴板、日志无文本；108 tests / `CHECK OK`，VM release 证据 `docs/shots/006b-*.png`。TTS、剪贴板兼容模式、窗口固定、视觉打磨记 ISSUE-0018/0019/0020/0021（deferred）。打开面板仍以 WebView2 为主，D019 复评保留方案（ISSUE-0001 open）。后续 007 = 联网搜索 + 上下文轻量显示、008 = 工具调用最小集；不内置免费模型插件，不做终端/PowerShell/代码执行等（D020）。视觉基线（默认主题瓷白松石）见 `frontend/design/README.md`；2026-12-18 已修复 ISSUE-0003/0004：exe 文件图标（RT_ICON，9 档）由 `build.rs` 调用 Windows SDK `rc.exe` 嵌入，悬浮球按 002 稿落为松石绿气泡（64 逻辑像素，悬停 / 按下 / 拖动 / 打开五态；005 起为双气泡，D024）。
 
 ## 技术栈
 
@@ -63,7 +63,7 @@ Start-Process .\target\release\floatlite.exe
 - **关闭与销毁**：关闭面板后子进程隐藏并挂起（`TrySuspend` + 修剪工作集），默认 180 s（`--panel-idle-seconds`，0..=3600）内重开直接复用；超时或退出时彻底销毁子进程及全部 `msedgewebview2`。WebView2 失败/启动超过 10 s 时快窗显示错误态，可重试、查看日志或退出。
 - **单实例**：再次启动只唤醒已有实例打开面板并退出（不新增悬浮球/第二个热键占用）。
 - **托盘**：左键切换面板，右键菜单（打开面板 / 划词助手（可勾选，默认关闭） / 退出 FloatLite；Win11 可能默认收在溢出区）。
-- **划词助手**：在悬浮球/托盘右键菜单勾选开启（默认关闭，状态写入 `%LOCALAPPDATA%\FloatLite\selection.json`）；开启后在任意应用选中文本、松开鼠标，选区上方 8 逻辑 px 出现无焦点原生工具条（AI 搜索 / 翻译 / 总结 / 复制），Esc 或点击外部收起；单次动作做一次性流式请求（当前主模型，不进历史、不进面板，文本不落盘），复制写剪贴板并显示「已复制」1.5 秒；选区 >8000 字只提示不发送。详见 `frontend/design/screens/selection.html`、`SPEC.md` 与 D026。
+- **划词助手**：在悬浮球/托盘右键菜单勾选开启（默认关闭，状态写入 `%LOCALAPPDATA%\FloatLite\selection.json`）；开启后在任意应用选中文本、松开鼠标，选区上方 8 逻辑 px 出现无焦点原生工具条（AI 搜索 / 翻译 / 总结 / 追问 / 复制），Esc 或点击外部收起；AI 搜索 / 翻译 / 总结 / 复制做一次性流式请求（当前主模型，不进历史、不进面板，文本不落盘），复制写剪贴板并显示「已复制」1.5 秒；选区 >8000 字只提示不发送；「追问」打开追问卡片（引用选区 + 输入问题，问题 ≤2000 字，Ctrl+Enter / 发送按钮确认），发送后面板新建「划词追问」会话并写历史（用户消息 `选中的这段“<选区>”，<问题>`，可继续多轮），未配置先落 AI 配置页，生成中不排队；选区/问题在发送前只留内存、不读剪贴板。详见 `frontend/design/screens/selection.html`、`SPEC.md`、D026 与 D028。
 
 ## 视觉基线（002）
 
@@ -118,9 +118,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 - 下发与隔离：主机 `python -m http.server 8123 --directory target\release` 供 guest 下载 `floatlite.exe` 到 `C:\FloatLiteTest\floatlite.exe`；测试数据在 guest 的 `%LOCALAPPDATA%\FloatLite`（真实 AI 配置 + 凭据按 D025）。helper：`D:\VMs\Win11-FloatLite\serve-env.ps1`（密钥不打印、不落仓库 / 日志）。
 - 主机历史验收数据保留在下方“实测数据”中；新验收请注明环境（VM / 分辨率 / DPI）。
 
-## 实测数据（主机 2560×1600 @144 DPI，历史记录）
+## 实测数据（按环境标注；006b 起为 Windows 11 虚拟机，006a 及更早为主机历史记录）
 
-### 006a（2026-12-18，release，隔离实例 `%TEMP%\FloatLite-test-006a`，真实配置 + Windows 凭据）
+### 006b（2026-12-19，release，Windows 11 VM 2258×1360@96 DPI，guest `%LOCALAPPDATA%\FloatLite`，真实配置 + Windows 凭据）
+
+- 内存（仅 floatlite 与 `--webview-exe-name=floatlite` 的 msedgewebview2）：空闲壳 1 进程 WS 12.09 / Private 1.90 MB；划词工具条 20.55 / 2.95 MB；追问卡打开 20.88 / 2.87 MB；打开面板（7 进程）323.57 / 95.62 MB（面板子进程 + WebView2 的 VM 数据，不直接对比主机历史）。
+- 功能验收：记事本拖选 → 5 按钮工具条（AI 搜索 / 翻译 / 总结 / 追问 / 复制）；「追问」卡不抢焦点（前台仍 Notepad）；输入「这句话是什么意思？」Ctrl+Enter 发送 → 面板流式回答；历史 `origin=selection_ask`、标题「追问：这句话是什么意思？」、用户消息 `选中的这段“<选区>”，<问题>`；继续追问「请再简短一点」得多轮（`messages=4`）；历史徽标「划词追问」与标题栏来源；隐藏/显示面板恢复会话；单次「AI 搜索」不入历史；剪贴板哨兵 `SENTINEL-006B-DO-NOT-TOUCH` 发送前后不变；未配置落 AI 配置页且无 history；生成中发送仅 `selection: ask dispatched`、无 `Ai(Ask)`、不新建会话；日志无选区/问题/结果文本。
+- 门禁：完整 `scripts/check.ps1` → **108 tests passed** / `CHECK OK`；证据 `docs/shots/006b-*.png` 与 `SPEC.md` 验收记录。
+
+### 006a（2026-12-18，主机 2560×1600@144 DPI，release，隔离实例 `%TEMP%\FloatLite-test-006a`，真实配置 + Windows 凭据）
 
 - 空闲壳（启用划词、无面板）：1 进程、`webview2=0`，WorkingSet **21.59 MB** / PrivateBytes **3.07 MB**；005 空闲为 11.53 / 1.71 MB，升高归因于 UIAutomation 与钩子/选区模块加载（观察项）。
 - 划词工具条显示：WorkingSet 21.61 MB / PrivateBytes 3.09 MB；结果卡打开：27.79 / 4.30 MB（另一次 27.29 / 4.63 MB）。
@@ -145,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 - 热键 → 面板可见：1.3–2.0 s（4 次）。
 - 2026-12-16 复测热键 → 面板可见：997.6 / 1217.5 / 1248.1 / 1183.7 / 1126.7 ms（中位数 1183.7 ms）；`-Direct` 模式 1886.3 / 1832.4 ms。仍超 150 ms 预算。
 
-**已知缺口 / 遗留**：2026-12-18 已修复并删除 ISSUE-0005（面板卡加载）/ 0006（位置记忆）/ 0007（可缩放，最小 360×480 逻辑、最大工作区），记录见 `LOG.md` 与 D018。004 已完成 AI 对话核心闭环（74 个单测，`CHECK OK`），实机以本地 mock SSE 验收；用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常。Q3 第 3 问（配置屏字段）已确认按默认字段（D022）；生成完成且面板空闲销毁后重开已恢复最近完成会话，「新建」后重开保持空态；AI 配置页已支持手动获取模型列表并单选搜索回填（D023，证据 `docs/shots/0010-model-*`、`0009-*`）。**005 已完成图片附件与截图提问**（含 2026-12-18 收尾：手动框选、双缓冲、共享屏幕提速；回归修复选区缩放预览源 Y 偏移；86 个单测，`CHECK OK`；真机 release 证据 `docs/shots/005-*.png`、`005-wrap-*`、`005-preview-fixed-*`），实测空闲壳 WS 11.53 / Private 1.71 MB、面板全量 8 进程 WS 483.89 / Private 238.42 MB、共享屏幕截图后 WS 422.92 / Private 251.74 MB；旧 005 的 OCR / 一次性翻译 / 截图动作条与本地 ASR / LLM worker 转 ISSUE-0012/0013（deferred）。D020（2026-12-18）记录方向确认与后续排期，新增 ISSUE-0011（通用符号计算按需 worker 未决，deferred）。003 已解决启动延迟（快窗 ≤150 ms，实测中位 2.5–12.6 ms）、关闭后宿主私有提交残留（WebView2 已移出壳）与单实例；但面板打开期间内存仍以 WebView2 为主（004 实测全量 8 进程 WS 391.99–402.83 MB / Private 152.69–173.69 MB），未达到 ≤80 MB 的初始预算。D019 复评保留 WebView2 面板子进程方案（空闲超时彻底销毁），暂不切纯 Rust 原生 UI。挂起只修剪工作集、Private 不回落，用户 2026-12-18 确认接受现状（D022，ISSUE-0002 关闭）。2026-12-18 已修复 ISSUE-0003（exe 文件图标 RT_ICON）与 ISSUE-0004（悬浮球 002 视觉）并删除对应问题文件（证据见 `docs/shots/issue-0003-*`、`issue-0004-*` 与 `LOG.md`）；多显示器、托盘溢出引导未做；桌面快捷方式仍无，005 未新建。**006a 已完成**（103 个单测，`CHECK OK`，release 证据 `docs/shots/006a-*.png`）：启用划词后空闲内存升至 WS 21.59 / Private 3.07 MB（UIAutomation / 钩子加载，观察项）；仅实测记事本/Edge UIA，Office / VS Code / 终端等未测（ISSUE-0019 deferred）；TTS、窗口固定 deferred（ISSUE-0018/0020）；006b（追问 / 进面板 / 写历史）待开。
+**已知缺口 / 遗留**：2026-12-18 已修复并删除 ISSUE-0005（面板卡加载）/ 0006（位置记忆）/ 0007（可缩放，最小 360×480 逻辑、最大工作区），记录见 `LOG.md` 与 D018。004 已完成 AI 对话核心闭环（74 个单测，`CHECK OK`），实机以本地 mock SSE 验收；用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常。Q3 第 3 问（配置屏字段）已确认按默认字段（D022）；生成完成且面板空闲销毁后重开已恢复最近完成会话，「新建」后重开保持空态；AI 配置页已支持手动获取模型列表并单选搜索回填（D023，证据 `docs/shots/0010-model-*`、`0009-*`）。**005 已完成图片附件与截图提问**（含 2026-12-18 收尾：手动框选、双缓冲、共享屏幕提速；回归修复选区缩放预览源 Y 偏移；86 个单测，`CHECK OK`；真机 release 证据 `docs/shots/005-*.png`、`005-wrap-*`、`005-preview-fixed-*`），实测空闲壳 WS 11.53 / Private 1.71 MB、面板全量 8 进程 WS 483.89 / Private 238.42 MB、共享屏幕截图后 WS 422.92 / Private 251.74 MB；旧 005 的 OCR / 一次性翻译 / 截图动作条与本地 ASR / LLM worker 转 ISSUE-0012/0013（deferred）。D020（2026-12-18）记录方向确认与后续排期，新增 ISSUE-0011（通用符号计算按需 worker 未决，deferred）。003 已解决启动延迟（快窗 ≤150 ms，实测中位 2.5–12.6 ms）、关闭后宿主私有提交残留（WebView2 已移出壳）与单实例；但面板打开期间内存仍以 WebView2 为主（004 实测全量 8 进程 WS 391.99–402.83 MB / Private 152.69–173.69 MB），未达到 ≤80 MB 的初始预算。D019 复评保留 WebView2 面板子进程方案（空闲超时彻底销毁），暂不切纯 Rust 原生 UI。挂起只修剪工作集、Private 不回落，用户 2026-12-18 确认接受现状（D022，ISSUE-0002 关闭）。2026-12-18 已修复 ISSUE-0003（exe 文件图标 RT_ICON）与 ISSUE-0004（悬浮球 002 视觉）并删除对应问题文件（证据见 `docs/shots/issue-0003-*`、`issue-0004-*` 与 `LOG.md`）；多显示器、托盘溢出引导未做；桌面快捷方式仍无，005 未新建。**006a 已完成**（103 个单测，`CHECK OK`，release 证据 `docs/shots/006a-*.png`）：启用划词后空闲内存升至 WS 21.59 / Private 3.07 MB（UIAutomation / 钩子加载，观察项）；仅实测记事本/Edge UIA，Office / VS Code / 终端等未测（ISSUE-0019 deferred）；TTS、窗口固定、视觉打磨 deferred（ISSUE-0018/0020/0021）。**006b 已完成**（108 个单测，`CHECK OK`，VM release 证据 `docs/shots/006b-*.png`）：追问卡片、进面板写 `origin=selection_ask` 会话、多轮/重开恢复、历史徽标、未配置落配置页、生成中不排队、剪贴板哨兵与日志无文本均实测；VM 内存空闲 12.09/1.90 MB、工具条 20.55/2.95、追问卡 20.88/2.87、面板 7 进程 323.57/95.62 MB。
 
 ## 文档怎么读
 
@@ -166,16 +172,16 @@ floatlite/
 │   ├── panel_child.rs   --panel 子进程：独立窗口、WebView2 生命周期、自定义协议、挂起
 │   ├── panel_state.rs   面板位置/尺寸持久化（panel.json）
 │   ├── ai/              AI 引擎：config / http / sse / credentials / history / engine / protocol
-│   ├── selection/       划词助手：selection.json 开关 / UIA 选区捕获 / 一次性 AI 请求
+│   ├── selection/       划词助手：selection.json 开关 / UIA 选区捕获 / 追问卡控制器 / 一次性 AI 请求
 │   ├── core/            纯函数：geometry / layout / ipc / protocol / selection（带单元测试）
 │   ├── platform/        Win32 包装：win / tray
-│   └── ui/              orb（悬浮球）/ quick（原生快窗 QW-1/QW-3）/ selection（划词工具条 / 结果窗）
+│   └── ui/              orb（悬浮球）/ quick（原生快窗 QW-1/QW-3）/ selection（划词工具条 / 结果窗 / 追问卡）
 ├── frontend/            Vue + Vite 面板（单文件产物）
 │   └── design/          002 视觉基线静态稿、tokens、原生层规范、补充展示板与 README
 ├── assets/icon.ico      内嵌图标（scripts/gen_icon.py 生成）
 ├── scripts/             check.ps1 / mem.ps1 / latency.ps1 / test-launch.ps1 / gen_icon.py
-├── docs/shots/          001–006a 验收截图（含 004 前置、0003/0004 修复、005 收尾与回归、006a 划词）
-├── docs/issues/         未解决问题与 bug 台账（当前 0001/0011/0012/0013/0017/0018/0019/0020）
+├── docs/shots/          001–006b 验收截图（含 004 前置、0003/0004 修复、005 收尾与回归、006a 划词、006b 追问）
+├── docs/issues/         未解决问题与 bug 台账（当前 0001/0011/0012/0013/0017/0018/0019/0020/0021）
 ├── docs/decision-log.md
 ├── Cargo.toml / Cargo.lock / build.rs
 └── AGENTS.md / SPEC.md / SLICES.md / LOG.md / README.md / TROUBLESHOOTING.md / DEV.md

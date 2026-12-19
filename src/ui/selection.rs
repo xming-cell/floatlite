@@ -10,18 +10,21 @@ use windows::Win32::Graphics::Gdi::{
     Arc, BeginPaint, BitBlt, CombineRgn, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW,
     CreatePen, CreatePolygonRgn, CreateRoundRectRgn, CreateSolidBrush, DeleteDC, DeleteObject,
     DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject, GetTextExtentExPointW, GetTextMetricsW,
-    InvalidateRect, LineTo, MoveToEx, Polygon, RoundRect, SelectObject, SetBkMode, SetTextColor,
-    SetWindowRgn, ALTERNATE, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DT_CALCRECT,
-    DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
-    HBRUSH, HDC, HFONT, HGDIOBJ, HPEN, NULL_BRUSH, NULL_PEN, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
-    PS_SOLID, RGN_OR, SRCCOPY, TEXTMETRICW, TRANSPARENT,
+    InvalidateRect, LineTo, MoveToEx, Polygon, RoundRect, SelectObject, SetBkColor, SetBkMode,
+    SetTextColor, SetWindowRgn, ALTERNATE, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
+    DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER,
+    DT_WORDBREAK, HBRUSH, HDC, HFONT, HGDIOBJ, HPEN, NULL_BRUSH, NULL_PEN, OUT_DEFAULT_PRECIS,
+    PAINTSTRUCT, PS_SOLID, RGN_OR, SRCCOPY, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WindowFromPoint,
-    GWL_EXSTYLE, HICON, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SW_HIDE,
-    SW_SHOWNOACTIVATE, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_PAINT,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, IsChild, IsWindow, SendMessageW,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
+    SetWindowTextW, ShowWindow, WindowFromPoint, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN,
+    GWL_EXSTYLE, HICON, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SW_HIDE, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CTLCOLOREDIT, WM_ERASEBKGND,
+    WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_PAINT, WM_SETFONT, WS_CHILD, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
 use crate::core::layout::{scale, Rect};
@@ -43,6 +46,7 @@ const DANGER_INK: COLORREF = COLORREF(0x23358E);
 const WARN: COLORREF = COLORREF(0x166FA9);
 const SUCCESS: COLORREF = COLORREF(0x5B8A1F);
 const TITLE: COLORREF = COLORREF(0x20231B);
+const EM_SETCUEBANNER: u32 = 0x1501;
 
 #[derive(Clone)]
 pub(crate) enum ToolbarMode {
@@ -187,14 +191,33 @@ struct ResultState {
     link: Option<SelectionResultClick>,
 }
 
+struct AskState {
+    hwnd: HWND,
+    edit: HWND,
+    dpi: u32,
+    gdi: Option<Gdi>,
+    preview: String,
+    preview_layout: Option<BodyLayout>,
+    error: Option<String>,
+    send_rect: RECT,
+    prev_foreground: HWND,
+    visible: bool,
+}
+
 thread_local! {
     static TOOLBAR: RefCell<Option<ToolbarState>> = const { RefCell::new(None) };
     static RESULT: RefCell<Option<ResultState>> = const { RefCell::new(None) };
+    static ASK: RefCell<Option<AskState>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn ask_is_visible() -> bool {
+    ASK.with(|cell| cell.borrow().as_ref().is_some_and(|state| state.visible))
 }
 
 pub(crate) struct SelectionUi {
     toolbar_hwnd: HWND,
     result_hwnd: HWND,
+    ask_hwnd: HWND,
     alive: bool,
 }
 
@@ -213,8 +236,16 @@ impl SelectionUi {
                 HICON(ptr::null_mut()),
                 hinstance,
             )?;
+            win::register_class(
+                "FloatLiteSelectionAsk",
+                Some(ask_wndproc),
+                HICON(ptr::null_mut()),
+                hinstance,
+            )?;
             let toolbar_hwnd = create_window(hinstance, "FloatLiteSelectionToolbar")?;
             let result_hwnd = create_window(hinstance, "FloatLiteSelectionResult")?;
+            let ask_hwnd = create_ask_window(hinstance)?;
+            let edit = create_ask_edit(hinstance, ask_hwnd)?;
             TOOLBAR.with(|cell| {
                 *cell.borrow_mut() = Some(ToolbarState {
                     hwnd: toolbar_hwnd,
@@ -240,9 +271,24 @@ impl SelectionUi {
                     link: None,
                 });
             });
+            ASK.with(|cell| {
+                *cell.borrow_mut() = Some(AskState {
+                    hwnd: ask_hwnd,
+                    edit,
+                    dpi: 96,
+                    gdi: None,
+                    preview: String::new(),
+                    preview_layout: None,
+                    error: None,
+                    send_rect: RECT::default(),
+                    prev_foreground: HWND(ptr::null_mut()),
+                    visible: false,
+                });
+            });
             Ok(Self {
                 toolbar_hwnd,
                 result_hwnd,
+                ask_hwnd,
                 alive: true,
             })
         }
@@ -352,9 +398,150 @@ impl SelectionUi {
         });
     }
 
+    pub(crate) fn show_ask(&mut self, rect: Rect, dpi: u32, preview: &str, error: Option<&str>) {
+        if !self.alive {
+            return;
+        }
+        let width = (rect.right - rect.left).max(1);
+        let height = (rect.bottom - rect.top).max(1);
+        let pad = scale(dpi, 16);
+        let edit_rect = RECT {
+            left: pad + 2,
+            top: scale(dpi, 96) + 2,
+            right: width - pad - 2,
+            bottom: scale(dpi, 142) - 2,
+        };
+        let button_w = scale(dpi, 64);
+        let button_h = scale(dpi, 26);
+        let send_rect = RECT {
+            left: width - pad - button_w,
+            top: scale(dpi, 160),
+            right: width - pad,
+            bottom: scale(dpi, 160) + button_h,
+        };
+        ASK.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let Some(state) = borrow.as_mut() else {
+                return;
+            };
+            let first_show = !state.visible;
+            if first_show {
+                unsafe {
+                    let fg = GetForegroundWindow();
+                    state.prev_foreground = if fg == state.hwnd {
+                        HWND(ptr::null_mut())
+                    } else {
+                        fg
+                    };
+                    let empty = win::wide("");
+                    let _ = SetWindowTextW(state.edit, PCWSTR(empty.as_ptr()));
+                }
+            }
+            ensure_ask_gdi(state, dpi);
+            state.dpi = dpi;
+            state.preview = preview.to_string();
+            state.preview_layout = None;
+            state.error = error.map(str::to_string);
+            state.send_rect = send_rect;
+            if let Some(gdi) = state.gdi.as_ref() {
+                unsafe {
+                    SendMessageW(
+                        state.edit,
+                        WM_SETFONT,
+                        Some(WPARAM(gdi.fonts.body.0 as usize)),
+                        Some(LPARAM(1)),
+                    );
+                }
+            }
+            state.visible = true;
+            unsafe {
+                let _ = SetWindowPos(
+                    state.edit,
+                    None,
+                    edit_rect.left,
+                    edit_rect.top,
+                    (edit_rect.right - edit_rect.left).max(1),
+                    (edit_rect.bottom - edit_rect.top).max(1),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        });
+        unsafe {
+            let _ = SetWindowPos(
+                self.ask_hwnd,
+                Some(HWND_TOPMOST),
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SWP_NOACTIVATE,
+            );
+            apply_ask_region(self.ask_hwnd, width, height, dpi);
+            let _ = ShowWindow(self.ask_hwnd, SW_SHOWNOACTIVATE);
+            let _ = InvalidateRect(Some(self.ask_hwnd), None, false);
+        }
+    }
+
+    pub(crate) fn hide_ask(&mut self) {
+        if !self.alive {
+            return;
+        }
+        let mut restore = None;
+        ASK.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let Some(state) = borrow.as_mut() else {
+                return;
+            };
+            if !state.visible {
+                return;
+            }
+            unsafe {
+                let fg = GetForegroundWindow();
+                let ours =
+                    fg == state.hwnd || (!fg.0.is_null() && IsChild(state.hwnd, fg).as_bool());
+                if ours
+                    && !state.prev_foreground.0.is_null()
+                    && IsWindow(Some(state.prev_foreground)).as_bool()
+                {
+                    restore = Some(state.prev_foreground);
+                }
+                let empty = win::wide("");
+                let _ = SetWindowTextW(state.edit, PCWSTR(empty.as_ptr()));
+                let _ = ShowWindow(state.hwnd, SW_HIDE);
+            }
+            state.visible = false;
+            state.preview.clear();
+            state.preview_layout = None;
+            state.error = None;
+            state.send_rect = RECT::default();
+            state.prev_foreground = HWND(ptr::null_mut());
+            release_gdi(&mut state.gdi);
+        });
+        if let Some(prev) = restore {
+            unsafe {
+                let _ = SetForegroundWindow(prev);
+            }
+        }
+    }
+
+    /// 读取追问输入框文本（调用方立即销毁/隐藏后不再保留）。
+    pub(crate) fn ask_text(&self) -> Option<String> {
+        if !self.alive {
+            return None;
+        }
+        let edit = ASK.with(|cell| cell.borrow().as_ref().map(|state| state.edit))?;
+        unsafe {
+            let len = GetWindowTextLengthW(edit).max(0) as usize;
+            let mut buffer = vec![0u16; len + 1];
+            let copied = GetWindowTextW(edit, &mut buffer[..len + 1]).max(0) as usize;
+            Some(String::from_utf16_lossy(&buffer[..copied.min(len)]))
+        }
+    }
+
     pub(crate) fn hide_all(&mut self) {
         self.hide_toolbar();
         self.hide_result();
+        self.hide_ask();
     }
 
     pub(crate) fn contains_point(&self, point: POINT) -> bool {
@@ -362,7 +549,16 @@ impl SelectionUi {
             return false;
         }
         let hit = unsafe { WindowFromPoint(point) };
-        hit == self.toolbar_hwnd || hit == self.result_hwnd
+        if hit == self.toolbar_hwnd || hit == self.result_hwnd {
+            return true;
+        }
+        ASK.with(|cell| {
+            cell.borrow().as_ref().is_some_and(|state| {
+                state.visible
+                    && (hit == state.hwnd
+                        || (!hit.0.is_null() && unsafe { IsChild(state.hwnd, hit).as_bool() }))
+            })
+        })
     }
 
     pub(crate) fn tick(&mut self) {
@@ -411,6 +607,7 @@ impl SelectionUi {
         self.alive = false;
         let toolbar = TOOLBAR.with(|cell| cell.borrow_mut().take());
         let result = RESULT.with(|cell| cell.borrow_mut().take());
+        let ask = ASK.with(|cell| cell.borrow_mut().take());
         if let Some(mut state) = toolbar {
             unsafe {
                 let _ = DestroyWindow(state.hwnd);
@@ -418,6 +615,12 @@ impl SelectionUi {
             release_gdi(&mut state.gdi);
         }
         if let Some(mut state) = result {
+            unsafe {
+                let _ = DestroyWindow(state.hwnd);
+            }
+            release_gdi(&mut state.gdi);
+        }
+        if let Some(mut state) = ask {
             unsafe {
                 let _ = DestroyWindow(state.hwnd);
             }
@@ -456,6 +659,61 @@ unsafe fn create_window(hinstance: HINSTANCE, class_name: &str) -> Result<HWND, 
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
     let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 246, LWA_ALPHA);
     Ok(hwnd)
+}
+
+unsafe fn create_ask_window(hinstance: HINSTANCE) -> Result<HWND, String> {
+    let class = win::wide("FloatLiteSelectionAsk");
+    let title = win::wide("FloatLite");
+    CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        PCWSTR(class.as_ptr()),
+        PCWSTR(title.as_ptr()),
+        WS_POPUP,
+        0,
+        0,
+        16,
+        16,
+        None,
+        None,
+        Some(hinstance),
+        None,
+    )
+    .map_err(|err| format!("创建追问窗口失败：{err}"))
+}
+
+unsafe fn create_ask_edit(hinstance: HINSTANCE, parent: HWND) -> Result<HWND, String> {
+    let class = win::wide("EDIT");
+    let empty = win::wide("");
+    let style = WINDOW_STYLE(
+        WS_CHILD.0
+            | WS_VISIBLE.0
+            | ES_MULTILINE as u32
+            | ES_AUTOVSCROLL as u32
+            | ES_WANTRETURN as u32,
+    );
+    let edit = CreateWindowExW(
+        WINDOW_EX_STYLE(0),
+        PCWSTR(class.as_ptr()),
+        PCWSTR(empty.as_ptr()),
+        style,
+        0,
+        0,
+        10,
+        10,
+        Some(parent),
+        None,
+        Some(hinstance),
+        None,
+    )
+    .map_err(|err| format!("创建追问输入框失败：{err}"))?;
+    let placeholder = win::wide("就这段内容继续追问…");
+    SendMessageW(
+        edit,
+        EM_SETCUEBANNER,
+        Some(WPARAM(1)),
+        Some(LPARAM(placeholder.as_ptr() as isize)),
+    );
+    Ok(edit)
 }
 
 unsafe extern "system" fn toolbar_wndproc(
@@ -557,6 +815,51 @@ unsafe extern "system" fn result_wndproc(
     }
 }
 
+unsafe extern "system" fn ask_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            paint_ask(hwnd);
+            LRESULT(0)
+        }
+        WM_CTLCOLOREDIT => {
+            let hdc = HDC(wparam.0 as *mut std::ffi::c_void);
+            let brush = ASK.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|state| state.gdi.as_ref())
+                    .map(|gdi| gdi.brushes.surface.0 as isize)
+            });
+            match brush {
+                Some(brush) => {
+                    let _ = SetBkColor(hdc, SURFACE);
+                    LRESULT(brush)
+                }
+                None => DefWindowProcW(hwnd, msg, wparam, lparam),
+            }
+        }
+        WM_LBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let hit = ASK.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .is_some_and(|state| contains(&state.send_rect, x, y))
+            });
+            if hit {
+                push_event(Event::SelectionAskSubmit);
+            }
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
 fn ensure_toolbar_gdi(state: &mut ToolbarState, dpi: u32) {
     if state.gdi.is_some() && state.dpi == dpi {
         return;
@@ -566,6 +869,14 @@ fn ensure_toolbar_gdi(state: &mut ToolbarState, dpi: u32) {
 }
 
 fn ensure_result_gdi(state: &mut ResultState, dpi: u32) {
+    if state.gdi.is_some() && state.dpi == dpi {
+        return;
+    }
+    release_gdi(&mut state.gdi);
+    state.gdi = Some(build_gdi(dpi));
+}
+
+fn ensure_ask_gdi(state: &mut AskState, dpi: u32) {
     if state.gdi.is_some() && state.dpi == dpi {
         return;
     }
@@ -812,6 +1123,25 @@ unsafe fn draw_toolbar_icon(hdc: HDC, button: ToolbarButton, x: i32, y: i32, s: 
             draw_line(hdc, pen, x + 1, y + s / 2, x + s - 1, y + s / 2);
             draw_line(hdc, pen, x + 1, y + s * 7 / 10, x + s - 4, y + s * 7 / 10);
         }
+        ToolbarButton::Ask => {
+            let left = x + 1;
+            let top = y + s / 6;
+            let right = x + s - 1;
+            let bottom = y + s * 7 / 10;
+            draw_line(hdc, pen, left, top, right, top);
+            draw_line(hdc, pen, right, top, right, bottom);
+            draw_line(hdc, pen, right, bottom, left + s / 3, bottom);
+            draw_line(hdc, pen, left + s / 3, bottom, left, y + s * 9 / 10);
+            draw_line(hdc, pen, left, y + s * 9 / 10, left, top);
+            draw_line(
+                hdc,
+                pen,
+                x + s / 3,
+                y + s * 12 / 20,
+                x + s * 7 / 10,
+                y + s * 12 / 20,
+            );
+        }
         ToolbarButton::Copy => {
             stroke_rect(
                 hdc,
@@ -943,14 +1273,14 @@ unsafe fn paint_toolbar_inner(
     match mode {
         ToolbarMode::Normal => {
             let rects = crate::core::selection::button_rects(dpi);
-            let mut copy_left = 0;
+            let mut ask_left = 0;
             let mut summarize_right = 0;
             for (button, rect) in &rects {
                 if *button == ToolbarButton::Summarize {
                     summarize_right = rect.right;
                 }
-                if *button == ToolbarButton::Copy {
-                    copy_left = rect.left;
+                if *button == ToolbarButton::Ask {
+                    ask_left = rect.left;
                 }
                 let accent = *button == ToolbarButton::AiSearch;
                 let color = if accent { ACCENT } else { TEXT };
@@ -981,8 +1311,8 @@ unsafe fn paint_toolbar_inner(
                     DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
                 );
             }
-            if copy_left > 0 && summarize_right > 0 {
-                let sep_x = (summarize_right + copy_left) / 2;
+            if ask_left > 0 && summarize_right > 0 {
+                let sep_x = (summarize_right + ask_left) / 2;
                 let half_h = scale(dpi, 8);
                 draw_line(
                     hdc,
@@ -1097,6 +1427,193 @@ unsafe fn paint_toolbar_inner(
             );
         }
     }
+}
+
+unsafe fn paint_ask(hwnd: HWND) {
+    let mut ps = PAINTSTRUCT::default();
+    let hdc = BeginPaint(hwnd, &mut ps);
+    let mut client = RECT::default();
+    let _ = GetClientRect(hwnd, &mut client);
+    let width = client.right.max(1);
+    let height = client.bottom.max(1);
+    ASK.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let Some(state) = borrow.as_mut() else {
+            return;
+        };
+        let dpi = state.dpi;
+        ensure_ask_gdi(state, dpi);
+        let pad = scale(dpi, 16);
+        let preview_width = (width - pad * 2 - scale(dpi, 20)).max(1);
+        if state.preview_layout.is_none() {
+            let computed = state.gdi.as_ref().map(|gdi| {
+                let text = format!("引用选中内容：{}", state.preview);
+                build_layout(hdc, gdi, &text, preview_width, dpi)
+            });
+            state.preview_layout = computed;
+        }
+        let Some(gdi) = state.gdi.as_ref() else {
+            return;
+        };
+        let mem = CreateCompatibleDC(Some(hdc));
+        let bitmap = CreateCompatibleBitmap(hdc, width, height);
+        let old_bmp = SelectObject(mem, HGDIOBJ(bitmap.0));
+        fill_rect(
+            mem,
+            RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            },
+            gdi.brushes.surface,
+        );
+        draw_round(
+            mem,
+            RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            },
+            scale(dpi, 14),
+            gdi.brushes.surface,
+            Some(gdi.pens.border),
+        );
+        draw_text(
+            mem,
+            gdi.fonts.title,
+            TITLE,
+            "追问",
+            RECT {
+                left: pad,
+                top: scale(dpi, 10),
+                right: width - pad,
+                bottom: scale(dpi, 32),
+            },
+            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+        );
+        let badge = "计入历史";
+        let badge_w = text_width(mem, gdi.fonts.small, badge) + scale(dpi, 16);
+        let badge_h = scale(dpi, 20);
+        let badge_rect = RECT {
+            left: width - pad - badge_w,
+            top: scale(dpi, 14),
+            right: width - pad,
+            bottom: scale(dpi, 14) + badge_h,
+        };
+        draw_round(mem, badge_rect, badge_h / 2, gdi.brushes.surface3, None);
+        draw_text(
+            mem,
+            gdi.fonts.small,
+            MUTED,
+            badge,
+            badge_rect,
+            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+        );
+        let preview_top = scale(dpi, 36);
+        let preview_bottom = scale(dpi, 90);
+        draw_round(
+            mem,
+            RECT {
+                left: pad,
+                top: preview_top,
+                right: width - pad,
+                bottom: preview_bottom,
+            },
+            scale(dpi, 8),
+            gdi.brushes.surface3,
+            None,
+        );
+        if let Some(layout) = state.preview_layout.as_ref() {
+            let line_height = layout.line_height.max(1);
+            let max_lines =
+                ((preview_bottom - preview_top - scale(dpi, 12)) / line_height).max(1) as usize;
+            let text_left = pad + scale(dpi, 10);
+            let text_top = preview_top + scale(dpi, 6);
+            for (index, (start, end)) in layout.lines.iter().take(max_lines).enumerate() {
+                let mut line = String::from_utf16_lossy(&layout.utf16[*start..*end]);
+                if index + 1 == max_lines && layout.lines.len() > max_lines {
+                    line.push('…');
+                }
+                let y = text_top + index as i32 * line_height;
+                draw_text(
+                    mem,
+                    gdi.fonts.body,
+                    MUTED,
+                    &line,
+                    RECT {
+                        left: text_left,
+                        top: y,
+                        right: width - pad - scale(dpi, 10),
+                        bottom: y + line_height,
+                    },
+                    DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+                );
+            }
+        }
+        draw_round(
+            mem,
+            RECT {
+                left: pad,
+                top: scale(dpi, 96),
+                right: width - pad,
+                bottom: scale(dpi, 142),
+            },
+            scale(dpi, 8),
+            gdi.brushes.surface,
+            Some(gdi.pens.border),
+        );
+        let (feedback, color) = match state.error.as_deref() {
+            Some(error) => (error, DANGER_INK),
+            None => ("原文引用会一并带入面板", MUTED),
+        };
+        draw_text(
+            mem,
+            gdi.fonts.small,
+            color,
+            feedback,
+            RECT {
+                left: pad,
+                top: scale(dpi, 144),
+                right: width - pad,
+                bottom: scale(dpi, 160),
+            },
+            DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+        let send = state.send_rect;
+        if send.right > send.left {
+            draw_round(mem, send, scale(dpi, 8), gdi.brushes.accent, None);
+            draw_text(
+                mem,
+                gdi.fonts.tool,
+                SURFACE,
+                "发送",
+                send,
+                DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+            );
+            let hint = "Ctrl ↵ 发送";
+            let hint_w = text_width(mem, gdi.fonts.small, hint);
+            draw_text(
+                mem,
+                gdi.fonts.small,
+                MUTED,
+                hint,
+                RECT {
+                    left: send.left - hint_w - scale(dpi, 10),
+                    top: send.top,
+                    right: send.left - scale(dpi, 8),
+                    bottom: send.bottom,
+                },
+                DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX,
+            );
+        }
+        let _ = BitBlt(hdc, 0, 0, width, height, Some(mem), 0, 0, SRCCOPY);
+        SelectObject(mem, old_bmp);
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+        let _ = DeleteDC(mem);
+    });
+    let _ = EndPaint(hwnd, &ps);
 }
 
 unsafe fn paint_result(hwnd: HWND) {
@@ -1563,6 +2080,23 @@ fn apply_toolbar_region(hwnd: HWND, width: i32, height: i32, dpi: u32) {
 }
 
 fn apply_result_region(hwnd: HWND, width: i32, height: i32, dpi: u32) {
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    unsafe {
+        let radius = scale(dpi, 14);
+        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+        if region.0.is_null() {
+            return;
+        }
+        let result = SetWindowRgn(hwnd, Some(region), true);
+        if result == 0 {
+            let _ = DeleteObject(HGDIOBJ(region.0));
+        }
+    }
+}
+
+fn apply_ask_region(hwnd: HWND, width: i32, height: i32, dpi: u32) {
     if width <= 0 || height <= 0 {
         return;
     }

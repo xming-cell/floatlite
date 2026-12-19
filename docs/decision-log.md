@@ -314,3 +314,20 @@
 - 代价 / 约束：guest 需运行且主机代理 / 桥接进程需存活；guest 分辨率 2258×1360@96 DPI 与主机历史环境（2560×1600@150%）不同，布局类验收不能混用数据；guest 外网依赖主机代理；helper 脚本目前在 `D:\VMs`，不在仓库；真实请求消耗额度（D025）。
 - 落点：README「测试环境（默认虚拟机）」、AGENTS 硬规则与当前状态、`DEV.md` §7；ISSUE-0021。
 - 重审触发：用户要求在主机测试；更换虚拟机 / 网络 / 桥接；helper 脚本需纳入仓库；guest 无法访问测试服务。
+
+## D028 · 006b 追问卡片与进面板写历史的实现取舍与验收
+
+- 日期：2026-12-19
+- 来源：SLICES 006b / D015 / D020 / D026（用户 2026-12-18 决策，m00039）与 `frontend/design/screens/selection.html` SEL-2/SEL-4/SEL-5；本轮实现与 VM 验收。
+- 决定：
+  1. **工具条与追问卡**：工具条 5 按钮 `AI 搜索 / 翻译 / 总结 / 追问 / 复制`，分隔条在「总结」与「追问」之间。追问卡为独立原生窗口类 `FloatLiteSelectionAsk`（`WS_EX_TOPMOST | WS_EX_TOOLWINDOW`，`WS_POPUP`，GDI 自绘 + 子 EDIT 多行输入），打开时不抢焦点，点击输入框才聚焦；Esc / 外部点击 / 发送时关闭并销毁 EDIT 文本、释放选区与会话引用（仅内存）。
+  2. **卡片内容与上限**：选区引用预览最多 200 字符（超出 `…`），完整选区仍随发送进入消息；问题 trim 后非空且 ≤2000 字符；选区非空且 ≤8000 字符。空/超限在卡片内提示错误，不发送、不截断、不打开面板。
+  3. **发送链路**：`Event::SelectionAskSubmit`（Ctrl+Enter 或发送按钮）→ `SelectionController::handle_ask_submit` → `SelectionAskRequest` → `State.pending_ask`（内存）→ 面板打开/ready 后 `ShellToChild::StartAsk { selection, question }`（JSON `start_ask`，严格键、上限校验）→ `--panel` 暂存并在 visible + frontend_ready 时调 `window.__floatliteAsk(selection, question)` → 前端 `AiRequest::Ask` → `AiEngine::start_ask`。面板待发期间关闭/失败/退出/开始截图则丢弃；不排队。
+  4. **会话与历史**：`start_ask` 校验 `ask_prompt` 与 `require_ready`（未配置/无密钥 → 错误）；新建 `SessionOrigin::SelectionAsk`（串 `selection_ask`）会话，标题 `追问：<问题前 20 字>`，用户消息固定模板 `选中的这段“<选区>”，<问题>`，随后 `begin_generation` 走普通流式（复用主模型/密钥）。历史 JSON 的 `origin` 为可选字段（旧文件无 `origin` 按普通会话读）；历史列表显示「划词追问」徽标，面板标题栏显示来源标记；会话可继续多轮、可恢复。
+  5. **未配置 / 生成中**：前端 `startSelectionAsk` 若未配置（无地址/模型/密钥）先打开 AI 配置屏并提示「请先完成 AI 配置（接口地址、模型和密钥）」，不创建会话、不写历史；正在生成或发送中时 toast 提示先停止/稍候，不排队、不打断；Rust `start_ask` 也在 active 时返回错误「正在生成中，请先停止当前回复」。
+  6. **单次动作与隐私**：AI 搜索 / 翻译 / 总结 / 复制仍为一次性请求，不建会话、不写历史、不进面板；不读剪贴板（追问路径不读写）；选区/问题/结果不写日志（`SelectionAskRequest` Debug 只记字符数、`AiRequest::Ask` Debug 只记 `selection_chars`/`question_chars`）；发送后选区进入用户消息并写入会话历史是用户显式确认后的预期行为。
+- 为什么：卡片直接复用原生层可保证不抢焦点、无 WebView2 参与且选区只在内存；用专有 `Ask` 请求而非先在前端拼接文本，让校验、会话来源与标题由 Rust 统一保证；`origin` 可选字段兼容旧历史；前端 guard + Rust 校验双重防止忙时排队。
+- 代价 / 约束：卡片视觉为简单 GDI（无阴影、非设计稿像素级）沿用 ISSUE-0021 deferred；问题超过 2000 字或选区超过 8000 字不能发送；生成中不排队；每次追问都新建会话，不能选择已有会话；仅实测 Windows 11 记事本，Edge/Office/终端等 UIA 兼容与 006a 相同仍受 ISSUE-0019 约束；未单独复测高 DPI 追问卡布局。
+- 验收（2026-12-19，release，Windows 11 VM 2258×1360@96 DPI，真实配置 + Windows 凭据）：`scripts/check.ps1 -SkipInstall -Fast` → 108 tests FAST OK；完整 `scripts/check.ps1` 退出 0 → 108 passed / `CHECK OK`（release 43.59 s）。VM 实测：5 按钮工具条、追问卡（不抢焦点，前台仍 Notepad）、Ctrl+Enter 与发送按钮发送、面板流式回答、用户消息模板与 `origin=selection_ask` / 标题前缀、继续多轮（`messages=4`）、历史徽标与标题栏来源、隐藏/显示恢复会话、单次动作不入历史、剪贴板哨兵发送前后不变、未配置落 AI 配置屏且无 history、生成中发送被拦截不新建会话（日志仅 `selection: ask dispatched`，无 `ipc: Ai(Ask ...)`）、日志无选区/问题/结果文本；内存（guest）：空闲 12.09/1.90 MB、工具条 20.55/2.95、追问卡 20.88/2.87、面板 7 进程 323.57/95.62 MB；证据 `docs/shots/006b-*.png` 与 `SPEC.md` 验收记录。
+- 关联：D015（划词隐私/入口）、D020（AI 翻译与 006 方向）、D026（006 拆分与 006a 边界）、D027（VM 测试）、ISSUE-0018/0019/0020/0021（deferred）；下一片 007。
+- 重审触发：用户要求追问卡视觉重做 / 生成中排队 / 问题或选区上限调整；需要选择已有会话或编辑选区引用；UIA 兼容范围扩大（ISSUE-0019）。

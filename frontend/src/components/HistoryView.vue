@@ -132,7 +132,9 @@ onBeforeUnmount(() => {
           >
             <span class="list-icon"><Icon name="bubble" /></span>
             <div class="list-main">
-              <div class="list-title">{{ summary.title }}</div>
+              <div class="list-title">
+                <span v-if="summary.origin === 'selection_ask'" class="origin-badge">划词追问</span>{{ summary.title }}
+              </div>
               <div class="list-meta">{{ formatMessageCount(summary.message_count) }}</div>
             </div>
             <span v-if="state.sessionOpenPending && state.pendingOpenSessionId === summary.id" class="spinner"></span>
@@ -166,7 +168,9 @@ onBeforeUnmount(() => {
           >
             <span class="list-icon"><Icon name="bubble" /></span>
             <div class="list-main">
-              <div class="list-title">{{ summary.title }}</div>
+              <div class="list-title">
+                <span v-if="summary.origin === 'selection_ask'" class="origin-badge">划词追问</span>{{ summary.title }}
+              </div>
               <div class="list-meta">{{ formatMessageCount(summary.message_count) }}</div>
             </div>
             <span v-if="state.sessionOpenPending && state.pendingOpenSessionId === summary.id" class="spinner"></span>
@@ -293,6 +297,18 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 .history-empty span { font-size: var(--fs-sm-l); color: var(--muted); }
+.origin-badge {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-2xs-l);
+  font-weight: var(--fw-regular);
+  line-height: 1.6;
+  vertical-align: 1px;
+}
 .dialog-mask { overflow-y: auto; }
 .dialog p { overflow-wrap: anywhere; }
 </style>

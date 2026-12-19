@@ -78,6 +78,8 @@ struct ChildState {
     pending_show: bool,
     frontend_ready: bool,
     pending_open_config: bool,
+    /// 等待页面就绪后下发的划词追问（选区 + 问题，只留内存）。
+    pending_ask: Option<(String, String)>,
     generation: u64,
     started: Instant,
 }
@@ -220,6 +222,7 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
             pending_show: false,
             frontend_ready: false,
             pending_open_config: false,
+            pending_ask: None,
             generation: 0,
             started,
         });
@@ -398,6 +401,32 @@ impl ChildState {
             }
             ShellToChild::AiEvent(event) => self.deliver_ai_event(*event),
             ShellToChild::OpenConfig => self.request_open_config(),
+            ShellToChild::StartAsk {
+                selection,
+                question,
+            } => self.start_ask(&selection, &question),
+        }
+    }
+
+    fn start_ask(&mut self, selection: &str, question: &str) {
+        self.pending_ask = Some((selection.to_string(), question.to_string()));
+        self.try_start_ask();
+    }
+
+    fn try_start_ask(&mut self) {
+        if !self.visible || !self.frontend_ready {
+            return;
+        }
+        let Some((selection, question)) = self.pending_ask.take() else {
+            return;
+        };
+        let script = format!(
+            "window.__floatliteAsk && window.__floatliteAsk({}, {})",
+            serde_json::to_string(&selection).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(&question).unwrap_or_else(|_| "\"\"".to_string())
+        );
+        if let Err(err) = self.webview.evaluate_script(&script) {
+            log::warn!("panel: 发送划词追问失败：{err}");
         }
     }
 
@@ -484,6 +513,7 @@ impl ChildState {
         emit(ChildToShell::Shown);
         self.notify_frontend_shown();
         self.try_open_config();
+        self.try_start_ask();
     }
 
     /// 页面可能在 show 之后才重新加载/挂载；通知一次不够，需要页面就绪握手与加载完成时补发。
@@ -563,6 +593,7 @@ impl ChildState {
                     self.notify_frontend_shown();
                 }
                 self.try_open_config();
+                self.try_start_ask();
             }
             Command::Ping => {
                 let _ = self.webview.evaluate_script(

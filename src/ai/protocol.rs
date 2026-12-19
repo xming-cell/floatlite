@@ -2,8 +2,10 @@ use serde_json::{json, Value};
 
 use super::config::MAX_MODEL_CHARS;
 use super::history::{
-    valid_id, Session, SessionSummary, MAX_IMAGE_DIMENSION, MAX_IMAGE_THUMBNAIL_CHARS,
+    valid_id, Session, SessionOrigin, SessionSummary, MAX_IMAGE_DIMENSION,
+    MAX_IMAGE_THUMBNAIL_CHARS,
 };
+use crate::core::selection::{ask_prompt, MAX_QUESTION_CHARS, MAX_SELECTION_CHARS};
 
 pub(crate) const MAX_PROMPT_CHARS: usize = 200_000;
 pub(crate) const MAX_MODEL_LIST_ITEMS: usize = 2000;
@@ -59,6 +61,11 @@ pub(crate) enum AiRequest {
         base_url: String,
     },
     NewChat,
+    /// 划词追问：以「选区 + 问题」新建普通会话（计入历史）。
+    Ask {
+        selection: String,
+        question: String,
+    },
     KeyGet,
     KeyClear,
     AttachmentClear,
@@ -122,6 +129,14 @@ impl std::fmt::Debug for AiRequest {
                 .field("base_url", base_url)
                 .finish(),
             AiRequest::NewChat => f.write_str("NewChat"),
+            AiRequest::Ask {
+                selection,
+                question,
+            } => f
+                .debug_struct("Ask")
+                .field("selection_chars", &selection.chars().count())
+                .field("question_chars", &question.chars().count())
+                .finish(),
             AiRequest::KeyGet => f.write_str("KeyGet"),
             AiRequest::KeyClear => f.write_str("KeyClear"),
             AiRequest::AttachmentClear => f.write_str("AttachmentClear"),
@@ -351,6 +366,10 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
             json!({ "op": "model_list", "base_url": base_url })
         }
         AiRequest::NewChat => json!({ "op": "new_chat" }),
+        AiRequest::Ask {
+            selection,
+            question,
+        } => json!({ "op": "ask", "selection": selection, "question": question }),
         AiRequest::KeyGet => json!({ "op": "key_get" }),
         AiRequest::KeyClear => json!({ "op": "key_clear" }),
         AiRequest::AttachmentClear => json!({ "op": "attachment_clear" }),
@@ -462,6 +481,21 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
         "new_chat" => {
             exact_keys(value, &["op"])?;
             Some(AiRequest::NewChat)
+        }
+        "ask" => {
+            exact_keys(value, &["op", "selection", "question"])?;
+            let selection = value.get("selection")?.as_str()?;
+            let question = value.get("question")?.as_str()?;
+            if selection.chars().count() > MAX_SELECTION_CHARS
+                || question.chars().count() > MAX_QUESTION_CHARS + 64
+            {
+                return None;
+            }
+            ask_prompt(selection, question).ok()?;
+            Some(AiRequest::Ask {
+                selection: selection.to_string(),
+                question: question.to_string(),
+            })
         }
         "key_get" => {
             exact_keys(value, &["op"])?;
@@ -867,19 +901,24 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
 }
 
 fn summary_to_value(summary: &SessionSummary) -> Value {
-    json!({
+    let mut value = json!({
         "id": summary.id,
         "title": summary.title,
         "created_at": summary.created_at,
         "updated_at": summary.updated_at,
         "message_count": summary.message_count,
-    })
+    });
+    if let Some(origin) = summary.origin {
+        value["origin"] = json!(origin.as_str());
+    }
+    value
 }
 
 fn summary_from_value(value: &Value) -> Option<SessionSummary> {
-    exact_keys(
+    allowed_keys(
         value,
         &["id", "title", "created_at", "updated_at", "message_count"],
+        &["origin"],
     )?;
     let id = value.get("id")?.as_str()?;
     if !valid_id(id) {
@@ -893,12 +932,17 @@ fn summary_from_value(value: &Value) -> Option<SessionSummary> {
     if message_count > 100_000 {
         return None;
     }
+    let origin = match value.get("origin") {
+        None => None,
+        Some(raw) => Some(SessionOrigin::parse(raw.as_str()?)?),
+    };
     Some(SessionSummary {
         id: id.to_string(),
         title: title.to_string(),
         created_at: value.get("created_at")?.as_u64()?,
         updated_at: value.get("updated_at")?.as_u64()?,
         message_count: message_count as usize,
+        origin,
     })
 }
 
@@ -981,6 +1025,7 @@ mod tests {
                 created_at: 1,
                 image: None,
             }],
+            origin: None,
         }
     }
 
@@ -1047,6 +1092,10 @@ mod tests {
                 base_url: "https://a".into(),
             },
             AiRequest::NewChat,
+            AiRequest::Ask {
+                selection: "选中的文字".into(),
+                question: "这是什么意思？".into(),
+            },
             AiRequest::KeyGet,
             AiRequest::KeyClear,
             AiRequest::AttachmentClear,
@@ -1076,6 +1125,15 @@ mod tests {
         let text = format!("{send:?}");
         assert!(!text.contains("private prompt body"));
         assert!(text.contains("text_chars"));
+
+        let ask = AiRequest::Ask {
+            selection: "私有选区".into(),
+            question: "私有问题".into(),
+        };
+        let text = format!("{ask:?}");
+        assert!(!text.contains("私有"));
+        assert!(text.contains("selection_chars"));
+        assert!(text.contains("question_chars"));
     }
 
     #[test]
@@ -1175,6 +1233,10 @@ mod tests {
             json!({ "op": "model_list" }),
             json!({ "op": "model_list", "base_url": "https://a", "key": "x" }),
             json!({ "op": "new_chat", "extra": 1 }),
+            json!({ "op": "ask", "selection": "x" }),
+            json!({ "op": "ask", "selection": "", "question": "q" }),
+            json!({ "op": "ask", "selection": "x", "question": "   " }),
+            json!({ "op": "ask", "selection": "x", "question": "q", "extra": 1 }),
         ] {
             assert_eq!(decode_request(&value), None, "{value}");
         }
@@ -1196,6 +1258,35 @@ mod tests {
         ] {
             assert_eq!(decode_event(&value), None, "{value}");
         }
+    }
+
+    #[test]
+    fn ask_request_rejects_too_long_selection_and_question() {
+        let long_selection = "字".repeat(MAX_SELECTION_CHARS + 1);
+        let long_question = "问".repeat(MAX_QUESTION_CHARS + 1);
+        assert_eq!(
+            decode_request(&json!({ "op": "ask", "selection": long_selection, "question": "q" })),
+            None
+        );
+        assert_eq!(
+            decode_request(&json!({ "op": "ask", "selection": "x", "question": long_question })),
+            None
+        );
+    }
+
+    #[test]
+    fn session_summary_keeps_optional_origin() {
+        let mut session = sample_session();
+        session.origin = Some(SessionOrigin::SelectionAsk);
+        let summary = session.summary();
+        let value = summary_to_value(&summary);
+        assert_eq!(value["origin"], "selection_ask");
+        assert_eq!(summary_from_value(&value), Some(summary.clone()));
+        let mut legacy = summary;
+        legacy.origin = None;
+        let value = summary_to_value(&legacy);
+        assert!(value.get("origin").is_none());
+        assert_eq!(summary_from_value(&value), Some(legacy));
     }
 
     #[test]

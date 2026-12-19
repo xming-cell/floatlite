@@ -19,6 +19,7 @@ const SESSION_KEYS: [&str; 6] = [
     "updated_at",
     "messages",
 ];
+const SESSION_OPTIONAL_KEYS: [&str; 1] = ["origin"];
 const MESSAGE_KEYS: [&str; 4] = ["role", "content", "status", "created_at"];
 const IMAGE_KEYS: [&str; 4] = ["file", "width", "height", "thumbnail"];
 pub(crate) const MAX_IMAGE_DIMENSION: u32 = 16_000;
@@ -88,6 +89,27 @@ pub(crate) struct Message {
     pub(crate) image: Option<ImageMeta>,
 }
 
+/// 会话来源；普通会话为 None。`selection_ask` 表示由划词追问创建。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SessionOrigin {
+    SelectionAsk,
+}
+
+impl SessionOrigin {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::SelectionAsk => "selection_ask",
+        }
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        match text {
+            "selection_ask" => Some(Self::SelectionAsk),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ImageMeta {
     pub(crate) file: String,
@@ -104,6 +126,7 @@ pub(crate) struct Session {
     pub(crate) created_at: u64,
     pub(crate) updated_at: u64,
     pub(crate) messages: Vec<Message>,
+    pub(crate) origin: Option<SessionOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +136,7 @@ pub(crate) struct SessionSummary {
     pub(crate) created_at: u64,
     pub(crate) updated_at: u64,
     pub(crate) message_count: usize,
+    pub(crate) origin: Option<SessionOrigin>,
 }
 
 impl Session {
@@ -123,6 +147,7 @@ impl Session {
             created_at: self.created_at,
             updated_at: self.updated_at,
             message_count: self.messages.len(),
+            origin: self.origin,
         }
     }
 
@@ -138,7 +163,7 @@ impl Session {
     }
 
     pub(crate) fn to_value(&self) -> Value {
-        json!({
+        let mut value = json!({
             "version": VERSION,
             "id": self.id,
             "title": self.title,
@@ -162,7 +187,11 @@ impl Session {
                     "image": image,
                 })
             }).collect::<Vec<_>>(),
-        })
+        });
+        if let Some(origin) = self.origin {
+            value["origin"] = json!(origin.as_str());
+        }
+        value
     }
 
     pub(crate) fn encode(&self) -> String {
@@ -171,9 +200,13 @@ impl Session {
 
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
         let object = value.as_object()?;
-        if !has_exact_keys(object, &SESSION_KEYS) {
+        if !has_allowed_keys(object, &SESSION_KEYS, &SESSION_OPTIONAL_KEYS) {
             return None;
         }
+        let origin = match value.get("origin") {
+            None => None,
+            Some(raw) => Some(SessionOrigin::parse(raw.as_str()?)?),
+        };
         if value.get("version")?.as_u64()? != VERSION {
             return None;
         }
@@ -257,6 +290,7 @@ impl Session {
             created_at,
             updated_at,
             messages,
+            origin,
         })
     }
 
@@ -355,7 +389,15 @@ impl HistoryStore {
             created_at,
             updated_at: created_at,
             messages: Vec::new(),
+            origin: None,
         }
+    }
+
+    pub(crate) fn create_session_for_ask(&self, question: &str) -> Session {
+        let mut session = self.create_session(question);
+        session.title = format!("追问：{}", title_from_text(question));
+        session.origin = Some(SessionOrigin::SelectionAsk);
+        session
     }
 
     pub(crate) fn load(&self, id: &str) -> Option<Session> {
@@ -607,6 +649,7 @@ mod tests {
                     image: None,
                 },
             ],
+            origin: None,
         };
         let text = session.encode();
         assert!(!text.contains("key"));
@@ -628,9 +671,31 @@ mod tests {
             r#"{"version":1,"id":"../x","title":"t","created_at":1,"updated_at":2,"messages":[]}"#,
             r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[],"extra":1}"#,
             r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{"role":"user","content":"x","status":"streaming","created_at":1}]}"#,
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[],"origin":"other"}"#,
         ] {
             assert!(Session::decode(text).is_none(), "{text}");
         }
+        let legacy = Session::decode(base).unwrap();
+        assert_eq!(legacy.origin, None);
+        let ask = Session::decode(
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[],"origin":"selection_ask"}"#,
+        )
+        .unwrap();
+        assert_eq!(ask.origin, Some(SessionOrigin::SelectionAsk));
+        assert_eq!(Session::decode(&ask.encode()).unwrap().origin, ask.origin);
+    }
+
+    #[test]
+    fn ask_session_has_origin_and_prefixed_title() {
+        let store = temp_store("ask");
+        let session = store.create_session_for_ask("  这段  文字是什么意思  ");
+        assert_eq!(session.title, "追问：这段 文字是什么意思");
+        assert_eq!(session.origin, Some(SessionOrigin::SelectionAsk));
+        assert_eq!(session.summary().origin, Some(SessionOrigin::SelectionAsk));
+        assert!(session.messages.is_empty());
+        let normal = store.create_session("普通问题");
+        assert_eq!(normal.origin, None);
+        assert_eq!(normal.title, "普通问题");
     }
 
     #[test]

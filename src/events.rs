@@ -11,6 +11,21 @@ use crate::core::selection::ToolbarButton;
 use crate::platform::win;
 use crate::selection::{SelectionMouseEvent, SelectionResultClick, SelectionWorkerEvent};
 
+/// 用户在追问卡片里显式发送的选区与问题（只在内存中流转到面板）。
+pub(crate) struct SelectionAskRequest {
+    pub(crate) selection: String,
+    pub(crate) question: String,
+}
+
+impl std::fmt::Debug for SelectionAskRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SelectionAskRequest")
+            .field("selection_chars", &self.selection.chars().count())
+            .field("question_chars", &self.question.chars().count())
+            .finish()
+    }
+}
+
 /// 全屏选区窗口的结束方式。
 #[derive(Debug)]
 pub(crate) enum RegionOutcome {
@@ -60,6 +75,8 @@ pub(crate) enum Event {
     SelectionWorker(SelectionWorkerEvent),
     SelectionToolbarClick(ToolbarButton),
     SelectionResultClick(SelectionResultClick),
+    /// 追问卡片里的发送按钮或 Ctrl+Enter。
+    SelectionAskSubmit,
     /// 托盘菜单切换“划词助手”开关。
     ToggleSelection,
     /// 划词结果中的“去配置”请求打开 AI 配置页。

@@ -413,3 +413,31 @@
   4. Edge 测试中点击/拖选偶尔多开 Bing 搜索标签页：关闭划词助手（不装钩子、日志仅 `selection: disabled`）后用同一自动化拖选仍复现（7→8 tabs），且标题选区两个工具条不重叠时不出现；判定为 Edge / 自动化测试环境行为，不算本片缺陷。Windows 11 记事本 Rewrite 圆形按钮与 Edge 自带选区工具条可能遮挡我们的工具条（`WindowFromPoint` 证实命中仍是 `FloatLiteSelectionToolbar`）；真机证据已改用 Edge 长文本页避开遮挡。
   5. 启用划词后空闲内存高于 005，主要是 UIAutomation / 低级钩子相关模块加载；本次只做单次采样，未做长时间泄漏测试。
 - 遗留：ISSUE-0001（open，面板内存）；ISSUE-0011/0012/0013/0017（deferred）；新增 ISSUE-0018（TTS）、0019（剪贴板兼容模式，Notepad/Edge 已实测 UIA 可用，Office/VS Code/终端等未测）、0020（窗口固定），均 deferred。已知小限制：无状态机单独单测、未实现轻阴影、工具条贴顶回退到下方时 caret 仍朝下、滚轮依赖系统悬停滚动、仅测 2560×1600@150% 单屏与两个应用；006b（追问卡片 / 进面板 / 写历史）待开。
+
+## 2026-12-19 · 006b · 全系统划词：追问卡片与进面板 / 写历史
+
+- 用时：未精确计时（实现、排障、release VM 真机验收、文档收尾，跨 2026-12-18 晚至 12-19）。
+- 决策：D028——工具条 5 按钮（`AI 搜索 / 翻译 / 总结 / 追问 / 复制`，分隔线在「追问」前）；追问卡为原生窗口 `FloatLiteSelectionAsk` + 子 EDIT（出现不抢焦点、点击输入才聚焦、Esc/外部点击关闭并释放选区与输入）；选区引用预览最多 200 字符，问题 trim 后 1–2000 字符、选区 ≤8000 字（超限在卡内报错不发送不截断）；发送走内存 `pending_ask` → `ShellToChild::StartAsk` → `--panel` 的 `window.__floatliteAsk` → 前端 `AiRequest::Ask` → `AiEngine::start_ask`；新会话 `origin=selection_ask`、标题 `追问：<问题前 20 字>`、用户消息 `选中的这段“<选区>”，<问题>`，复用当前主模型流式；未配置先落 AI 配置页（不建会话），生成中前端 guard 提示先停止、不排队不打断；单次动作仍不入历史/不进面板；旧历史无 `origin` 按普通会话。
+- 交付：
+  - `src/core/selection.rs`：`ToolbarButton::Ask`、`ASK_HEIGHT`、5 按钮布局与命中（分隔条位置）、`ask_prompt` 校验/模板（选区 >8000、问题 >2000、空问题）；测试更新/新增。
+  - `src/ui/selection.rs`：`create_ask_window` / `create_ask_edit`（`FloatLiteSelectionAsk`，EDIT 多行 + cue banner）、`ask_wndproc`（发送按钮/CTLCOLOREDIT）、`paint_ask`、`apply_ask_region`、`show_ask/hide_ask/ask_text/ask_is_visible`，`contains_point` 覆盖追问卡与 EDIT；`ToolbarButton::Ask` 图标；工具条 Normal 分隔线在「总结」与「追问」之间。
+  - `src/events.rs`：`SelectionAskRequest { selection, question }`（Debug 仅字符数）、`Event::SelectionAskSubmit` / `SelectionAsk(SelectionAskRequest)`；`src/selection/mod.rs`：追问状态（`ask_open` / `ask_error`）、`open_ask`、`handle_ask_submit`、Ctrl+Enter（`WH_KEYBOARD_LL` 只入队）、`render` 分支、`preview_text` 200 字、`dismiss` 释放。
+  - `src/app.rs`：`pending_ask: Option<SelectionAskRequest>`、`begin_ask`、`try_deliver_pending_ask`；Ready / open_panel 后下发，关闭/失败/退出/开始截图时丢弃。`src/panel_host.rs`：`start_ask`。`src/panel_child.rs`：`pending_ask`（未 visible/frontend_ready 时暂存）、`start_ask` / `try_start_ask`、`window.__floatliteAsk`（`serde_json` 转义）。
+  - `src/core/protocol.rs`：`ShellToChild::StartAsk` 编解码/严格键/上限校验（8000/2000）与测试。`src/ai/protocol.rs`：`AiRequest::Ask`（严格键、Debug 脱敏）。`src/ai/history.rs`：`SessionOrigin::SelectionAsk`（`selection_ask`）、可选 `origin` 旧文件兼容、`create_session_for_ask(question)`（标题前缀「追问：」）；`src/ai/engine.rs`：`start_ask`（active → error send；`ask_prompt`；`require_ready`；建会话、写 user 消息、`begin_generation`）。
+  - 前端：`frontend/src/lib/ai.ts`（`SessionOrigin`、`origin`、`ask` 请求）；`frontend/src/store/ai.ts`（`startSelectionAsk`：未配置 `openConfig`、忙提示、清视图、`sendPending`、发 `ask`）；`env.d.ts`（`__floatliteAsk`）；`App.vue`（注册/卸载、标题栏 `.brand-origin`「划词追问」）；`HistoryView.vue`（`.origin-badge` 徽标）。
+  - 文档：`SPEC.md`（已完成 + 验收记录/偏差）、`SLICES.md`、`LOG.md`、`README.md`、`AGENTS.md`、`docs/decision-log.md` D028、`docs/issues/README.md`、`TROUBLESHOOTING.md`、证据 `docs/shots/006b-*.png`。
+- 结果：完整 `scripts/check.ps1` 退出 0 → 108 tests passed / `CHECK OK`（release 43.59 s）；`-SkipInstall -Fast` → 108 tests FAST OK。release VM 真机验收（D027；guest Windows 11 2258×1360@96 DPI，数据目录 `C:\Users\tester\AppData\Local\FloatLite`，真实 config + Windows 凭据，`selection.json` enabled=true）：
+  - 工具条 5 按钮（`006b-toolbar-5buttons.png`）；记事本拖选 (300,304)→(660,304) 点「追问」→ 卡片显示「追问 / 计入历史 / 选区预览 / 输入框 / 原文引用会一并带入面板 / Ctrl ↵ 发送 / 发送」（`006b-ask-card.png`）；打开卡片后前台仍为 Notepad（`fg_class=Notepad`）；Esc / 点记事本外部均可关闭。
+  - 输入「这句话是什么意思？」Ctrl+Enter 发送：日志 `selection: ask dispatched`，面板打开并流式回答（`006b-ask-panel.png`）；历史 `history\1a28dcd51de1a500.json`：`origin:"selection_ask"`、`title:"追问：这句话是什么意思？"`、user content `选中的这段“selection assistant test: The quick brown fox ”，这句话是什么意思？`；面板内继续「请再简短一点」得多轮，`messages=4`；标题栏与历史列表显示「划词追问」（`006b-history-badge.png`、`006b-multiturn.png`）；Ctrl+Shift+Space 隐藏后再显示仍恢复该会话。
+  - 剪贴板哨兵 `SENTINEL-006B-DO-NOT-TOUCH`：拖选→追问→输入「请简单解释一下」→发送按钮；发送前后剪贴板均不变；日志 `ipc: Ai(Ask { selection_chars: 42, question_chars: 7 })`，新增历史 `1a28ddbd03f1b640.json` 993 B。
+  - 单次动作：再拖选点「AI 搜索」结果卡流式返回，history 仍只有 1 个 ask 会话且 `messages=4`，未打开面板；Esc 可关结果卡。日志检索 `quick brown|这是划词|请再简短|选中的这段` 命中 0。
+  - 生成中 guard：面板先发长请求（5000 字以上长文）生成中，从记事本追问并发送：日志 `selection: ask dispatched` 后没有 `ipc: Ai(Ask ...)`，原长文继续流式、未新建会话、无新 ask 历史；未截到 toast。
+  - 未配置：`LOCALAPPDATA=C:\FloatLiteTest\NoCfg`（仅预置 `FloatLite\selection.json` enabled=true）拖选→追问→输入「解释一下」→Ctrl+Enter：面板直接落「AI 配置」屏并提示「请先完成 AI 配置（接口地址、模型和密钥）」；无 history 文件（`006b-unconfigured-config.png`）。
+  - 内存（guest，仅 floatlite 与 `--webview-exe-name=floatlite` 的 msedgewebview2）：空闲 1 进程 WS 12.09 / Private 1.90 MB；工具条 20.55 / 2.95；追问卡 20.88 / 2.87；面板 7 进程 323.57 / 95.62 MB。
+  - 证据截图：`docs/shots/006b-{toolbar-5buttons,ask-card,ask-card-typed,ask-panel,history-badge,multiturn,unconfigured-config}.png`。
+- 排障与教训：
+  1. Windows-MCP `Type` 在 WebView2 面板输入框上实测失败并读回旧剪贴板哨兵（把 `SENTINEL-006B-DO-NOT-TOUCH` 贴进输入框）；长文本改用显式 `Clipboard set` + `Click` 聚焦 + `Shortcut("ctrl+a")` / `backspace` / `ctrl+v` / `enter`。记录于 TROUBLESHOOTING。
+  2. 记事本拖选已选中的文本会移动/拖动文字；每次重新拖选前先点空白处清选区。
+  3. `Stop-Process` 后 guest 仍有其他 `msedgewebview2`（Widgets/SearchHost）；统计内存/确认退出需按 `--webview-exe-name=floatlite` 过滤。
+  4. 生成中防重入在 VM 不易截 toast；用日志「有 `selection: ask dispatched`、无对应 `ipc: Ai(Ask ...)`、当前会话继续且历史不新增」联合证明前端 guard 生效。
+- 遗留：ISSUE-0001（open，面板内存）；ISSUE-0011/0012/0013/0017/0018/0019/0020/0021（deferred）；006b 已完成。已知小限制见 SPEC「偏差与未覆盖」。下一片候选 007。

@@ -35,7 +35,7 @@ use crate::ai::protocol::AiEvent;
 use crate::capture::{self, CapturedImage};
 use crate::cli::Cli;
 use crate::core::layout;
-use crate::events::{pop_event, push_event, Event, RegionOutcome};
+use crate::events::{pop_event, push_event, Event, RegionOutcome, SelectionAskRequest};
 use crate::imaging;
 use crate::logging;
 use crate::panel_child;
@@ -199,6 +199,7 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         capture_started: None,
         selection: SelectionController::new(hinstance, ctrl_hwnd, main_thread),
         pending_open_config: false,
+        pending_ask: None,
     };
 
     let mut msg = MSG::default();
@@ -323,6 +324,8 @@ struct State {
     selection: SelectionController,
     /// 面板就绪后要直接打开 AI 配置页（来自划词结果“去配置”）。
     pending_open_config: bool,
+    /// 面板就绪后要下发的划词追问（选区 + 问题，只留内存，不写日志）。
+    pending_ask: Option<SelectionAskRequest>,
 }
 
 impl State {
@@ -368,6 +371,7 @@ impl State {
                 if self.host.as_ref().is_some_and(|host| host.pid() == pid) {
                     log::warn!("panel: child exited pid={pid}");
                     self.host = None;
+                    self.pending_ask = None;
                     if self.open {
                         self.hidden_at = None;
                         self.opened_at = None;
@@ -436,6 +440,13 @@ impl State {
                     self.open_config_panel();
                 }
             }
+            Event::SelectionAskSubmit => {
+                if !self.capturing {
+                    if let Some(request) = self.selection.handle_ask_submit() {
+                        self.begin_ask(request);
+                    }
+                }
+            }
         }
     }
 
@@ -456,6 +467,7 @@ impl State {
                         host.show();
                     }
                     self.try_deliver_open_config();
+                    self.try_deliver_pending_ask();
                 } else if let Some(host) = self.host.as_mut() {
                     host.hide();
                     self.hidden_at = Some(Instant::now());
@@ -518,6 +530,7 @@ impl State {
         }
         self.selection.dismiss();
         self.pending_open_config = false;
+        self.pending_ask = None;
         self.capture_started = Some(Instant::now());
         log::info!("capture: begin {mode:?}");
         self.capturing = true;
@@ -741,6 +754,7 @@ impl State {
                     log::error!("panel: spawn failed: {err}");
                     self.opened_at = None;
                     self.pending_open_config = false;
+                    self.pending_ask = None;
                     if let Some(quick) = &self.quick {
                         quick.set_error();
                     }
@@ -759,6 +773,7 @@ impl State {
             }
         }
         self.try_deliver_open_config();
+        self.try_deliver_pending_ask();
         log::debug!(
             "panel: open dispatched in {} us",
             started.elapsed().as_micros()
@@ -793,6 +808,34 @@ impl State {
         }
         host.open_config();
         self.pending_open_config = false;
+    }
+
+    /// 划词追问：把选区与问题交给面板，由前端新建“划词追问”会话并写入历史。
+    fn begin_ask(&mut self, request: SelectionAskRequest) {
+        self.pending_ask = Some(request);
+        if self.open {
+            self.try_deliver_pending_ask();
+        } else {
+            self.open_panel();
+            self.try_deliver_pending_ask();
+        }
+    }
+
+    fn try_deliver_pending_ask(&mut self) {
+        if self.pending_ask.is_none() || !self.open {
+            return;
+        }
+        let Some(host) = self.host.as_mut() else {
+            return;
+        };
+        if !host.ready {
+            return;
+        }
+        let Some(request) = self.pending_ask.take() else {
+            return;
+        };
+        host.start_ask(&request.selection, &request.question);
+        log::info!("selection: ask dispatched");
     }
 
     fn panel_rect(&self) -> crate::core::layout::Rect {
@@ -837,6 +880,7 @@ impl State {
     fn close_panel(&mut self, reason: &str) {
         self.selection.dismiss();
         self.pending_open_config = false;
+        self.pending_ask = None;
         if !self.open {
             return;
         }
@@ -881,6 +925,7 @@ impl State {
     }
 
     fn destroy_host(&mut self, reason: &str) {
+        self.pending_ask = None;
         if let Some(mut host) = self.host.take() {
             log::info!("panel: destroying child pid={} ({reason})", host.pid());
             host.shutdown();
@@ -890,6 +935,7 @@ impl State {
 
     /// 失败兜底：立刻丢弃 host（Drop 强杀子进程及其 WebView2），原生快窗切到可重试的错误态。
     fn fail_open(&mut self, reason: &str) {
+        self.pending_ask = None;
         if let Some(host) = self.host.take() {
             log::warn!("panel: aborting child pid={} ({reason})", host.pid());
             drop(host);
@@ -988,6 +1034,7 @@ impl State {
         self.open = false;
         self.selection.shutdown();
         self.pending_open_config = false;
+        self.pending_ask = None;
         self.ai.shutdown();
         self.capturing = false;
         self.pending_capture = None;

@@ -229,3 +229,11 @@
 - **Edge 测试拖选偶尔多开 Bing 搜索标签页**：在 Edge 里点我们的工具条或拖选选区后，可能出现 `… - 搜索` 新标签。控制实验：关闭划词助手（`selection.json` `enabled:false`，不装鼠标/键盘钩子，日志仅 `selection: disabled`）后，用同一 Windows-MCP 拖选同一段文字，Edge 仍新增 Bing 搜索标签（7→8 tabs）；竖排标题选区两个工具条不重叠时不出现。判定为 Edge 对自动化拖选/其自带选区工具栏的行为，不是 006a 代码触发，未按产品缺陷处理；真实用户手选仍待观察。
 - **006a 证据截图与 PrintWindow**：`mcp__windows__Screenshot` 的 `save_path` 保存 1728×1080 下采样图（物理 2560×1600 × 0.675），裁剪/复核按预览坐标；`region` 参数是 `[left, top, right, bottom]` 而非宽高；`save_path` 不覆盖已有文件，需用新文件名。`PrintWindow` 对 DPI-unaware / 分层工具条会得到虚拟化尺寸且文字被裁（251×43 只显示了部分文案），不要用作证据；用整屏截图裁剪并先确认裁切区域包含完整内容（曾因裁掉结果卡左侧文字区误判「结果卡空白」）。
 - **开关默认与隔离测试**：`selection.json` 缺失/损坏/版本不符按关闭处理；测试用 `scripts/test-launch.ps1 -Keep` 保留开关状态验证重启持久化。临时改测试 `config.json` 做错误路径前备份，`config.json` 无 BOM 写回；凭据管理器密钥不要动。
+
+## 2026-12-19 · 006b VM 验收排障记录（面板输入 / 焦点核对 / 生成中 guard / 进程过滤）
+
+- **Windows-MCP `Type` 在 WebView2 面板输入框失败并带入旧剪贴板**：实测 `Type` 对面板输入框操作后读回旧剪贴板哨兵（`SENTINEL-006B-DO-NOT-TOUCH` 被贴进输入框），文本并没有按预期写入。长文本改用显式 `mcp__windows_vm__Clipboard({mode:"set"})` + `Click` 聚焦输入框 + `Shortcut("ctrl+a")` / `backspace` / `ctrl+v` / `enter`；这是 VM 自动化限制，不是产品缺陷（但测试前务必设置剪贴板哨兵为已知值并区分来源）。
+- **记事本拖选已选中文本会拖动文字**：重新拖选前先点记事本空白处清除选区，再执行 `Move({from_loc, loc, drag:true})`；否则会拖动原选区文字、导致选区内容变化。
+- **验证追问卡不抢焦点**：在 guest 用 `powershell.exe`（或同一 MCP 会话）取 `GetForegroundWindow` + `GetWindowText` / `GetClassName`，实测打开卡片后仍为 `fg_class=Notepad`、`fg_title=*FloatLite jumps over the lazy dsele - Notepad`；不要只凭截图判断焦点。
+- **生成中发送 guard 的验证方式**：VM 上 toast 画面不易截到；用日志联合证明——先让面板流式生成长回复，再从记事本追问并发送，应只出现 `selection: ask dispatched` 而没有 `ipc: Ai(Ask ...)`，原会话继续流式、`history` 目录无新增 ask 会话（另有第三个文件是原会话续写，不是新会话）。日志关键词检索选用选区/问题短串（如 `这句话|请再简短|选中的这段`），确认命中 0。
+- **guest 进程与内存过滤**：`Stop-Process` 后 guest 仍可见其他 `msedgewebview2` 进程，属于 Windows Widgets / SearchHost；统计/确认退出时按命令行 `--webview-exe-name=floatlite` 过滤，不能只看进程名。面板首次打开在 VM 约 8 s（release，含子进程启动/WebView2 初始化），后续会快一些。

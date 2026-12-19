@@ -25,12 +25,15 @@ export interface Message {
   image?: ImageMeta | null
 }
 
+export type SessionOrigin = 'selection_ask'
+
 export interface Session {
   id: string
   title: string
   created_at: number
   updated_at: number
   messages: Message[]
+  origin?: SessionOrigin | null
 }
 
 export interface SessionSummary {
@@ -39,6 +42,7 @@ export interface SessionSummary {
   created_at: number
   updated_at: number
   message_count: number
+  origin?: SessionOrigin | null
 }
 
 export interface UiError {
@@ -68,6 +72,7 @@ export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
   | { op: 'send'; text: string; session_id?: string; attachment_id?: string }
+  | { op: 'ask'; selection: string; question: string }
   | { op: 'attachment_clear' }
   | { op: 'regenerate'; session_id: string }
   | { op: 'stop' }

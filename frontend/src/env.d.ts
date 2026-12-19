@@ -17,4 +17,6 @@ interface Window {
   __floatliteShown?: () => void
   /** 划词结果中的“去配置”：壳请求面板直接切到 AI 配置页。 */
   __floatliteOpenConfig?: () => void
+  /** 划词追问：壳请求面板新建“划词追问”会话并发送（选区 + 问题）。 */
+  __floatliteAsk?: (selection: string, question: string) => void
 }

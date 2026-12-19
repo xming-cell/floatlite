@@ -629,6 +629,42 @@ export function sendMessage(text: string): void {
   sendAi(request)
 }
 
+export function startSelectionAsk(selection: string, question: string): void {
+  const questionText = question.trim()
+  if (!selection || !questionText) return
+  if (!hasIpc()) {
+    showToast('danger', '面板通信不可用')
+    return
+  }
+  if (!state.configured) {
+    openConfig('请先完成 AI 配置（接口地址、模型和密钥）')
+    return
+  }
+  if (state.activeSessionId !== null) {
+    showToast('warn', '正在生成中，请先停止当前回复')
+    return
+  }
+  if (state.sendPending || state.regeneratePending) {
+    showToast('warn', '请稍候，正在处理上一条请求')
+    return
+  }
+  if (state.keyDialogOpen) closeKeyDialog(true)
+  clearSensitive()
+  resetModelPicker()
+  state.view = 'chat'
+  state.session = null
+  state.chatState = 'idle'
+  setChatError(null, null)
+  state.pendingSendText = null
+  state.failedSendText = null
+  state.sendPending = true
+  state.regeneratePending = false
+  state.draft = ''
+  state.pendingOpenSessionId = null
+  state.sessionOpenPending = false
+  sendAi({ op: 'ask', selection, question: questionText })
+}
+
 export function sendExplainImage(): void {
   if (!state.pendingImage) return
   sendMessage('解释图片')

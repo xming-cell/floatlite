@@ -8,6 +8,7 @@ import {
   openHistory,
   backToChat,
   newChat,
+  startSelectionAsk,
   stopGeneration,
   cancelClearHistory,
   closeKeyDialog,
@@ -135,6 +136,7 @@ onMounted(() => {
   }
   window.__floatliteShown = () => markShown()
   window.__floatliteOpenConfig = () => openConfig()
+  window.__floatliteAsk = (selection: string, question: string) => startSelectionAsk(selection, question)
   window.addEventListener('keydown', onKeydown)
   // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
   // 纯浏览器预览没有 wry IPC，直接退出骨架屏以便查看静态界面。
@@ -156,6 +158,7 @@ onBeforeUnmount(() => {
   delete window.__floatliteToast
   delete window.__floatliteShown
   delete window.__floatliteOpenConfig
+  delete window.__floatliteAsk
 })
 </script>
 
@@ -166,6 +169,7 @@ onBeforeUnmount(() => {
         <span class="mark" aria-hidden="true"><Icon name="mark" /></span>
         <span class="wordmark">FloatLite</span>
         <span class="brand-state"><span class="dot" :class="brandDot"></span>{{ brandText }}</span>
+        <span v-if="state.session?.origin === 'selection_ask'" class="brand-origin">划词追问</span>
       </div>
       <div v-else class="bar-nav">
         <button class="icon-btn" type="button" aria-label="返回对话" title="返回对话" @click="backToChat">
@@ -300,6 +304,17 @@ body {
 .panel {
   width: 100%;
   height: 100%;
+}
+
+.brand-origin {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-2xs-l);
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 /* 四边 / 四角拖动缩放手柄：只负责把起点交给 Rust 进入系统缩放循环。 */

@@ -16,7 +16,9 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_RETURN,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, KillTimer, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
     KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
@@ -24,9 +26,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::core::layout::Rect;
-use crate::core::selection::{result_rect, toolbar_rect, SelectionAction, ToolbarButton};
-use crate::events::{push_event, push_event_wake, Event};
-use crate::ui::selection::{ResultCard, SelectionUi, ToolbarMode};
+use crate::core::selection::{
+    ask_prompt, result_rect, toolbar_rect, SelectionAction, ToolbarButton, ASK_HEIGHT,
+};
+use crate::events::{push_event, push_event_wake, Event, SelectionAskRequest};
+use crate::ui::selection::{ask_is_visible, ResultCard, SelectionUi, ToolbarMode};
 
 pub(crate) mod ai;
 pub(crate) mod capture;
@@ -197,6 +201,12 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
         if key_down && info.vkCode == VK_ESCAPE.0 as u32 {
             // 只把“Esc 按下”这个事实入队；其它按键一概不处理、不记录。
             push_event_wake(Event::SelectionEscape, unsafe { GetCurrentThreadId() });
+        } else if key_down
+            && info.vkCode == VK_RETURN.0 as u32
+            && ask_is_visible()
+            && (unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) } as u16 & 0x8000) != 0
+        {
+            push_event_wake(Event::SelectionAskSubmit, unsafe { GetCurrentThreadId() });
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
@@ -210,6 +220,8 @@ struct ActiveSelection {
     text: Option<String>,
     mode: Mode,
     result_text: String,
+    ask_open: bool,
+    ask_error: Option<String>,
 }
 
 enum Mode {
@@ -445,9 +457,45 @@ impl SelectionController {
         }
         if let Some(action) = button.action() {
             self.start_action(action);
+        } else if matches!(button, ToolbarButton::Ask) {
+            self.open_ask();
         } else if matches!(button, ToolbarButton::Copy) {
             self.copy_selection();
         }
+    }
+
+    pub(crate) fn handle_ask_submit(&mut self) -> Option<SelectionAskRequest> {
+        if !self.enabled {
+            return None;
+        }
+        let active = self.active.as_ref()?;
+        if !active.ask_open {
+            return None;
+        }
+        let selection = active.text.clone()?;
+        let question = self
+            .ui
+            .as_ref()
+            .and_then(|ui| ui.ask_text())
+            .unwrap_or_default();
+        if let Err(message) = ask_prompt(&selection, &question) {
+            let message = match message.as_str() {
+                "问题过长" => "问题过长（上限 2000 字）".to_string(),
+                "选区过长" => "选区过长（上限 8000 字）".to_string(),
+                other => other.to_string(),
+            };
+            if let Some(active) = self.active.as_mut() {
+                active.ask_error = Some(message);
+            }
+            self.render();
+            return None;
+        }
+        let request = SelectionAskRequest {
+            selection,
+            question: question.trim().to_string(),
+        };
+        self.dismiss();
+        Some(request)
     }
 
     pub(crate) fn handle_result_click(&mut self, click: SelectionResultClick) {
@@ -573,6 +621,8 @@ impl SelectionController {
             text,
             mode,
             result_text: String::new(),
+            ask_open: false,
+            ask_error: None,
         });
         self.ensure_ui_timer();
         self.render();
@@ -587,6 +637,8 @@ impl SelectionController {
         };
         active.mode = Mode::Busy { action };
         active.result_text.clear();
+        active.ask_open = false;
+        active.ask_error = None;
         self.cancel_ai();
         self.copy_until = None;
         let seq = self.ai_seq;
@@ -617,6 +669,25 @@ impl SelectionController {
                 self.render();
             }
         }
+    }
+
+    fn open_ask(&mut self) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        if active.text.is_none() {
+            return;
+        }
+        self.cancel_ai();
+        self.copy_until = None;
+        if let Some(active) = self.active.as_mut() {
+            active.ask_open = true;
+            active.ask_error = None;
+            active.mode = Mode::Normal;
+            active.result_text.clear();
+        }
+        self.ensure_ui_timer();
+        self.render();
     }
 
     fn on_delta(&mut self, seq: u64, delta: &str) {
@@ -723,6 +794,24 @@ impl SelectionController {
             }
             return;
         };
+        if active.ask_open {
+            let card_rect = result_rect(
+                active.anchor,
+                active.toolbar,
+                active.work,
+                active.dpi,
+                ASK_HEIGHT,
+            );
+            let dpi = active.dpi;
+            let preview = active.text.as_deref().map(preview_text).unwrap_or_default();
+            let error = active.ask_error.clone();
+            if let Some(ui) = self.ui.as_mut() {
+                ui.hide_toolbar();
+                ui.hide_result();
+                ui.show_ask(card_rect, dpi, &preview, error.as_deref());
+            }
+            return;
+        }
         let toolbar_mode = if self.copy_until.is_some() && active.text.is_some() {
             ToolbarMode::CopyDone
         } else {
@@ -747,12 +836,21 @@ impl SelectionController {
         let Some(ui) = self.ui.as_mut() else {
             return;
         };
+        ui.hide_ask();
         ui.show_toolbar(toolbar_rect, dpi, toolbar_mode);
         match (result_position, card) {
             (Some(rect), Some(card)) => ui.show_result(rect, dpi, card),
             _ => ui.hide_result(),
         }
     }
+}
+
+fn preview_text(text: &str) -> String {
+    let mut preview: String = text.chars().take(200).collect();
+    if text.chars().count() > 200 {
+        preview.push('…');
+    }
+    preview
 }
 
 impl Drop for SelectionController {

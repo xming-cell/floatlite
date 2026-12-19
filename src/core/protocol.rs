@@ -17,6 +17,11 @@ pub(crate) enum ShellToChild {
     Quit,
     /// 打开 AI 配置页（划词结果“去配置”）。
     OpenConfig,
+    /// 划词追问已通过校验，交给面板新建会话并发送。
+    StartAsk {
+        selection: String,
+        question: String,
+    },
     AiEvent(Box<AiEvent>),
 }
 
@@ -66,6 +71,14 @@ pub(crate) fn encode_shell(message: &ShellToChild) -> String {
         ShellToChild::Hide => json!({ "type": "hide" }),
         ShellToChild::Quit => json!({ "type": "quit" }),
         ShellToChild::OpenConfig => json!({ "type": "open_config" }),
+        ShellToChild::StartAsk {
+            selection,
+            question,
+        } => json!({
+            "type": "start_ask",
+            "selection": selection,
+            "question": question,
+        }),
         ShellToChild::AiEvent(event) => json!({
             "type": "ai_event",
             "event": encode_event(event),
@@ -156,6 +169,16 @@ pub(crate) fn decode_shell(line: &str) -> Option<ShellToChild> {
         "open_config" => {
             exact_keys(&value, &["type"])?;
             Some(ShellToChild::OpenConfig)
+        }
+        "start_ask" => {
+            exact_keys(&value, &["type", "selection", "question"])?;
+            let selection = value.get("selection")?.as_str()?;
+            let question = value.get("question")?.as_str()?;
+            crate::core::selection::ask_prompt(selection, question).ok()?;
+            Some(ShellToChild::StartAsk {
+                selection: selection.to_string(),
+                question: question.to_string(),
+            })
         }
         "ai_event" => {
             exact_keys(&value, &["type", "event"])?;
@@ -289,6 +312,10 @@ mod tests {
             ShellToChild::Hide,
             ShellToChild::Quit,
             ShellToChild::OpenConfig,
+            ShellToChild::StartAsk {
+                selection: "选中的文字".into(),
+                question: "这是什么意思？".into(),
+            },
         ];
         for message in messages {
             let line = encode_shell(&message);
@@ -338,9 +365,25 @@ mod tests {
             r#"{"type":"upload_image","data":""}"#,
             r#"{"type":"upload_image","data":"not base64!"}"#,
             r#"{"type":"capture","extra":1}"#,
+            r#"{"type":"start_ask","selection":"x"}"#,
+            r#"{"type":"start_ask","selection":"x","question":"  "}"#,
+            r#"{"type":"start_ask","selection":"x","question":"q","extra":1}"#,
         ] {
             assert_eq!(decode_shell(line), None, "{line}");
             assert_eq!(decode_child(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn start_ask_rejects_over_long_selection_and_question() {
+        let selection = "字".repeat(crate::core::selection::MAX_SELECTION_CHARS + 1);
+        let question = "问".repeat(crate::core::selection::MAX_QUESTION_CHARS + 1);
+        for line in [
+            json!({ "type": "start_ask", "selection": selection, "question": "q" }).to_string(),
+            json!({ "type": "start_ask", "selection": "x", "question": question }).to_string(),
+            json!({ "type": "start_ask", "selection": "", "question": "q" }).to_string(),
+        ] {
+            assert_eq!(decode_shell(&line), None);
         }
     }
 

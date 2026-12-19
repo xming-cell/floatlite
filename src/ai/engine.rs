@@ -105,6 +105,10 @@ impl AiService {
             } => self.config_test(&base_url, &model, key, main_thread),
             AiRequest::ModelList { base_url } => self.model_list(&base_url, main_thread),
             AiRequest::NewChat => self.new_chat(),
+            AiRequest::Ask {
+                selection,
+                question,
+            } => self.start_ask(&selection, &question, main_thread),
             AiRequest::KeyGet => self.key_get(),
             AiRequest::KeyClear => self.key_clear(),
             AiRequest::AttachmentClear => self.clear_pending(),
@@ -367,6 +371,32 @@ impl AiService {
             return self.error("regenerate", "没有可重新生成的用户消息");
         }
         session.updated_at = history::now_millis();
+        self.begin_generation(session, config, key, main_thread)
+    }
+
+    /// 划词追问：新建普通会话并复用同一套流式生成，单次动作不走这里。
+    fn start_ask(&mut self, selection: &str, question: &str, main_thread: u32) -> Vec<AiEvent> {
+        if self.active.is_some() {
+            return self.error("send", "正在生成中，请先停止当前回复");
+        }
+        let prompt = match crate::core::selection::ask_prompt(selection, question) {
+            Ok(prompt) => prompt,
+            Err(err) => return self.error("send", &err),
+        };
+        let (config, key) = match self.require_ready() {
+            Ok(ready) => ready,
+            Err(err) => return self.error("send", &err),
+        };
+        let now = history::now_millis();
+        let mut session = self.history.create_session_for_ask(question.trim());
+        session.messages.push(Message {
+            role: Role::User,
+            content: prompt,
+            status: MessageStatus::Done,
+            created_at: now,
+            image: None,
+        });
+        session.updated_at = now;
         self.begin_generation(session, config, key, main_thread)
     }
 
@@ -1236,6 +1266,7 @@ mod tests {
                     image: None,
                 },
             ],
+            origin: None,
         };
         let raw = AiService::new().build_chat_body(&config, &session).unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();

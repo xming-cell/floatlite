@@ -127,6 +127,13 @@ impl PanelHost {
         self.send(ShellToChild::OpenConfig);
     }
 
+    pub(crate) fn start_ask(&mut self, selection: &str, question: &str) {
+        self.send(ShellToChild::StartAsk {
+            selection: selection.to_string(),
+            question: question.to_string(),
+        });
+    }
+
     pub(crate) fn shutdown(&mut self) {
         self.send(ShellToChild::Quit);
         // 关闭 stdin：即使子进程漏读了 quit，读到 EOF 也会自行退出。

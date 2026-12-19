@@ -5,23 +5,26 @@ use crate::core::layout::{scale, Rect};
 
 /// 单次划词文本上限：超过只提示，不截断、不发送。
 pub(crate) const MAX_SELECTION_CHARS: usize = 8000;
+/// 追问问题的字符上限（去掉首尾空白后计数）。
+pub(crate) const MAX_QUESTION_CHARS: usize = 2000;
 /// 单次 AI 结果在内存中的展示上限，防止异常响应占满内存。
 pub(crate) const MAX_RESULT_CHARS: usize = 20_000;
 
-pub(crate) const TOOLBAR_WIDTH: i32 = 251;
+pub(crate) const TOOLBAR_WIDTH: i32 = 309;
 pub(crate) const TOOLBAR_BODY_HEIGHT: i32 = 38;
 pub(crate) const TOOLBAR_CARET_HEIGHT: i32 = 5;
 pub(crate) const TOOLBAR_HEIGHT: i32 = TOOLBAR_BODY_HEIGHT + TOOLBAR_CARET_HEIGHT;
 pub(crate) const TOOLBAR_PADDING: i32 = 4;
 pub(crate) const TOOLBAR_GAP: i32 = 2;
 pub(crate) const TOOLBAR_SEPARATOR: i32 = 5;
-pub(crate) const TOOLBAR_BUTTON_WIDTHS: [i32; 4] = [66, 56, 56, 56];
+pub(crate) const TOOLBAR_BUTTON_WIDTHS: [i32; 5] = [66, 56, 56, 56, 56];
 pub(crate) const TOOLBAR_SELECTION_GAP: i32 = 8;
 
 pub(crate) const RESULT_WIDTH: i32 = 420;
 pub(crate) const RESULT_GAP: i32 = 8;
 pub(crate) const RESULT_STATUS_HEIGHT: i32 = 86;
 pub(crate) const RESULT_ANSWER_HEIGHT: i32 = 260;
+pub(crate) const ASK_HEIGHT: i32 = 196;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelectionAction {
@@ -69,6 +72,7 @@ pub(crate) enum ToolbarButton {
     AiSearch,
     Translate,
     Summarize,
+    Ask,
     Copy,
 }
 
@@ -78,6 +82,7 @@ impl ToolbarButton {
             Self::AiSearch => "AI 搜索",
             Self::Translate => "翻译",
             Self::Summarize => "总结",
+            Self::Ask => "追问",
             Self::Copy => "复制",
         }
     }
@@ -87,19 +92,21 @@ impl ToolbarButton {
             Self::AiSearch => Some(SelectionAction::AiSearch),
             Self::Translate => Some(SelectionAction::Translate),
             Self::Summarize => Some(SelectionAction::Summarize),
+            Self::Ask => None,
             Self::Copy => None,
         }
     }
 }
 
-pub(crate) const TOOLBAR_BUTTONS: [ToolbarButton; 4] = [
+pub(crate) const TOOLBAR_BUTTONS: [ToolbarButton; 5] = [
     ToolbarButton::AiSearch,
     ToolbarButton::Translate,
     ToolbarButton::Summarize,
+    ToolbarButton::Ask,
     ToolbarButton::Copy,
 ];
 
-/// 工具条客户区内的按钮矩形（物理像素，相对窗口左上角）。分隔条位于总结与复制之间。
+/// 工具条客户区内的按钮矩形（物理像素，相对窗口左上角）。分隔条位于总结与追问之间。
 pub(crate) fn button_rects(dpi: u32) -> Vec<(ToolbarButton, Rect)> {
     let pad = scale(dpi, TOOLBAR_PADDING);
     let gap = scale(dpi, TOOLBAR_GAP);
@@ -127,6 +134,24 @@ pub(crate) fn button_rects(dpi: u32) -> Vec<(ToolbarButton, Rect)> {
         x += w;
     }
     out
+}
+
+/// 追问卡的用户消息：固定模板，选区在前、用户问题在后（问题去掉首尾空白）。
+pub(crate) fn ask_prompt(selection: &str, question: &str) -> Result<String, String> {
+    if selection.is_empty() {
+        return Err("选区为空".to_string());
+    }
+    if selection.chars().count() > MAX_SELECTION_CHARS {
+        return Err("选区过长".to_string());
+    }
+    let question = question.trim();
+    if question.is_empty() {
+        return Err("请输入问题".to_string());
+    }
+    if question.chars().count() > MAX_QUESTION_CHARS {
+        return Err("问题过长".to_string());
+    }
+    Ok(format!("选中的这段“{selection}”，{question}"))
 }
 
 /// 命中工具条按钮；未命中返回 None。
@@ -284,7 +309,11 @@ mod tests {
     #[test]
     fn toolbar_buttons_are_hit_testable_at_96_dpi() {
         let rects = button_rects(96);
-        assert_eq!(rects.len(), 4);
+        assert_eq!(rects.len(), 5);
+        assert_eq!(
+            rects.iter().map(|(button, _)| *button).collect::<Vec<_>>(),
+            TOOLBAR_BUTTONS.to_vec()
+        );
         for (button, rect) in &rects {
             let x = (rect.left + rect.right) / 2;
             let y = (rect.top + rect.bottom) / 2;
@@ -296,7 +325,7 @@ mod tests {
             hit_button(rects[2].1.right + 1, rects[2].1.top + 1, 96),
             None
         );
-        let last = rects[3].1.right;
+        let last = rects[4].1.right;
         assert!(last <= TOOLBAR_WIDTH - TOOLBAR_PADDING);
     }
 
@@ -305,9 +334,22 @@ mod tests {
         let rects = button_rects(144);
         assert_eq!(rects[0].1.left, scale(144, TOOLBAR_PADDING));
         assert_eq!(
-            rects[3].1.right,
+            rects[4].1.right,
             scale(144, TOOLBAR_WIDTH - TOOLBAR_PADDING)
         );
+    }
+
+    #[test]
+    fn ask_prompt_uses_fixed_template_and_limits() {
+        let prompt = ask_prompt("选中的文字", "  这是什么意思？  ").unwrap();
+        assert_eq!(prompt, "选中的这段“选中的文字”，这是什么意思？");
+        assert!(ask_prompt("", "问题").is_err());
+        assert!(ask_prompt(&"字".repeat(MAX_SELECTION_CHARS + 1), "问题").is_err());
+        assert!(ask_prompt("选区", "   ").is_err());
+        let long = "问".repeat(MAX_QUESTION_CHARS + 1);
+        assert!(ask_prompt("选区", &long).is_err());
+        let max = "问".repeat(MAX_QUESTION_CHARS);
+        assert!(ask_prompt("选区", &max).is_ok());
     }
 
     #[test]
@@ -317,7 +359,7 @@ mod tests {
         let rect = toolbar_rect(selection, work, 96);
         assert_eq!(
             (rect.left, rect.top, rect.right, rect.bottom),
-            (475, 249, 726, 292)
+            (446, 249, 755, 292)
         );
         assert_eq!(selection.top - rect.bottom, 8);
     }
