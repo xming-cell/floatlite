@@ -11,6 +11,7 @@
 - 不为了“顺手”扩大切片；改动尽量小、可回滚。每条不可逆决策写进 `docs/decision-log.md`。
 - PowerShell 脚本含中文必须存为 **UTF-8 with BOM**（PS 5.1 否则解析失败）。
 - 没有实测证据不许声称完成：唯一完成信号是 `scripts/check.ps1` 退出码 0 且输出 `CHECK OK`，再加内存/交互实测记录。
+- 默认真机 / 交互测试在 Windows 11 虚拟机进行（D027、README「测试环境」、`DEV.md` §7）：除非用户明确要求在主机测试。
 
 ## 固定读取顺序（每次开工）
 
@@ -47,10 +48,11 @@ cargo run -- --devtools
 - `src/cli.rs` 参数解析（`--dev-url` / `--devtools` / `--log-file` / `--panel` / `--panel-idle-seconds`）；`src/events.rs` 事件队列；`src/logging.rs` 文件日志
 - `src/panel_state.rs` 面板位置/尺寸持久化（`%LOCALAPPDATA%\FloatLite\panel.json`）；`src/core/layout.rs` 另含最小尺寸与工作区夹紧
 - `src/ai/` AI 引擎：`config/http/sse/credentials/history/engine/protocol`（配置校验、WinHTTP 流式传输、SSE 解析、Windows 凭据、每会话 JSON 历史、状态机、Debug 脱敏）；密钥只在 Windows 凭据管理器，配置与历史不含密钥
+ - `src/selection/` 划词助手：`settings`（`selection.json` 开关持久化）/ `capture`（UI Automation 选区捕获）/ `ai`（一次性流式请求）/ `mod`（钩子、控制器与状态）
 - `src/panel_host.rs` 壳侧子进程管理与 stdio 行 JSON 线程；`src/panel_child.rs` `--panel` 子进程（独立窗口、WebView2、自定义协议、挂起）
-- `src/core/` 纯函数：`geometry.rs`（悬浮球几何）、`layout.rs`（面板定位）、`ipc.rs`（命令白名单）、`protocol.rs`（壳↔子进程协议）
+- `src/core/` 纯函数：`geometry.rs`（悬浮球几何）、`layout.rs`（面板定位）、`ipc.rs`（命令白名单）、`protocol.rs`（壳↔子进程协议）、`selection.rs`（划词限制 / 布局 / 提示词 / 请求体）
 - `src/platform/win.rs` wide/hinstance/register_class/error_box/load_icon；`src/platform/tray.rs` `Shell_NotifyIconW` 包装
-- `src/ui/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）；`src/ui/quick.rs` 原生快窗（QW-1 加载 / QW-3 失败兜底，GDI 自绘）
+- `src/ui/orb.rs` 分层悬浮球（`UpdateLayeredWindow` 自绘）；`src/ui/quick.rs` 原生快窗（QW-1 加载 / QW-3 失败兜底，GDI 自绘）；`src/ui/selection.rs` 划词工具条 / 结果窗（GDI 自绘，无焦点）
 - `frontend/` Vue 3 + Vite + TypeScript 面板（`vite-plugin-singlefile` 生成单 HTML；`src/components/` 对话/配置/历史/Markdown、`src/lib/` AI IPC/Markdown/格式化/剪贴板、`src/store/ai.ts` 状态）；`frontend/design/` 002 视觉基线静态稿、tokens、原生层规范与 10 张补充展示板
 - `assets/icon.ico` 内嵌图标；`scripts/gen_icon.py` 生成脚本
 - `scripts/check.ps1` 门禁；`scripts/mem.ps1` 进程树内存统计；`scripts/latency.ps1` 热键→快窗首帧延迟（默认窗口类 `FloatLiteQuick`）
@@ -65,7 +67,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-切片 001（原生壳 + 可销毁面板骨架）、002（界面视觉设计，静态视觉基线）与 003（面板架构重构与启动/内存优化）均已完成，tag `slice-001` / `slice-002` / `slice-003`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS；2026-12-16 评审修订已落稿（20px 圆角窗口/输入区、去快捷 chips、加号菜单、AI 配置屏，5 屏 + 8 状态），2026-12-17 补充设计落稿（10 张展示板，应用图标改为双气泡，图集 21 图 / 27 链接）。003 已完成：WebView2 面板迁出为同 exe `--panel` 子进程（stdin/stdout 行 JSON 协议），原生 GDI 快窗（QW-1 加载 / QW-3 失败兜底，20px 圆角，实测首帧中位 2.5 ms）、隐藏 `TrySuspend` + 空闲 180 s（`--panel-idle-seconds`）后彻底销毁子进程、自定义协议加载内嵌前端、单实例唤醒、启动超时与失败重试/查看日志/退出兜底、前端骨架屏→空态；27 个单元测试，完整 `check.ps1` → `CHECK OK`。实测空闲壳 WS 10.89 MB / Private 1.64 MB，空闲销毁后 12.46 MB / 2.04 MB；打开面板仍以 WebView2 为主（WS 399.96 MB / Private 192.82 MB，未达 ≤80 MB 初始预算，保留 WebView2 方案，复评见 D016）。遗留：exe RT_ICON 嵌入、悬浮球 002 视觉（2026-12-18 均已由 ISSUE-0003/0004 解决）。2026-12-18：004 前置完成（ISSUE-0005 页面就绪握手；ISSUE-0006/0007 位置/尺寸持久化与可缩放，最小 360×480 逻辑像素、最大工作区，D018）；用户确认 Q3 选项 1（密钥规则边界，D017）与 Q8 顺序。**004 AI 对话已完成**（2026-12-18）：Rust 壳内 AI 引擎（配置 / WinHTTP SSE 流式 / 停止与错误重试 / 测试连接 / Windows 凭据 / 每会话 JSON 历史 / 本地搜索 / 删除清空确认）+ 前端对话、历史、AI 配置三屏（Markdown 安全渲染、代码复制、错误条、重新生成）；生成中隐藏或空闲销毁面板后继续生成，生成中重开可恢复；密钥不进配置 / 历史 / 日志（Debug 脱敏），仅 AI 配置页经 Rust 取回用于掩码 / 显隐 / 复制；完整门禁 71 tests passed / `CHECK OK`。实测空闲壳 11.05 / 1.67 MB（003 为 10.89 / 1.64），打开面板全量 8 进程 WS 391.99–402.83 / Private 152.69–173.69 MB；D019 复评保留 WebView2 `--panel` 子进程（仍高于 ≤80 MB 预算，ISSUE-0001 open）。Q3 第 3 问（配置屏字段）与完成后重开空态问题后来已于 2026-12-18 决策收尾（D022/D023，见下）。用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常；当时保留为问题台账项；后续 ISSUE-0008/0009 已解决，ISSUE-0010 已实现（见下）。D020（2026-12-18）确认方向：翻译走 AI 专用请求、不内置免费模型插件、工具仅安全只读最小集（不做终端/PowerShell/代码执行/写文件/装软件/操作浏览器 GUI）、005 增一键截全屏 + 视觉问答 + 截图动作菜单、007 联网搜索 + 上下文轻量显示、008 工具调用最小集；新增 ISSUE-0011（通用符号计算按需 worker 未决，deferred）。005 后来按用户重定范围完成（D024，见下）。全系统划词为 006（排在 005 之后；005 已于 2026-12-18 完成，见下）。详见 `SLICES.md` / `SPEC.md` / `LOG.md`。
+切片 001（原生壳 + 可销毁面板骨架）、002（界面视觉设计，静态视觉基线）与 003（面板架构重构与启动/内存优化）均已完成，tag `slice-001` / `slice-002` / `slice-003`。002 的默认主题为瓷白松石（组件 02 + 配色 02），视觉稿在 `frontend/design/`，纯静态 HTML/CSS；2026-12-16 评审修订已落稿（20px 圆角窗口/输入区、去快捷 chips、加号菜单、AI 配置屏，5 屏 + 8 状态），2026-12-17 补充设计落稿（10 张展示板，应用图标改为双气泡，图集 21 图 / 27 链接）。003 已完成：WebView2 面板迁出为同 exe `--panel` 子进程（stdin/stdout 行 JSON 协议），原生 GDI 快窗（QW-1 加载 / QW-3 失败兜底，20px 圆角，实测首帧中位 2.5 ms）、隐藏 `TrySuspend` + 空闲 180 s（`--panel-idle-seconds`）后彻底销毁子进程、自定义协议加载内嵌前端、单实例唤醒、启动超时与失败重试/查看日志/退出兜底、前端骨架屏→空态；27 个单元测试，完整 `check.ps1` → `CHECK OK`。实测空闲壳 WS 10.89 MB / Private 1.64 MB，空闲销毁后 12.46 MB / 2.04 MB；打开面板仍以 WebView2 为主（WS 399.96 MB / Private 192.82 MB，未达 ≤80 MB 初始预算，保留 WebView2 方案，复评见 D016）。遗留：exe RT_ICON 嵌入、悬浮球 002 视觉（2026-12-18 均已由 ISSUE-0003/0004 解决）。2026-12-18：004 前置完成（ISSUE-0005 页面就绪握手；ISSUE-0006/0007 位置/尺寸持久化与可缩放，最小 360×480 逻辑像素、最大工作区，D018）；用户确认 Q3 选项 1（密钥规则边界，D017）与 Q8 顺序。**004 AI 对话已完成**（2026-12-18）：Rust 壳内 AI 引擎（配置 / WinHTTP SSE 流式 / 停止与错误重试 / 测试连接 / Windows 凭据 / 每会话 JSON 历史 / 本地搜索 / 删除清空确认）+ 前端对话、历史、AI 配置三屏（Markdown 安全渲染、代码复制、错误条、重新生成）；生成中隐藏或空闲销毁面板后继续生成，生成中重开可恢复；密钥不进配置 / 历史 / 日志（Debug 脱敏），仅 AI 配置页经 Rust 取回用于掩码 / 显隐 / 复制；完整门禁 71 tests passed / `CHECK OK`。实测空闲壳 11.05 / 1.67 MB（003 为 10.89 / 1.64），打开面板全量 8 进程 WS 391.99–402.83 / Private 152.69–173.69 MB；D019 复评保留 WebView2 `--panel` 子进程（仍高于 ≤80 MB 预算，ISSUE-0001 open）。Q3 第 3 问（配置屏字段）与完成后重开空态问题后来已于 2026-12-18 决策收尾（D022/D023，见下）。用户 2026-12-18 手测真实第三方 OpenAI 兼容服务正常；当时保留为问题台账项；后续 ISSUE-0008/0009 已解决，ISSUE-0010 已实现（见下）。D020（2026-12-18）确认方向：翻译走 AI 专用请求、不内置免费模型插件、工具仅安全只读最小集（不做终端/PowerShell/代码执行/写文件/装软件/操作浏览器 GUI）、005 增一键截全屏 + 视觉问答 + 截图动作菜单、007 联网搜索 + 上下文轻量显示、008 工具调用最小集；新增 ISSUE-0011（通用符号计算按需 worker 未决，deferred）。005 后来按用户重定范围完成（D024，见下）。全系统划词为 006a / 006b（006a 已于 2026-12-18 完成，见下）。详见 `SLICES.md` / `SPEC.md` / `LOG.md`。
 
 2026-12-18 问题台账清理：已解决并删除 ISSUE-0005/0006/0007；完成并删除 ISSUE-0003（exe RT_ICON 由 `build.rs` 调 `rc.exe` 嵌入 9 档图标）与 ISSUE-0004（悬浮球按 002 稿原生自绘：松石绿单气泡、64 逻辑 px、五态、48 逻辑 px 透明边距，面板定位用 `visual_rect`；005 起气泡改为双气泡，D024）；单测 71 → 74，完整 `check.ps1` → 74 passed / `CHECK OK`（D021）。
 
@@ -76,3 +78,7 @@ cargo run -- --devtools
 2026-12-18 完成 005 收尾（ISSUE-0014/0015/0016 已解决并删除台账）：截图选区初始手动框选（无选区不能确认 / 复制，拖拽新建中仅虚线框、松手后显示把手 / 标签 / 工具条）；选区覆盖窗离屏双缓冲消除闪烁；共享屏幕点击→附件由约 651 ms 降至 329–377 ms（PNG Fast+Up、抓屏延时 120 ms、保留 CAPTUREBLT）；`src/capture.rs` 保留 bitblt / copy 计时日志；release 证据 `docs/shots/005-wrap-*`，单测 85 / `CHECK OK`；2026-12-18 回归修复选区缩放预览 top-down DIB 源 Y 偏移（`preview_source_y`），单测 86 / `CHECK OK`，证据 `docs/shots/005-preview-fixed-*`。
 
 2026-12-18 测试方式决定（D025）：AI 验收测试主流程直接使用用户真实 AI 配置与凭据管理器中的密钥；`scripts/test-launch.ps1` 复制真实 `config.json`（不含密钥）到临时 `LOCALAPPDATA` 启动 release，隔离测试历史 / 日志 / 面板状态；mock 仅保留给异常路径与单元测试，详见 `DEV.md` §6。
+
+2026-12-18 完成 **006a 全系统划词（选区捕获与一次性工具条）**（tag `slice-006a`，D026）：悬浮球/托盘右键菜单可勾选「划词助手」（默认关闭，`selection.json` 持久化）；`WH_MOUSE_LL` + UI Automation `TextPattern` 读取选区（不读剪贴板、不复制、日志无文本）；`WH_KEYBOARD_LL` 只认 Esc 关闭；选区上方 8 逻辑 px 无焦点原生工具条（AI 搜索 / 翻译 / 总结 / 复制）与结果窗；一次性流式请求复用当前主模型、不写历史/不进面板；>8000 字只提示不发送；未配置可「去配置」（`ShellToChild::OpenConfig` → 面板 AI 配置页）；复制写 `CF_UNICODETEXT` 并显示「已复制」1.5 秒；release 真机验收（2560×1600@150%，记事本/Edge，真实配置 + Windows 凭据，隔离目录）通过；103 tests / `CHECK OK`；空闲壳 WS 21.59 / Private 3.07 MB、工具条 21.61/3.09、结果卡 27.79/4.30 MB（UIAutomation 加载使空闲内存高于 005，观察项）；证据 `docs/shots/006a-*.png`。006b（追问 / 进面板 / 写历史）待开；TTS（ISSUE-0018）、剪贴板兼容模式（ISSUE-0019，仅实测记事本/Edge，Office/VS Code/终端等未测）、窗口固定（ISSUE-0020）均 deferred。
+
+2026-12-19 测试环境与视觉反馈（D027）：默认真机 / 交互测试改在 Windows 11 虚拟机（`D:\VMs\Win11-FloatLite\Win11-FloatLite.vmx`，guest `10.169.167.73`，桥接 `mcp__windows_vm__*`，主机代理 `D:\VMs\Win11-FloatLite\vm-proxy.py`，guest 真实 AI 请求已验证经代理流式返回）；除非用户明确要求在主机测试，否则默认用虚拟机，细则见 README「测试环境」与 DEV §7。用户反馈框选覆盖层 / 划词工具条与小窗样式不搭配主题、需视觉打磨，记 ISSUE-0021（deferred）。

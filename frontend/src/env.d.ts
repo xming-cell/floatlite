@@ -15,4 +15,6 @@ interface Window {
   __floatliteToast?: (message: string, level?: 'info' | 'error' | 'success') => void
   /** 面板子进程显示窗口后通知页面退出骨架屏，切到界面。 */
   __floatliteShown?: () => void
+  /** 划词结果中的“去配置”：壳请求面板直接切到 AI 配置页。 */
+  __floatliteOpenConfig?: () => void
 }

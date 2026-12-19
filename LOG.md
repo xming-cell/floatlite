@@ -392,3 +392,24 @@
 - 修复：新增 `preview_source_y(image_height, sel) = image_height - sel.y - sel.h`，仅替换选区那次 `StretchDIBits` 的源 Y（目标 Y 仍 `sel.y`，面积不变）；整幅 dimmed 全图绘制不受影响。新增 `preview_source_y_maps_top_down_selection_from_bottom_origin` 单测。
 - 证据：完整 `scripts/check.ps1` → 86 tests passed / `CHECK OK`。release 隔离实测（2560×1600@150%；未关闭用户 debug 实例：使用仅把唯一字符串 `Local\FloatLite.Shell` 等长替换为 `Local\FloatLite.Test1` 的 release 临时副本，按 D025 准备独立数据目录；临时副本不在仓库）：顶部 600×300 选区显示「轨迹 / 上下文」「已同步…」「隔离测试实例…」，拖底边扩为 600×500 后正确新增「新会话」「把问题写在这里。」；选区内画面与选区外暗化背景同 Y 对齐，缩放只改变范围。原始截图 `docs/shots/005-preview-fixed-600x300.png`、`005-preview-fixed-600x500.png`。
 - 教训：GDI `StretchDIBits` 的 top-down DIB 只改变目标行方向，源坐标原点仍在底边；新增源 / 目标矩形绘制后必须核对预览与底色同坐标对齐，不能只测最终裁剪结果。
+
+## 2026-12-18 · 006a · 全系统划词：选区捕获与一次性工具条
+
+- 用时：2026-12-18 晚（实现、release 真机验收、排障与文档收尾）。
+- 决策：D026（m00039）九条——托盘/悬浮球右键菜单可勾选「划词助手」（默认关闭，`selection.json` 持久化 `version` / `enabled`，不新增全局热键）；006 拆为 006a（本片）与 006b（追问卡片 / 进面板 / 写历史，待开）；006a 的「AI 搜索」不接搜索 API，用当前配置做一次性模型请求（007 再联网）；翻译复用当前主模型，不新增翻译模型配置；TTS 本片不做记 ISSUE-0018；选区上限 8000 字，超过只提示「选区过长（上限 8000 字）」；仅用 UIA 读取选区，不默认读剪贴板，实测后再评估显式兼容模式（ISSUE-0019）；窗口固定记 ISSUE-0020；选区文本只在内存、不写日志/配置/历史/临时文件，单次动作不写历史、不开面板（「去配置」除外），工具条/结果窗不抢焦点，Esc/外部点击关闭并取消请求，只有点「复制」才写 `CF_UNICODETEXT`（1.5 秒后只恢复工具条状态，不回读/还原剪贴板）。
+- 交付：新增 `src/core/selection.rs`（限制 / 布局 / 按钮命中 / 提示词 / 消息体纯函数 + 12 tests）、`src/selection/{mod,settings,capture,ai}.rs`（控制器与钩子、`selection.json`、UIA TextPattern 捕获线程、一次性流式请求线程）、`src/ui/selection.rs`（原生无焦点工具条与结果窗，GDI 自绘 + 滚轮）；`src/app.rs` 接入托盘勾选、事件、定时器与 shutdown；`src/events.rs` 新增 `Selection*` 与 `ToggleSelection` / `OpenConfig` 事件；`src/core/protocol.rs` / `src/panel_host.rs` / `src/panel_child.rs` / `frontend/src/App.vue` / `env.d.ts` 增加 `OpenConfig`（面板未打开先打开，就绪后直接进 AI 配置页）；`src/ai/engine.rs` 仅将 5 个辅助函数改为 `pub(crate)` 供划词请求复用；`Cargo.toml` 增加 `Win32_UI_Accessibility`、`Win32_System_Ole`；`docs/decision-log.md` D026、`docs/issues/0018-selection-tts.md` / `0019-selection-clipboard-compat.md` / `0020-window-pin.md` 及索引、`SLICES.md`、`SPEC.md`、`README.md`、`TROUBLESHOOTING.md`、`AGENTS.md`。
+- 结果：完整 `scripts/check.ps1` 退出 0 → 103 tests passed / `CHECK OK`（fmt、clippy、前端 typecheck + build、release 构建 16.54 s）。release 真机验收（2560×1600@150%，`scripts/test-launch.ps1 -Keep` 隔离目录 `%TEMP%\FloatLite-test-006a`，真实 `config.json` + Windows 凭据管理器密钥，D025）：
+  - 记事本（`RichEditD2DPT`）与 Edge（Chromium）拖选后约 120 ms 出现工具条；选区顶 472、工具条底 460（150% 下 12 物理 px = 8 逻辑 px）；按钮顺序 AI 搜索 / 翻译 / 总结 / 复制；点击后前台仍是记事本，未抢焦点；Esc（低层键盘钩子，合成 `Shortcut("esc")` 也生效）与外部点击收起；点击工具条/结果卡不触发重新捕获；选中前后剪贴板保持哨兵 `SENTINEL-CLIPBOARD-DO-NOT-TOUCH` 不变。
+  - 真实配置流式：AI 搜索（模型知识，不接搜索 API）、翻译（中文→英文、英文→中文）、总结正常显示；不打开面板、测试目录无 `history`、日志 353 行检索无选区文本/提示/结果；日志仅 `selection: ai <action> started|done`。
+  - 加载态（结果卡流式「生成中…」）、错误（临时把隔离测试 config 的 `base_url` 改为 `http://127.0.0.1:9` → 「AI 搜索失败 / 无法连接到接口地址」+ 重试，恢复备份后重试成功）、未配置（删除隔离测试 `config.json` → 「尚未配置 AI / 填写接口地址、模型和密钥后可用」+ 去配置，点击打开面板 AI 配置页并收起工具条/卡片）、复制（写剪贴板，工具条显示「已复制 | 已复制到剪贴板，1.5 秒后恢复」，约 1.5 s 恢复四按钮）均实测；测试配置已从备份恢复。
+  - 9000 个 `a` 选区（Edge 页面）→ 日志 `selection: captured too long chars=9000`，只显示「选区过长（上限 8000 字）」，无请求/无面板/无历史；证据 `docs/shots/006a-too-long.png`。
+  - 托盘/悬浮球右键菜单「划词助手」可勾选、默认关闭、`selection.json` 在 `{"enabled":true,"version":1}` / `{"enabled":false,"version":1}` 间切换，`-Keep` 重启保持；无新全局热键。
+  - 内存（release 隔离实例，`mem.ps1`，工具条/结果卡关闭后）：空闲壳（启用划词、无面板）1 进程、`webview2=0`，WS 21.59 / Private 3.07 MB；工具条显示 21.61 / 3.09 MB；结果卡打开 27.79 / 4.30 MB（另一次 27.29 / 4.63 MB）。005 空闲为 11.53 / 1.71 MB，升高归因于 UIAutomation 与钩子/选区模块加载，记为观察项。
+  - 证据截图：`docs/shots/006a-{tray-menu,tray-menu-off,result-search,result-translate,result-translate-en,result-summarize,toolbar-copy,result-streaming,result-error,result-unconfigured,open-config,too-long}.png`。
+- 排障与教训：
+  1. 结果卡正文曾每字一行：`GetTextExtentExPointW` 的最后一个参数 `lpsize` 不能传 NULL（传 NULL 调用失败、`fit=0`，wrap 退化为每次 1 字符）；改传 `&mut SIZE::default()` 后正常。
+  2. Esc 不能用 80 ms `GetAsyncKeyState(VK_ESCAPE)` 轮询捕获（合成/极短按键会漏）；改为随 enabled 安装 `WH_KEYBOARD_LL`，只认 `WM_KEYDOWN/WM_SYSKEYDOWN` + `vkCode == VK_ESCAPE`，回调只入队 `Event::SelectionEscape`。
+  3. 截图证据先核对裁剪区域是否覆盖内容：曾把结果卡左侧文字区裁掉而误判「结果卡空白」；`PrintWindow` 对 DPI-unaware / 分层窗口会得到虚拟化尺寸或裁切，不适合做证据；Windows-MCP 截图 `save_path` 是 1728×1080 下采样（物理 2560×1600 的 0.675 倍）。
+  4. Edge 测试中点击/拖选偶尔多开 Bing 搜索标签页：关闭划词助手（不装钩子、日志仅 `selection: disabled`）后用同一自动化拖选仍复现（7→8 tabs），且标题选区两个工具条不重叠时不出现；判定为 Edge / 自动化测试环境行为，不算本片缺陷。Windows 11 记事本 Rewrite 圆形按钮与 Edge 自带选区工具条可能遮挡我们的工具条（`WindowFromPoint` 证实命中仍是 `FloatLiteSelectionToolbar`）；真机证据已改用 Edge 长文本页避开遮挡。
+  5. 启用划词后空闲内存高于 005，主要是 UIAutomation / 低级钩子相关模块加载；本次只做单次采样，未做长时间泄漏测试。
+- 遗留：ISSUE-0001（open，面板内存）；ISSUE-0011/0012/0013/0017（deferred）；新增 ISSUE-0018（TTS）、0019（剪贴板兼容模式，Notepad/Edge 已实测 UIA 可用，Office/VS Code/终端等未测）、0020（窗口固定），均 deferred。已知小限制：无状态机单独单测、未实现轻阴影、工具条贴顶回退到下方时 caret 仍朝下、滚轮依赖系统悬停滚动、仅测 2560×1600@150% 单屏与两个应用；006b（追问卡片 / 进面板 / 写历史）待开。

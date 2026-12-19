@@ -123,6 +123,10 @@ impl PanelHost {
         self.send(ShellToChild::AiEvent(Box::new(event)));
     }
 
+    pub(crate) fn open_config(&mut self) {
+        self.send(ShellToChild::OpenConfig);
+    }
+
     pub(crate) fn shutdown(&mut self) {
         self.send(ShellToChild::Quit);
         // 关闭 stdin：即使子进程漏读了 quit，读到 EOF 也会自行退出。

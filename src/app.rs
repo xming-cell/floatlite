@@ -24,10 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW, GetCursorPos,
     GetMessageW, GetWindowThreadProcessId, KillTimer, PostMessageW, PostQuitMessage,
-    SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu, TranslateMessage, HICON,
-    MF_SEPARATOR, MF_STRING, MSG, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, TPM_NONOTIFY,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL,
-    WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
+    SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu, TranslateMessage, HICON, MF_CHECKED,
+    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_DESTROY, WM_HOTKEY,
+    WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_TIMER, WS_OVERLAPPED,
 };
 
 use crate::ai::engine::AiService;
@@ -42,6 +42,7 @@ use crate::panel_child;
 use crate::panel_host::PanelHost;
 use crate::panel_state::{self, PanelGeometry};
 use crate::platform::{tray, win};
+use crate::selection::{self, SelectionController};
 use crate::ui::region::{self, RegionSelector};
 use crate::ui::{orb, quick::QuickWindow};
 
@@ -52,6 +53,7 @@ const TIMER_SHOT: usize = 2;
 const CAPTURE_DELAY_MS: u32 = 120;
 const MENU_OPEN: u32 = 1;
 const MENU_QUIT: u32 = 2;
+const MENU_SELECTION: u32 = 3;
 const MUTEX_NAME: &str = "Local\\FloatLite.Shell";
 const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
 /// 子进程从启动到 WebView2 报 ready 的最长容忍时间；超过就按失败兜底处理，避免快窗无限转圈。
@@ -170,6 +172,7 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
     let idle_timeout = Duration::from_secs(cli.panel_idle_seconds);
     let panel_geometry_path = panel_state::default_path();
     let panel_geometry = panel_state::load(&panel_geometry_path);
+    let main_thread = unsafe { GetCurrentThreadId() };
     let mut state = State {
         ctrl_hwnd,
         orb_hwnd,
@@ -183,7 +186,7 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         timer_ok,
         hinstance,
         cli,
-        main_thread: unsafe { GetCurrentThreadId() },
+        main_thread,
         idle_timeout,
         opened_at: None,
         log_path,
@@ -194,6 +197,8 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         capturing: false,
         pending_capture: None,
         capture_started: None,
+        selection: SelectionController::new(hinstance, ctrl_hwnd, main_thread),
+        pending_open_config: false,
     };
 
     let mut msg = MSG::default();
@@ -315,6 +320,9 @@ struct State {
     capturing: bool,
     pending_capture: Option<CaptureMode>,
     capture_started: Option<Instant>,
+    selection: SelectionController,
+    /// 面板就绪后要直接打开 AI 配置页（来自划词结果“去配置”）。
+    pending_open_config: bool,
 }
 
 impl State {
@@ -382,6 +390,52 @@ impl State {
             Event::Quit => *running = false,
             Event::CaptureNow => self.perform_capture(),
             Event::RegionFinished(outcome) => self.region_finished(outcome),
+            Event::SelectionMouse(mouse) => {
+                if !self.capturing {
+                    self.selection.handle_mouse(mouse);
+                }
+            }
+            Event::SelectionEscape => {
+                if !self.capturing {
+                    self.selection.handle_escape();
+                }
+            }
+            Event::SelectionCaptureNow => {
+                if !self.capturing {
+                    self.selection.handle_capture_now();
+                }
+            }
+            Event::SelectionTick => {
+                if !self.capturing {
+                    self.selection.handle_tick();
+                }
+            }
+            Event::SelectionWorker(worker) => {
+                if !self.capturing {
+                    self.selection.handle_worker(worker);
+                }
+            }
+            Event::SelectionToolbarClick(button) => {
+                if !self.capturing {
+                    self.selection.handle_toolbar_click(button);
+                }
+            }
+            Event::SelectionResultClick(click) => {
+                if !self.capturing {
+                    self.selection.handle_result_click(click);
+                }
+            }
+            Event::ToggleSelection => {
+                if !self.capturing {
+                    let next = !self.selection.enabled();
+                    self.selection.set_enabled(next);
+                }
+            }
+            Event::OpenConfig => {
+                if !self.capturing {
+                    self.open_config_panel();
+                }
+            }
         }
     }
 
@@ -401,6 +455,7 @@ impl State {
                         }
                         host.show();
                     }
+                    self.try_deliver_open_config();
                 } else if let Some(host) = self.host.as_mut() {
                     host.hide();
                     self.hidden_at = Some(Instant::now());
@@ -461,6 +516,8 @@ impl State {
         if self.capturing || self.overlay.is_some() {
             return;
         }
+        self.selection.dismiss();
+        self.pending_open_config = false;
         self.capture_started = Some(Instant::now());
         log::info!("capture: begin {mode:?}");
         self.capturing = true;
@@ -645,6 +702,7 @@ impl State {
     }
 
     fn open_panel(&mut self) {
+        self.selection.dismiss();
         if self.open {
             return;
         }
@@ -682,6 +740,7 @@ impl State {
                 Err(err) => {
                     log::error!("panel: spawn failed: {err}");
                     self.opened_at = None;
+                    self.pending_open_config = false;
                     if let Some(quick) = &self.quick {
                         quick.set_error();
                     }
@@ -699,10 +758,41 @@ impl State {
                 host.show();
             }
         }
+        self.try_deliver_open_config();
         log::debug!(
             "panel: open dispatched in {} us",
             started.elapsed().as_micros()
         );
+    }
+
+    /// 划词结果“去配置”：打开面板并切到 AI 配置页；面板未就绪时等 Ready/首次 show 后补发。
+    fn open_config_panel(&mut self) {
+        self.selection.dismiss();
+        self.pending_open_config = true;
+        if self.open {
+            self.try_deliver_open_config();
+        } else {
+            self.open_panel();
+            if !self.open {
+                self.pending_open_config = false;
+                return;
+            }
+            self.try_deliver_open_config();
+        }
+    }
+
+    fn try_deliver_open_config(&mut self) {
+        if !self.pending_open_config || !self.open {
+            return;
+        }
+        let Some(host) = self.host.as_mut() else {
+            return;
+        };
+        if !host.ready {
+            return;
+        }
+        host.open_config();
+        self.pending_open_config = false;
     }
 
     fn panel_rect(&self) -> crate::core::layout::Rect {
@@ -745,6 +835,8 @@ impl State {
     }
 
     fn close_panel(&mut self, reason: &str) {
+        self.selection.dismiss();
+        self.pending_open_config = false;
         if !self.open {
             return;
         }
@@ -852,8 +944,21 @@ impl State {
                 return;
             };
             let open = win::wide("打开面板");
+            let selection_label = win::wide("划词助手");
             let quit = win::wide("退出 FloatLite");
             let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN as usize, PCWSTR(open.as_ptr()));
+            let flags = MF_STRING
+                | if self.selection.enabled() {
+                    MF_CHECKED
+                } else {
+                    MF_UNCHECKED
+                };
+            let _ = AppendMenuW(
+                menu,
+                flags,
+                MENU_SELECTION as usize,
+                PCWSTR(selection_label.as_ptr()),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT as usize, PCWSTR(quit.as_ptr()));
             let mut point = POINT::default();
@@ -872,6 +977,7 @@ impl State {
             let _ = DestroyMenu(menu);
             match chosen.0 as u32 {
                 MENU_OPEN => push_event(Event::OpenPanel),
+                MENU_SELECTION => push_event(Event::ToggleSelection),
                 MENU_QUIT => push_event(Event::Quit),
                 _ => {}
             }
@@ -880,6 +986,8 @@ impl State {
 
     fn shutdown(&mut self) {
         self.open = false;
+        self.selection.shutdown();
+        self.pending_open_config = false;
         self.ai.shutdown();
         self.capturing = false;
         self.pending_capture = None;
@@ -949,6 +1057,17 @@ unsafe extern "system" fn ctrl_wndproc(
                 let _ = KillTimer(Some(hwnd), TIMER_SHOT);
             }
             push_event(Event::CaptureNow);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == selection::timer_capture() => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), selection::TIMER_SELECTION_CAPTURE);
+            }
+            push_event(Event::SelectionCaptureNow);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == selection::timer_ui() => {
+            push_event(Event::SelectionTick);
             LRESULT(0)
         }
         WM_DESTROY => {

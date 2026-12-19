@@ -76,6 +76,8 @@ struct ChildState {
     ready: bool,
     visible: bool,
     pending_show: bool,
+    frontend_ready: bool,
+    pending_open_config: bool,
     generation: u64,
     started: Instant,
 }
@@ -172,7 +174,7 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
             }
         })
         .with_on_page_load_handler(|event, url| match event {
-            PageLoadEvent::Started => log::info!("panel: page load started {url}"),
+            PageLoadEvent::Started => on_page_started(&url),
             PageLoadEvent::Finished => on_page_finished(&url),
         })
         .with_devtools(devtools || dev_url.is_some())
@@ -216,6 +218,8 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
             ready: false,
             visible: false,
             pending_show: false,
+            frontend_ready: false,
+            pending_open_config: false,
             generation: 0,
             started,
         });
@@ -354,6 +358,15 @@ fn on_page_finished(url: &str) {
     }
 }
 
+fn on_page_started(url: &str) {
+    log::info!("panel: page load started {url}");
+    STATE.with(|cell| {
+        if let Some(state) = cell.borrow_mut().as_mut() {
+            state.frontend_ready = false;
+        }
+    });
+}
+
 impl ChildState {
     fn on_page_finished(&mut self) {
         if self.ready {
@@ -384,6 +397,25 @@ impl ChildState {
                 *running = false;
             }
             ShellToChild::AiEvent(event) => self.deliver_ai_event(*event),
+            ShellToChild::OpenConfig => self.request_open_config(),
+        }
+    }
+
+    fn request_open_config(&mut self) {
+        self.pending_open_config = true;
+        self.try_open_config();
+    }
+
+    fn try_open_config(&mut self) {
+        if !self.pending_open_config || !self.visible || !self.frontend_ready {
+            return;
+        }
+        self.pending_open_config = false;
+        if let Err(err) = self
+            .webview
+            .evaluate_script("window.__floatliteOpenConfig && window.__floatliteOpenConfig()")
+        {
+            log::warn!("panel: 打开 AI 配置页失败：{err}");
         }
     }
 
@@ -451,6 +483,7 @@ impl ChildState {
         log::info!("panel: shown in {} ms", started.elapsed().as_millis());
         emit(ChildToShell::Shown);
         self.notify_frontend_shown();
+        self.try_open_config();
     }
 
     /// 页面可能在 show 之后才重新加载/挂载；通知一次不够，需要页面就绪握手与加载完成时补发。
@@ -524,10 +557,12 @@ impl ChildState {
         match command {
             Command::Close => emit(ChildToShell::CloseRequested),
             Command::PageReady => {
+                self.frontend_ready = true;
                 if self.visible {
                     log::info!("panel: page ready while visible, notifying frontend");
                     self.notify_frontend_shown();
                 }
+                self.try_open_config();
             }
             Command::Ping => {
                 let _ = self.webview.evaluate_script(

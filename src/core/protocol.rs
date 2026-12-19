@@ -8,10 +8,15 @@ use crate::core::layout::Rect;
 /// 壳进程发给 `--panel` 子进程的命令（标准输入，一行一个 JSON）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ShellToChild {
-    Prepare { rect: Rect, dpi: u32 },
+    Prepare {
+        rect: Rect,
+        dpi: u32,
+    },
     Show,
     Hide,
     Quit,
+    /// 打开 AI 配置页（划词结果“去配置”）。
+    OpenConfig,
     AiEvent(Box<AiEvent>),
 }
 
@@ -60,6 +65,7 @@ pub(crate) fn encode_shell(message: &ShellToChild) -> String {
         ShellToChild::Show => json!({ "type": "show" }),
         ShellToChild::Hide => json!({ "type": "hide" }),
         ShellToChild::Quit => json!({ "type": "quit" }),
+        ShellToChild::OpenConfig => json!({ "type": "open_config" }),
         ShellToChild::AiEvent(event) => json!({
             "type": "ai_event",
             "event": encode_event(event),
@@ -146,6 +152,10 @@ pub(crate) fn decode_shell(line: &str) -> Option<ShellToChild> {
         "quit" => {
             exact_keys(&value, &["type"])?;
             Some(ShellToChild::Quit)
+        }
+        "open_config" => {
+            exact_keys(&value, &["type"])?;
+            Some(ShellToChild::OpenConfig)
         }
         "ai_event" => {
             exact_keys(&value, &["type", "event"])?;
@@ -278,6 +288,7 @@ mod tests {
             ShellToChild::Show,
             ShellToChild::Hide,
             ShellToChild::Quit,
+            ShellToChild::OpenConfig,
         ];
         for message in messages {
             let line = encode_shell(&message);

@@ -1,0 +1,259 @@
+//! 只用 UI Automation 读取当前选区；不访问剪贴板，不写日志中的文本。
+use std::thread;
+
+use windows::core::IUnknown;
+use windows::Win32::Foundation::POINT;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationTextRange, UIA_TextPatternId,
+};
+
+use crate::core::layout::Rect;
+use crate::core::selection::MAX_SELECTION_CHARS;
+use crate::events::{push_event_wake, Event};
+use crate::selection::{CaptureOutcome, SelectionSnapshot, SelectionWorkerEvent};
+
+const MAX_PARENTS: usize = 6;
+
+/// 在短命工作线程里读取选区；钩子回调和主线程都不做 UIA 重活。
+pub(crate) fn spawn_capture(seq: u64, point: POINT, main_thread: u32) {
+    let spawned = thread::Builder::new()
+        .name("selection-uia".to_string())
+        .spawn(move || {
+            let outcome = capture_at(point);
+            log_capture(&outcome);
+            push_event_wake(
+                Event::SelectionWorker(SelectionWorkerEvent::Captured { seq, outcome }),
+                main_thread,
+            );
+        });
+    if spawned.is_err() {
+        log::warn!("selection: 无法创建选区捕获线程");
+        push_event_wake(
+            Event::SelectionWorker(SelectionWorkerEvent::Captured {
+                seq,
+                outcome: CaptureOutcome::Failed("无法创建选区捕获线程".to_string()),
+            }),
+            main_thread,
+        );
+    }
+}
+
+fn log_capture(outcome: &CaptureOutcome) {
+    match outcome {
+        CaptureOutcome::Captured(snapshot) => {
+            log::info!(
+                "selection: captured chars={}",
+                snapshot.text.chars().count()
+            );
+        }
+        CaptureOutcome::TooLong { chars, .. } => {
+            log::info!("selection: captured too long chars={chars}");
+        }
+        CaptureOutcome::Empty => log::debug!("selection: no selected text"),
+        CaptureOutcome::Failed(_) => log::debug!("selection: capture unavailable"),
+    }
+}
+
+struct ComGuard;
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() };
+    }
+}
+
+fn capture_at(point: POINT) -> CaptureOutcome {
+    let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    if init.is_err() {
+        return CaptureOutcome::Failed("无法初始化 UI Automation".to_string());
+    }
+    let _guard = ComGuard;
+    let automation: IUIAutomation = match unsafe {
+        CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER)
+    } {
+        Ok(automation) => automation,
+        Err(_) => return CaptureOutcome::Failed("无法创建 UI Automation".to_string()),
+    };
+
+    let mut candidates: Vec<IUIAutomationElement> = Vec::new();
+    if let Ok(element) = unsafe { automation.ElementFromPoint(point) } {
+        candidates.push(element);
+    }
+    if let Ok(element) = unsafe { automation.GetFocusedElement() } {
+        // 焦点元素只作为补充：点击位置必须落在它的范围内，避免在应用的非文本区域
+        // 点击时把编辑框里残留的旧选区误当成新选区。
+        if point_in_element(point, &element) {
+            candidates.push(element);
+        }
+    }
+    let walker = unsafe { automation.ControlViewWalker() }.ok();
+
+    for start in candidates {
+        let mut element = Some(start);
+        for _ in 0..MAX_PARENTS {
+            let Some(current) = element else { break };
+            if let Ok(pattern) = unsafe {
+                current.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+            } {
+                match read_pattern(&pattern, point) {
+                    ReadResult::Selection(outcome) => return outcome,
+                    ReadResult::Empty => {}
+                }
+            }
+            element = walker
+                .as_ref()
+                .and_then(|walker| unsafe { walker.GetParentElement(&current) }.ok());
+        }
+    }
+    CaptureOutcome::Empty
+}
+
+enum ReadResult {
+    Selection(CaptureOutcome),
+    Empty,
+}
+
+fn read_pattern(pattern: &IUIAutomationTextPattern, point: POINT) -> ReadResult {
+    let Ok(selection) = (unsafe { pattern.GetSelection() }) else {
+        return ReadResult::Empty;
+    };
+    let Ok(count) = (unsafe { selection.Length() }) else {
+        return ReadResult::Empty;
+    };
+    let mut text = String::new();
+    let mut bounds: Option<Rect> = None;
+    for index in 0..count.max(0) {
+        let Ok(range) = (unsafe { selection.GetElement(index) }) else {
+            continue;
+        };
+        let Ok(raw) = (unsafe { range.GetText(-1) }) else {
+            continue;
+        };
+        let piece = raw.display().to_string();
+        if !piece.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&piece);
+        }
+        if let Some(range_bounds) = range_bounds(&range) {
+            bounds = Some(match bounds {
+                Some(current) => union(current, range_bounds),
+                None => range_bounds,
+            });
+        }
+    }
+    if text.trim().is_empty() {
+        return ReadResult::Empty;
+    }
+    // 保留选区原文（含首尾空白/换行），复制与 AI 请求都使用同一份文本。
+    let anchor = bounds.unwrap_or_else(|| fallback_anchor(point));
+    let chars = text.chars().count();
+    if chars > MAX_SELECTION_CHARS {
+        return ReadResult::Selection(CaptureOutcome::TooLong { chars, anchor });
+    }
+    ReadResult::Selection(CaptureOutcome::Captured(SelectionSnapshot { text, anchor }))
+}
+
+fn range_bounds(range: &IUIAutomationTextRange) -> Option<Rect> {
+    if let Ok(array) = unsafe { range.GetBoundingRectangles() } {
+        if !array.is_null() {
+            return unsafe { union_safearray(array) };
+        }
+    }
+    None
+}
+
+fn element_bounds(element: &IUIAutomationElement) -> Option<Rect> {
+    let native = unsafe { element.CurrentBoundingRectangle() }.ok()?;
+    normalize(native.left, native.top, native.right, native.bottom)
+}
+
+fn point_in_element(point: POINT, element: &IUIAutomationElement) -> bool {
+    element_bounds(element).is_none_or(|rect| {
+        point.x >= rect.left
+            && point.x <= rect.right
+            && point.y >= rect.top
+            && point.y <= rect.bottom
+    })
+}
+
+fn fallback_anchor(point: POINT) -> Rect {
+    Rect {
+        left: point.x - 20,
+        top: point.y - 8,
+        right: point.x + 20,
+        bottom: point.y + 8,
+    }
+}
+
+unsafe fn union_safearray(array: *mut windows::Win32::System::Com::SAFEARRAY) -> Option<Rect> {
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetLBound, SafeArrayGetUBound,
+        SafeArrayUnaccessData,
+    };
+    let result = (|| {
+        let lower = SafeArrayGetLBound(array, 1).ok()?;
+        let upper = SafeArrayGetUBound(array, 1).ok()?;
+        if upper < lower {
+            return None;
+        }
+        let count = (upper - lower + 1) as usize;
+        let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
+        SafeArrayAccessData(array, &mut data).ok()?;
+        if data.is_null() {
+            return None;
+        }
+        let values = std::slice::from_raw_parts(data as *const f64, count);
+        let mut union: Option<Rect> = None;
+        for chunk in values.as_chunks::<4>().0 {
+            let (left, top, width, height) = (chunk[0], chunk[1], chunk[2], chunk[3]);
+            if !(left.is_finite() && top.is_finite() && width.is_finite() && height.is_finite()) {
+                continue;
+            }
+            if width <= 0.5 || height <= 0.5 {
+                continue;
+            }
+            let Some(rect) = normalize(
+                left as i32,
+                top as i32,
+                (left + width) as i32,
+                (top + height) as i32,
+            ) else {
+                continue;
+            };
+            union = Some(match union {
+                Some(current) => self::union(current, rect),
+                None => rect,
+            });
+        }
+        let _ = SafeArrayUnaccessData(array);
+        union
+    })();
+    let _ = SafeArrayDestroy(array);
+    result
+}
+
+fn normalize(left: i32, top: i32, right: i32, bottom: i32) -> Option<Rect> {
+    let rect = Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    (rect.right > rect.left && rect.bottom > rect.top).then_some(rect)
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    Rect {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
+}

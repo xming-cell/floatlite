@@ -683,7 +683,7 @@ impl AiService {
     }
 }
 
-fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
+pub(crate) fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
     let authorization = format!("Bearer {key}");
     (
         authorization,
@@ -1095,7 +1095,7 @@ fn extract_model_ids(body: &[u8]) -> Option<Vec<String>> {
     Some(ids)
 }
 
-fn append_limited(buffer: &mut Vec<u8>, chunk: &[u8], limit: usize) {
+pub(crate) fn append_limited(buffer: &mut Vec<u8>, chunk: &[u8], limit: usize) {
     let remaining = limit.saturating_sub(buffer.len());
     if remaining > 0 {
         let take = remaining.min(chunk.len());
@@ -1103,7 +1103,7 @@ fn append_limited(buffer: &mut Vec<u8>, chunk: &[u8], limit: usize) {
     }
 }
 
-fn sanitize_error_text(text: &str) -> String {
+pub(crate) fn sanitize_error_text(text: &str) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return "服务返回了错误".to_string();
@@ -1130,7 +1130,7 @@ fn error_detail(body: &[u8]) -> Option<String> {
     }
 }
 
-fn status_error(head: &ResponseHead, body: &[u8]) -> UiError {
+pub(crate) fn status_error(head: &ResponseHead, body: &[u8]) -> UiError {
     let status = head.status;
     match status {
         401 | 403 => UiError {
@@ -1181,7 +1181,7 @@ fn status_error(head: &ResponseHead, body: &[u8]) -> UiError {
     }
 }
 
-fn http_error_to_ui(error: &HttpError) -> UiError {
+pub(crate) fn http_error_to_ui(error: &HttpError) -> UiError {
     let (message, action) = match &error.kind {
         HttpErrorKind::Timeout => ("请求超时".to_string(), "重试"),
         HttpErrorKind::CannotConnect => ("无法连接到接口地址".to_string(), "检查网络或接口地址"),

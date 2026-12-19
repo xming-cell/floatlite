@@ -7,7 +7,9 @@ use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
 use crate::ai::engine::WorkerEvent;
 use crate::capture::CapturedImage;
 use crate::core::protocol::ChildToShell;
+use crate::core::selection::ToolbarButton;
 use crate::platform::win;
+use crate::selection::{SelectionMouseEvent, SelectionResultClick, SelectionWorkerEvent};
 
 /// 全屏选区窗口的结束方式。
 #[derive(Debug)]
@@ -46,6 +48,22 @@ pub(crate) enum Event {
     CaptureNow,
     /// 全屏选区窗口关闭。
     RegionFinished(RegionOutcome),
+    /// 全局鼠标钩子事件（只入队，不在钩子回调里做重活）。
+    SelectionMouse(SelectionMouseEvent),
+    /// 全局键盘钩子捕获 Esc（只认 Esc，不记录其它按键）。
+    SelectionEscape,
+    /// 鼠标抬起去抖结束，开始读取选区。
+    SelectionCaptureNow,
+    /// 划词 UI 定时器：Esc 关闭、复制状态恢复、动画刷新。
+    SelectionTick,
+    /// 选区捕获/一次性 AI 工作线程回传。
+    SelectionWorker(SelectionWorkerEvent),
+    SelectionToolbarClick(ToolbarButton),
+    SelectionResultClick(SelectionResultClick),
+    /// 托盘菜单切换“划词助手”开关。
+    ToggleSelection,
+    /// 划词结果中的“去配置”请求打开 AI 配置页。
+    OpenConfig,
 }
 
 static EVENTS: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());

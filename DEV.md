@@ -122,3 +122,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1 -N
 - 真实接口会消耗额度且回复不确定，断言不要依赖具体回复文本。
 - 不要在测试界面保存新密钥：Windows 凭据管理器条目 `FloatLite/AI-API-Key` 全局唯一，会覆盖真实密钥。
 - mock 仍用于异常路径（401 / 超时 / SSE 解析 / 上下文超长等）与单元测试；主流程（发送、流式、停止、重新生成、图片、历史）直接用真实配置。
+
+## 7. 默认真机 / 交互测试环境：Windows 11 虚拟机（D027）
+
+除非用户明确要求在主机测试，默认在虚拟机做真机 / 交互 / 发布验收。虚拟机位置、网络与桥接如下（2026-12-19 验证可用）：
+
+- **虚拟机**：`D:\VMs\Win11-FloatLite\Win11-FloatLite.vmx`（VMware Workstation；`Win11-FloatLite`，4 GB / 4 vCPU，bridged VMnet0）。guest：Win11 专业版，`WIN11-FLT\tester`（管理员），IP `10.169.167.73/16`，网关 `10.169.0.1`，屏幕 2258×1360 / 96 DPI。主机 WLAN IP `10.169.146.124/16`。
+- **桥接**：guest 计划任务 `FloatLite-WindowsMCP` 启动 Windows-MCP HTTP 服务 `http://10.169.167.73:8000/mcp`；DSH profile `C:\Users\31484\.dsh\profiles\desktop\cordis.patch.yml` 的 `windows-vm-mcp` 行连接它。在 DSH 里先 `mcp__windows_vm__load_tools`（如 `Screenshot` / `PowerShell` / `Wait` / `Move` / `Click` / `Type`），再调用；`mcp__windows_vm__Screenshot` 不接受 `use_vision` / `use_ui_tree`，用默认参数。
+- **主机代理**：guest 无直连外网。主机启动 `D:\VMs\Win11-FloatLite\vm-proxy.py`（Python stdlib，`0.0.0.0:8888`，仅允许来源 `10.169.167.73`，日志只记 host）：
+  ```powershell
+  & "C:\Users\31484\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe" "D:\VMs\Win11-FloatLite\vm-proxy.py"
+  ```
+- **guest 代理设置**（已配置；重装后重做）：WinINet `HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings` 的 `ProxyEnable=1`、`ProxyServer=10.169.146.124:8888`、`ProxyOverride=10.169.146.124;10.169.167.73;localhost;127.0.0.1;<local>`；WinHTTP：
+  ```powershell
+  netsh winhttp set proxy proxy-server="10.169.146.124:8888" bypass-list="10.169.146.124;10.169.167.73;localhost;127.0.0.1"
+  ```
+- **下发 exe**：主机 `python -m http.server 8123 --bind 0.0.0.0 --directory D:\MyFiles\projects\floatlite\target\release`；guest 下载到 `C:\FloatLiteTest\floatlite.exe`（例如 `Invoke-WebRequest http://10.169.146.124:8123/floatlite.exe -OutFile C:\FloatLiteTest\floatlite.exe`）。
+- **测试数据与真实 AI 配置**：guest 数据目录 `C:\Users\tester\AppData\Local\FloatLite`（`config.json`、`selection.json`、`history`、`logs`）。真实配置 + Windows 凭据按 D025 使用；主机 helper `D:\VMs\Win11-FloatLite\serve-env.ps1 -Token <一次性令牌> -ConfigPath "$env:LOCALAPPDATA\FloatLite\config.json"` 在 `0.0.0.0:8124` 只服务 guest 一次（guest 请求 `http://10.169.146.124:8124/env?token=<一次性令牌>`），由 guest 写入凭据 `FloatLite/AI-API-Key`（generic，LocalMachine）。密钥不打印、不落仓库 / 日志 / 截图。
+- 验收记录写清环境（VM / 分辨率 / DPI）；主机 2560×1600@150% 的历史数据仅作对照。
