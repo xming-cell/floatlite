@@ -9,14 +9,13 @@ use windows::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush,
-    DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, GetDC, GetStockObject, IntersectClipRect,
-    LineTo, MoveToEx, Polygon, ReleaseDC, RestoreDC, RoundRect, SaveDC, SelectObject, SetBkColor,
-    SetBkMode, SetTextColor, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    BLENDFUNCTION, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS,
-    DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
-    DT_SINGLELINE, DT_VCENTER, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, HPEN, NULL_BRUSH, NULL_PEN,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+    BeginPaint, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC,
+    DeleteObject, DrawTextW, EndPaint, EnumFontFamiliesExW, GetDC, IntersectClipRect, ReleaseDC,
+    RestoreDC, SaveDC, SelectObject, SetBkColor, SetBkMode, SetTextColor, AC_SRC_ALPHA,
+    AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+    CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER,
+    DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, HBITMAP, HBRUSH,
+    HDC, HFONT, HGDIOBJ, LOGFONTW, OUT_DEFAULT_PRECIS, PAINTSTRUCT, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::Input::Ime::{
     ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, GCS_COMPSTR,
@@ -40,7 +39,7 @@ use crate::core::layout::{scale, Rect};
 use crate::core::selection::{
     hit_button, ContextMode, SelectionAction, ToolbarButton, TranslationTarget,
     RESULT_COMPOSER_HEIGHT, RESULT_HEADER_HEIGHT, RESULT_MAX_HEIGHT, RESULT_MIN_HEIGHT,
-    RESULT_PADDING, RESULT_WIDTH, TOOLBAR_BODY_HEIGHT, TOOLBAR_CARET_HEIGHT, TOOLBAR_WIDTH,
+    RESULT_PADDING, RESULT_WIDTH, TOOLBAR_BODY_HEIGHT, TOOLBAR_WIDTH,
 };
 use crate::core::selection_cards::{
     parse_markdown, parse_summary, parse_translation, Inline, MarkdownBlock, TranslationCard,
@@ -180,7 +179,7 @@ const FONT_COUNT: usize = 18;
 
 fn font_spec(font: FontId) -> (f32, i32, Face) {
     match font {
-        FontId::Tool => (12.0, 600, Face::Ui),
+        FontId::Tool => (12.0, 500, Face::Ui),
         FontId::Title => (13.0, 600, Face::Ui),
         FontId::Body => (13.0, 400, Face::Ui),
         FontId::BodyStrong => (13.0, 600, Face::Ui),
@@ -192,9 +191,9 @@ fn font_spec(font: FontId) -> (f32, i32, Face) {
         FontId::Phonetic => (12.0, 400, Face::Phonetic),
         FontId::Pos => (11.0, 600, Face::Ui),
         FontId::Code => (12.0, 400, Face::Mono),
-        FontId::Toast => (11.5, 600, Face::Ui),
-        FontId::Chip => (10.5, 600, Face::Ui),
-        FontId::Button => (12.0, 600, Face::Ui),
+        FontId::Toast => (11.5, 500, Face::Ui),
+        FontId::Chip => (10.5, 500, Face::Ui),
+        FontId::Button => (12.0, 500, Face::Ui),
         FontId::MenuTitle => (12.0, 600, Face::Ui),
         FontId::MenuDesc => (10.5, 400, Face::Ui),
         FontId::Composer => (12.5, 400, Face::Ui),
@@ -1378,11 +1377,10 @@ struct Layer {
     bits: *mut u32,
     width: i32,
     height: i32,
-    fonts: [HFONT; FONT_COUNT],
 }
 
 impl Layer {
-    fn new(dpi: u32, width: i32, height: i32) -> Option<Self> {
+    fn new(width: i32, height: i32) -> Option<Self> {
         if width <= 0 || height <= 0 {
             return None;
         }
@@ -1416,56 +1414,28 @@ impl Layer {
                 }
             };
             let old = SelectObject(dc, HGDIOBJ(bitmap.0));
-            let pixels = std::slice::from_raw_parts_mut(
-                bits.cast::<u32>(),
-                (width as usize) * (height as usize),
-            );
-            pixels.fill(0x00FF_FFFF);
-            let s = dpi.max(96) as f32 / 96.0;
-            let ui_face = win::wide("Microsoft YaHei UI");
-            let mono_face = win::wide("Consolas");
-            let serif_face = win::wide("Georgia");
-            let mut fonts = [HFONT(ptr::null_mut()); FONT_COUNT];
-            for (index, id) in ALL_FONTS.iter().enumerate() {
-                let (size, weight, face) = font_spec(*id);
-                let face_ptr = match face {
-                    Face::Ui | Face::Phonetic => ui_face.as_ptr(),
-                    Face::Mono => mono_face.as_ptr(),
-                    Face::Serif => serif_face.as_ptr(),
-                };
-                let height_px = -(((size * s).round() as i32).max(8));
-                fonts[index] = CreateFontW(
-                    height_px,
-                    0,
-                    0,
-                    0,
-                    weight,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET,
-                    OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS,
-                    CLEARTYPE_QUALITY,
-                    0,
-                    PCWSTR(face_ptr),
-                );
-            }
             ReleaseDC(None, screen);
-            Some(Self {
+            let mut layer = Self {
                 dc,
                 bitmap,
                 old,
                 bits: bits.cast::<u32>(),
                 width,
                 height,
-                fonts,
-            })
+            };
+            layer.clear_white();
+            Some(layer)
         }
     }
 
-    fn font(&self, id: FontId) -> HFONT {
-        self.fonts[id as usize]
+    fn clear_white(&mut self) {
+        self.pixels_mut().fill(0x00FF_FFFF);
+    }
+
+    fn pixels(&self) -> &[u32] {
+        unsafe {
+            std::slice::from_raw_parts(self.bits, (self.width as usize) * (self.height as usize))
+        }
     }
 
     fn pixels_mut(&mut self) -> &mut [u32] {
@@ -1481,11 +1451,6 @@ impl Layer {
 impl Drop for Layer {
     fn drop(&mut self) {
         unsafe {
-            for font in self.fonts {
-                if !font.0.is_null() {
-                    let _ = DeleteObject(HGDIOBJ(font.0));
-                }
-            }
             SelectObject(self.dc, self.old);
             let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
             let _ = DeleteDC(self.dc);
@@ -1493,8 +1458,247 @@ impl Drop for Layer {
     }
 }
 
+struct FontSet {
+    fonts: [HFONT; FONT_COUNT],
+}
+
+unsafe extern "system" fn enum_font_first(
+    _lf: *const LOGFONTW,
+    _tm: *const TEXTMETRICW,
+    _ty: u32,
+    lparam: LPARAM,
+) -> i32 {
+    if lparam.0 != 0 {
+        *(lparam.0 as *mut bool) = true;
+    }
+    0
+}
+
+fn font_installed(face: &[u16]) -> bool {
+    unsafe {
+        let dc = GetDC(None);
+        if dc.0.is_null() {
+            return false;
+        }
+        let mut lf = LOGFONTW {
+            lfCharSet: DEFAULT_CHARSET,
+            ..Default::default()
+        };
+        let n = face.len().min(lf.lfFaceName.len() - 1);
+        lf.lfFaceName[..n].copy_from_slice(&face[..n]);
+        let mut found = false;
+        let _ = EnumFontFamiliesExW(
+            dc,
+            &lf,
+            Some(enum_font_first),
+            LPARAM(&mut found as *mut bool as isize),
+            0,
+        );
+        ReleaseDC(None, dc);
+        found
+    }
+}
+
+/// 界面字体用 Microsoft YaHei UI：设计稿字体栈里的 Segoe UI Variable Text / Segoe UI
+/// 在 GDI 下会把中文经字体链接放大到约 1.23 倍（13px 汉字前进 16px），
+/// 既比设计稿变大变重，也让按字号估算宽度的折行溢出卡片；YaHei UI 的中英文宽度与字号一致。
+fn ui_face_name() -> Vec<u16> {
+    for name in ["Microsoft YaHei UI", "Segoe UI", "Segoe UI Variable Text"] {
+        let wide = win::wide(name);
+        if font_installed(&wide) {
+            return wide;
+        }
+    }
+    win::wide("Microsoft YaHei UI")
+}
+
+impl FontSet {
+    fn new(dpi: u32) -> Self {
+        let s = dpi.max(96) as f32 / 96.0;
+        let ui_face = ui_face_name();
+        let mono_face = win::wide("Consolas");
+        let serif_face = win::wide("Georgia");
+        let mut fonts = [HFONT(ptr::null_mut()); FONT_COUNT];
+        for (index, id) in ALL_FONTS.iter().enumerate() {
+            let (size, weight, face) = font_spec(*id);
+            let face_ptr = match face {
+                Face::Ui | Face::Phonetic => ui_face.as_ptr(),
+                Face::Mono => mono_face.as_ptr(),
+                Face::Serif => serif_face.as_ptr(),
+            };
+            let height_px = -(((size * s).round() as i32).max(8));
+            fonts[index] = unsafe {
+                CreateFontW(
+                    height_px,
+                    0,
+                    0,
+                    0,
+                    weight,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,
+                    CLIP_DEFAULT_PRECIS,
+                    ANTIALIASED_QUALITY,
+                    0,
+                    PCWSTR(face_ptr),
+                )
+            };
+        }
+        Self { fonts }
+    }
+
+    fn font(&self, id: FontId) -> HFONT {
+        self.fonts[id as usize]
+    }
+}
+
+impl Drop for FontSet {
+    fn drop(&mut self) {
+        unsafe {
+            for font in self.fonts {
+                if !font.0.is_null() {
+                    let _ = DeleteObject(HGDIOBJ(font.0));
+                }
+            }
+        }
+    }
+}
+
+/// 阴影/抗锯齿预计算表：每个像素的覆盖率与外部阴影等效 alpha，
+/// 只在窗口尺寸或 DPI 变化时重建，绘制时不再逐像素求 exp。
+struct ShadowMask {
+    cov: Vec<f32>,
+    outside: Vec<f32>,
+}
+
+impl ShadowMask {
+    fn build(
+        width: i32,
+        height: i32,
+        origin: (f32, f32),
+        sd: &dyn Fn(f32, f32) -> f32,
+        shadows: &[(f32, f32, f32, f32)],
+    ) -> Self {
+        let count = (width as usize) * (height as usize);
+        let mut mask = Self {
+            cov: vec![0.0f32; count],
+            outside: vec![0.0f32; count],
+        };
+        mask.fill_rows(width, 0, height, origin, sd, shadows);
+        mask
+    }
+
+    /// 高度变化时复用顶部已算好的行：只重算底部受阴影/底边影响的部分。
+    fn rebuild_rows(
+        &mut self,
+        width: i32,
+        height: i32,
+        origin: (f32, f32),
+        sd: &dyn Fn(f32, f32) -> f32,
+        shadows: &[(f32, f32, f32, f32)],
+        from_y: i32,
+    ) {
+        let count = (width as usize) * (height as usize);
+        self.cov.resize(count, 0.0);
+        self.outside.resize(count, 0.0);
+        self.fill_rows(width, from_y.clamp(0, height), height, origin, sd, shadows);
+    }
+
+    fn fill_rows(
+        &mut self,
+        width: i32,
+        from_y: i32,
+        height: i32,
+        origin: (f32, f32),
+        sd: &dyn Fn(f32, f32) -> f32,
+        shadows: &[(f32, f32, f32, f32)],
+    ) {
+        for iy in from_y..height {
+            for ix in 0..width {
+                let idx = (iy as usize) * (width as usize) + ix as usize;
+                let px = ix as f32 + 0.5 - origin.0;
+                let py = iy as f32 + 0.5 - origin.1;
+                let pixel_cov = (0.5 - sd(px, py)).clamp(0.0, 1.0);
+                if pixel_cov >= 1.0 {
+                    self.cov[idx] = 1.0;
+                    self.outside[idx] = 0.0;
+                    continue;
+                }
+                let mut s_alpha = 0.0f32;
+                for &(dx, dy, sigma, alpha) in shadows {
+                    let ds = sd(px - dx, py - dy);
+                    if ds > sigma * 2.5 {
+                        continue;
+                    }
+                    let c = norm_cdf(-ds / sigma.max(0.01));
+                    s_alpha = 1.0 - (1.0 - s_alpha) * (1.0 - alpha * c);
+                }
+                if pixel_cov <= 0.0 && s_alpha <= 0.002 {
+                    self.cov[idx] = 0.0;
+                    self.outside[idx] = 0.0;
+                    continue;
+                }
+                self.cov[idx] = pixel_cov;
+                self.outside[idx] = s_alpha * (1.0 - pixel_cov);
+            }
+        }
+    }
+}
+
+/// 工具条/结果卡各自复用的绘制资源：内容 DIB、输出 DIB、字体与阴影表。
+struct PaintBuffer {
+    dpi: u32,
+    width: i32,
+    height: i32,
+    /// 内容/输出 DIB 的物理高度上限：流式增长只改活动高度，不再反复重建 DIB。
+    capacity: i32,
+    content: Layer,
+    output: Layer,
+    fonts: FontSet,
+    mask: ShadowMask,
+}
+
+impl PaintBuffer {
+    fn allocate(
+        dpi: u32,
+        width: i32,
+        height: i32,
+        capacity: i32,
+        fonts: Option<FontSet>,
+    ) -> Option<Self> {
+        let content = Layer::new(width, capacity)?;
+        let output = Layer::new(width, capacity)?;
+        Some(Self {
+            dpi,
+            width,
+            height,
+            capacity,
+            content,
+            output,
+            fonts: fonts.unwrap_or_else(|| FontSet::new(dpi)),
+            mask: ShadowMask {
+                cov: Vec::new(),
+                outside: Vec::new(),
+            },
+        })
+    }
+}
+
+thread_local! {
+    static TOOLBAR_PAINT: RefCell<Option<PaintBuffer>> = const { RefCell::new(None) };
+    static RESULT_PAINT: RefCell<Option<PaintBuffer>> = const { RefCell::new(None) };
+}
+
+fn release_paint_buffers() {
+    TOOLBAR_PAINT.with(|cell| *cell.borrow_mut() = None);
+    RESULT_PAINT.with(|cell| *cell.borrow_mut() = None);
+}
+
 struct Draw<'a> {
     layer: &'a Layer,
+    fonts: &'a FontSet,
     ox: i32,
     oy: i32,
     s: f32,
@@ -1510,11 +1714,73 @@ impl<'a> Draw<'a> {
         }
     }
 
-    fn pt(&self, x: f32, y: f32) -> POINT {
-        POINT {
-            x: self.ox + (x * self.s).round() as i32,
-            y: self.oy + (y * self.s).round() as i32,
+    /// 逐像素用覆盖率函数把颜色以 src-over 混进内容 DIB。
+    fn paint<F: Fn(f32, f32) -> f32>(
+        &self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        color: COLORREF,
+        alpha: F,
+    ) {
+        let left = ((self.ox as f32 + x0 * self.s).floor() as i32 - 1).max(0);
+        let top = ((self.oy as f32 + y0 * self.s).floor() as i32 - 1).max(0);
+        let right = ((self.ox as f32 + x1 * self.s).ceil() as i32 + 1).min(self.layer.width - 1);
+        let bottom = ((self.oy as f32 + y1 * self.s).ceil() as i32 + 1).min(self.layer.height - 1);
+        if left > right || top > bottom {
+            return;
         }
+        let color = color.0;
+        let sr = (color & 0xFF) as f32;
+        let sg = ((color >> 8) & 0xFF) as f32;
+        let sb = ((color >> 16) & 0xFF) as f32;
+        let s = self.s;
+        let ox = self.ox as f32;
+        let oy = self.oy as f32;
+        let width = self.layer.width;
+        let bits = self.layer.bits;
+        unsafe {
+            for py in top..=bottom {
+                let ly = (py as f32 + 0.5 - oy) / s;
+                for px in left..=right {
+                    let lx = (px as f32 + 0.5 - ox) / s;
+                    let cov = alpha(lx, ly).clamp(0.0, 1.0);
+                    if cov <= 0.0 {
+                        continue;
+                    }
+                    let idx = (py * width + px) as usize;
+                    let dst = *bits.add(idx);
+                    if cov >= 1.0 {
+                        *bits.add(idx) = (sr as u32) | ((sg as u32) << 8) | ((sb as u32) << 16);
+                    } else {
+                        let inv = 1.0 - cov;
+                        let db = (dst & 0xFF) as f32;
+                        let dg = ((dst >> 8) & 0xFF) as f32;
+                        let dr = ((dst >> 16) & 0xFF) as f32;
+                        let b = (sb * cov + db * inv).round() as u32;
+                        let g = (sg * cov + dg * inv).round() as u32;
+                        let r = (sr * cov + dr * inv).round() as u32;
+                        *bits.add(idx) = (b & 0xFF) | ((g & 0xFF) << 8) | ((r & 0xFF) << 16);
+                    }
+                }
+            }
+        }
+    }
+
+    fn fill_sd<F: Fn(f32, f32) -> f32>(
+        &self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        color: COLORREF,
+        sd: F,
+    ) {
+        let s = self.s;
+        self.paint(x0, y0, x1, y1, color, |lx, ly| {
+            (0.5 - sd(lx, ly) * s).clamp(0.0, 1.0)
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1531,111 +1797,136 @@ impl<'a> Draw<'a> {
         if w <= 0.0 || h <= 0.0 || (fill.is_none() && border.is_none()) {
             return;
         }
-        let r = self.r(x, y, w, h);
-        let angle = ((radius * self.s) * 2.0).round() as i32;
-        unsafe {
-            let brush = match fill {
-                Some(color) => CreateSolidBrush(color),
-                None => HBRUSH(GetStockObject(NULL_BRUSH).0),
-            };
-            let pen = match border {
-                Some((color, width)) => {
-                    CreatePen(PS_SOLID, ((width * self.s).round() as i32).max(1), color)
-                }
-                None => HPEN(GetStockObject(NULL_PEN).0),
-            };
-            let old_brush = SelectObject(self.layer.dc, HGDIOBJ(brush.0));
-            let old_pen = SelectObject(self.layer.dc, HGDIOBJ(pen.0));
-            let _ = RoundRect(
-                self.layer.dc,
-                r.left,
-                r.top,
-                r.right,
-                r.bottom,
-                angle,
-                angle,
-            );
-            SelectObject(self.layer.dc, old_pen);
-            SelectObject(self.layer.dc, old_brush);
-            if fill.is_some() {
-                let _ = DeleteObject(HGDIOBJ(brush.0));
-            }
-            if border.is_some() {
-                let _ = DeleteObject(HGDIOBJ(pen.0));
-            }
+        let r = radius.clamp(0.0, w.min(h) * 0.5);
+        let s = self.s;
+        if let Some(color) = fill {
+            self.paint(x, y, x + w, y + h, color, |lx, ly| {
+                (0.5 - sd_round_rect(lx, ly, x, y, w, h, r) * s).clamp(0.0, 1.0)
+            });
+        }
+        if let Some((color, bw)) = border {
+            let bw = bw.max(0.5);
+            self.paint(x, y, x + w, y + h, color, move |lx, ly| {
+                let d = sd_round_rect(lx, ly, x, y, w, h, r);
+                let outer = (0.5 - d * s).clamp(0.0, 1.0);
+                let inner = (0.5 - (d + bw) * s).clamp(0.0, 1.0);
+                (outer - inner).clamp(0.0, 1.0)
+            });
         }
     }
 
-    fn fill_polygon(&self, color: COLORREF, pts: &[(f32, f32)]) {
-        if pts.len() < 3 {
+    /// 只画 1px 圆角边框（内部由内容 DIB 的白色底承担），按上/下/左/右四条带分区采样，
+    /// 避免整张卡片逐像素求 SDF。
+    #[allow(clippy::too_many_arguments)]
+    fn round_border(&self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: COLORREF, bw: f32) {
+        if w <= 0.0 || h <= 0.0 {
             return;
         }
-        let pts: Vec<POINT> = pts.iter().map(|&(x, y)| self.pt(x, y)).collect();
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            let old_brush = SelectObject(self.layer.dc, HGDIOBJ(brush.0));
-            let old_pen = SelectObject(self.layer.dc, HGDIOBJ(GetStockObject(NULL_PEN).0));
-            let _ = Polygon(self.layer.dc, &pts);
-            SelectObject(self.layer.dc, old_pen);
-            SelectObject(self.layer.dc, old_brush);
-            let _ = DeleteObject(HGDIOBJ(brush.0));
-        }
+        let r = radius.clamp(0.0, w.min(h) * 0.5);
+        let bw = bw.max(0.5);
+        let s = self.s;
+        let band = |lx: f32, ly: f32| -> f32 {
+            let d = sd_round_rect(lx, ly, x, y, w, h, r);
+            let outer = (0.5 - d * s).clamp(0.0, 1.0);
+            let inner = (0.5 - (d + bw) * s).clamp(0.0, 1.0);
+            (outer - inner).clamp(0.0, 1.0)
+        };
+        let cap_y = (r + bw + 1.0).min(h * 0.5);
+        let cap_x = (r + bw + 1.0).min(w * 0.5);
+        self.paint(x, y, x + w, y + cap_y, color, band);
+        self.paint(x, y + h - cap_y, x + w, y + h, color, band);
+        self.paint(x, y + cap_y, x + cap_x, y + h - cap_y, color, band);
+        self.paint(x + w - cap_x, y + cap_y, x + w, y + h - cap_y, color, band);
+    }
+
+    /// 居中描边：线宽一半在轮廓内、一半在外。
+    #[allow(clippy::too_many_arguments)]
+    fn round_outline(
+        &self,
+        color: COLORREF,
+        width: f32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+    ) {
+        let r = radius.clamp(0.0, w.min(h) * 0.5);
+        let half = width.max(0.5) * 0.5;
+        let s = self.s;
+        self.paint(
+            x - half,
+            y - half,
+            x + w + half,
+            y + h + half,
+            color,
+            move |lx, ly| {
+                let d = sd_round_rect(lx, ly, x, y, w, h, r).abs();
+                (0.5 - (d - half) * s).clamp(0.0, 1.0)
+            },
+        );
     }
 
     fn circle_fill(&self, cx: f32, cy: f32, radius: f32, color: COLORREF) {
-        let r = self.r(cx - radius, cy - radius, radius * 2.0, radius * 2.0);
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            let old_brush = SelectObject(self.layer.dc, HGDIOBJ(brush.0));
-            let old_pen = SelectObject(self.layer.dc, HGDIOBJ(GetStockObject(NULL_PEN).0));
-            let _ = Ellipse(self.layer.dc, r.left, r.top, r.right, r.bottom);
-            SelectObject(self.layer.dc, old_pen);
-            SelectObject(self.layer.dc, old_brush);
-            let _ = DeleteObject(HGDIOBJ(brush.0));
-        }
+        self.fill_sd(
+            cx - radius,
+            cy - radius,
+            cx + radius,
+            cy + radius,
+            color,
+            |lx, ly| ((lx - cx).powi(2) + (ly - cy).powi(2)).sqrt() - radius,
+        );
     }
 
     fn circle_outline(&self, cx: f32, cy: f32, radius: f32, color: COLORREF, width: f32) {
-        let r = self.r(cx - radius, cy - radius, radius * 2.0, radius * 2.0);
-        unsafe {
-            let pen = CreatePen(PS_SOLID, ((width * self.s).round() as i32).max(1), color);
-            let old_brush = SelectObject(self.layer.dc, HGDIOBJ(GetStockObject(NULL_BRUSH).0));
-            let old_pen = SelectObject(self.layer.dc, HGDIOBJ(pen.0));
-            let _ = Ellipse(self.layer.dc, r.left, r.top, r.right, r.bottom);
-            SelectObject(self.layer.dc, old_pen);
-            SelectObject(self.layer.dc, old_brush);
-            let _ = DeleteObject(HGDIOBJ(pen.0));
-        }
+        let half = width.max(0.5) * 0.5;
+        let s = self.s;
+        self.paint(
+            cx - radius - half,
+            cy - radius - half,
+            cx + radius + half,
+            cy + radius + half,
+            color,
+            move |lx, ly| {
+                let d = (((lx - cx).powi(2) + (ly - cy).powi(2)).sqrt() - radius).abs();
+                (0.5 - (d - half) * s).clamp(0.0, 1.0)
+            },
+        );
     }
 
     fn line(&self, color: COLORREF, width: f32, x1: f32, y1: f32, x2: f32, y2: f32) {
-        let a = self.pt(x1, y1);
-        let b = self.pt(x2, y2);
-        unsafe {
-            let pen = CreatePen(PS_SOLID, ((width * self.s).round() as i32).max(1), color);
-            let old_pen = SelectObject(self.layer.dc, HGDIOBJ(pen.0));
-            let _ = MoveToEx(self.layer.dc, a.x, a.y, None);
-            let _ = LineTo(self.layer.dc, b.x, b.y);
-            SelectObject(self.layer.dc, old_pen);
-            let _ = DeleteObject(HGDIOBJ(pen.0));
-        }
+        self.stroke(color, width, &[(x1, y1), (x2, y2)]);
     }
 
     fn polyline(&self, color: COLORREF, width: f32, pts: &[(f32, f32)]) {
+        self.stroke(color, width, pts);
+    }
+
+    /// 圆头圆角折线：每段距离取最小，端点自然形成圆帽，折点形成圆角。
+    fn stroke(&self, color: COLORREF, width: f32, pts: &[(f32, f32)]) {
         if pts.len() < 2 {
             return;
         }
-        let mapped: Vec<POINT> = pts.iter().map(|&(x, y)| self.pt(x, y)).collect();
-        unsafe {
-            let pen = CreatePen(PS_SOLID, ((width * self.s).round() as i32).max(1), color);
-            let old_pen = SelectObject(self.layer.dc, HGDIOBJ(pen.0));
-            let _ = MoveToEx(self.layer.dc, mapped[0].x, mapped[0].y, None);
-            for point in &mapped[1..] {
-                let _ = LineTo(self.layer.dc, point.x, point.y);
-            }
-            SelectObject(self.layer.dc, old_pen);
-            let _ = DeleteObject(HGDIOBJ(pen.0));
+        let half = width.max(0.5) * 0.5;
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for &(x, y) in pts {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
         }
+        let s = self.s;
+        self.paint(
+            min_x - half,
+            min_y - half,
+            max_x + half,
+            max_y + half,
+            color,
+            move |lx, ly| {
+                let d = dist_polyline(lx, ly, pts);
+                (0.5 - (d - half) * s).clamp(0.0, 1.0)
+            },
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1655,7 +1946,7 @@ impl<'a> Draw<'a> {
         }
         let mut rect = self.r(x, y, w, h);
         unsafe {
-            let old = SelectObject(self.layer.dc, HGDIOBJ(self.layer.font(font).0));
+            let old = SelectObject(self.layer.dc, HGDIOBJ(self.fonts.font(font).0));
             SetTextColor(self.layer.dc, color);
             SetBkMode(self.layer.dc, TRANSPARENT);
             let mut wide: Vec<u16> = text.encode_utf16().collect();
@@ -1671,7 +1962,7 @@ impl<'a> Draw<'a> {
         let mut wide: Vec<u16> = text.encode_utf16().collect();
         let mut rect = RECT::default();
         unsafe {
-            let old = SelectObject(self.layer.dc, HGDIOBJ(self.layer.font(font).0));
+            let old = SelectObject(self.layer.dc, HGDIOBJ(self.fonts.font(font).0));
             DrawTextW(
                 self.layer.dc,
                 &mut wide,
@@ -1696,105 +1987,151 @@ impl<'a> Draw<'a> {
     fn icon(&self, kind: Icon, cx: f32, cy: f32, size: f32, color: COLORREF) {
         let k = size / 24.0;
         let p = |vx: f32, vy: f32| (cx - size * 0.5 + vx * k, cy - size * 0.5 + vy * k);
-        let sw = (1.7 * k).max(1.1);
+        let sw = (1.7 * k).max(1.0);
         match kind {
             Icon::AiSearch => {
                 let (x, y) = p(11.0, 11.0);
                 self.circle_outline(x, y, 6.0 * k, color, sw);
-                let (x1, y1) = p(16.2, 16.2);
-                let (x2, y2) = p(20.0, 20.0);
-                self.line(color, sw, x1, y1, x2, y2);
-                self.line(color, sw * 0.9, x, y - 2.6 * k, x, y + 2.6 * k);
-                self.line(color, sw * 0.9, x - 2.6 * k, y, x + 2.6 * k, y);
+                self.stroke(color, sw, &[p(16.2, 16.2), p(20.0, 20.0)]);
+                let star = [
+                    p(11.0, 8.2),
+                    p(11.8, 10.4),
+                    p(14.0, 11.2),
+                    p(11.8, 12.0),
+                    p(11.0, 14.2),
+                    p(10.2, 12.0),
+                    p(8.0, 11.2),
+                    p(10.2, 10.4),
+                    p(11.0, 8.2),
+                ];
+                self.stroke(color, sw * 0.9, &star);
             }
             Icon::Translate => {
-                self.polyline(color, sw, &[p(4.0, 6.0), p(11.0, 6.0)]);
-                self.polyline(color, sw, &[p(7.5, 4.0), p(7.5, 6.0)]);
-                self.polyline(color, sw, &[p(4.5, 6.0), p(6.5, 10.5), p(10.5, 6.0)]);
-                self.polyline(color, sw, &[p(13.0, 19.0), p(16.5, 10.0), p(20.0, 19.0)]);
-                self.polyline(color, sw, &[p(14.3, 16.0), p(18.7, 16.0)]);
+                self.stroke(color, sw, &[p(4.0, 6.0), p(11.0, 6.0)]);
+                self.stroke(color, sw, &[p(7.5, 4.0), p(7.5, 6.0)]);
+                let curve = |a: (f32, f32),
+                             b: (f32, f32),
+                             c: (f32, f32),
+                             d: (f32, f32)|
+                 -> Vec<(f32, f32)> {
+                    let mut pts = Vec::with_capacity(13);
+                    for i in 0..=12 {
+                        let t = i as f32 / 12.0;
+                        let u = 1.0 - t;
+                        let x = u * u * u * a.0
+                            + 3.0 * u * u * t * b.0
+                            + 3.0 * u * t * t * c.0
+                            + t * t * t * d.0;
+                        let y = u * u * u * a.1
+                            + 3.0 * u * u * t * b.1
+                            + 3.0 * u * t * t * c.1
+                            + t * t * t * d.1;
+                        pts.push(p(x, y));
+                    }
+                    pts
+                };
+                self.stroke(
+                    color,
+                    sw,
+                    &curve((4.5, 6.0), (5.1, 9.0), (6.9, 11.4), (9.5, 12.6)),
+                );
+                self.stroke(
+                    color,
+                    sw,
+                    &curve((10.5, 6.0), (10.1, 9.0), (8.3, 11.5), (5.5, 12.8)),
+                );
+                self.stroke(color, sw, &[p(13.0, 19.0), p(16.5, 10.0), p(20.0, 19.0)]);
+                self.stroke(color, sw, &[p(14.3, 16.0), p(18.7, 16.0)]);
             }
             Icon::Summarize => {
-                self.polyline(color, sw, &[p(5.0, 7.0), p(19.0, 7.0)]);
-                self.polyline(color, sw, &[p(5.0, 12.0), p(15.0, 12.0)]);
-                self.polyline(color, sw, &[p(5.0, 17.0), p(12.0, 17.0)]);
+                self.stroke(color, sw, &[p(5.0, 7.0), p(19.0, 7.0)]);
+                self.stroke(color, sw, &[p(5.0, 12.0), p(15.0, 12.0)]);
+                self.stroke(color, sw, &[p(5.0, 17.0), p(12.0, 17.0)]);
             }
             Icon::Copy => {
-                let (back_x, back_y) = p(4.0, 4.0);
-                self.round(
-                    back_x,
-                    back_y,
-                    11.0 * k,
-                    11.0 * k,
-                    2.0 * k,
-                    None,
-                    Some((color, sw)),
-                );
+                let mut back = vec![p(5.0, 15.0), p(5.0, 6.0)];
+                for i in 0..=6 {
+                    let a = PI + (i as f32 / 6.0) * (PI * 0.5);
+                    back.push(p(7.0 + 2.0 * a.cos(), 6.0 + 2.0 * a.sin()));
+                }
+                back.push(p(16.0, 4.0));
+                self.stroke(color, sw, &back);
                 let (front_x, front_y) = p(9.0, 9.0);
-                self.round(
-                    front_x,
-                    front_y,
-                    11.0 * k,
-                    11.0 * k,
-                    2.0 * k,
-                    None,
-                    Some((color, sw)),
-                );
+                self.round_outline(color, sw, front_x, front_y, 11.0 * k, 11.0 * k, 2.0 * k);
             }
             Icon::Check => {
-                self.polyline(color, sw, &[p(5.0, 12.5), p(9.5, 17.0), p(19.0, 7.5)]);
+                self.stroke(color, sw, &[p(5.0, 12.5), p(9.5, 17.0), p(19.0, 7.5)]);
             }
             Icon::Close => {
-                self.polyline(color, sw, &[p(6.0, 6.0), p(18.0, 18.0)]);
-                self.polyline(color, sw, &[p(18.0, 6.0), p(6.0, 18.0)]);
+                self.stroke(color, sw, &[p(6.0, 6.0), p(18.0, 18.0)]);
+                self.stroke(color, sw, &[p(18.0, 6.0), p(6.0, 18.0)]);
             }
             Icon::Retry => {
                 let mut pts = Vec::new();
-                for step in 0..=26 {
-                    let angle = (30.0 + step as f32 * 12.0) * PI / 180.0;
+                for step in 0..=28 {
+                    let angle = (30.0 + step as f32 * (312.0 / 28.0)) * PI / 180.0;
                     pts.push((cx + 7.0 * k * angle.cos(), cy + 7.0 * k * angle.sin()));
                 }
-                self.polyline(color, sw, &pts);
-                self.polyline(color, sw, &[p(19.0, 4.0), p(19.0, 8.0), p(15.0, 8.0)]);
+                self.stroke(color, sw, &pts);
+                self.stroke(color, sw, &[p(19.0, 4.0), p(19.0, 8.0), p(15.0, 8.0)]);
             }
             Icon::Stop => {
                 let (x, y) = p(7.0, 7.0);
-                self.round(x, y, 10.0 * k, 10.0 * k, 2.2 * k, Some(color), None);
+                self.round(x, y, 10.0 * k, 10.0 * k, 2.0 * k, Some(color), None);
             }
             Icon::ArrowUp => {
-                self.polyline(color, sw, &[p(12.0, 19.0), p(12.0, 5.0)]);
-                self.polyline(color, sw, &[p(6.0, 11.0), p(12.0, 5.0), p(18.0, 11.0)]);
+                self.stroke(color, sw, &[p(12.0, 19.0), p(12.0, 5.0)]);
+                self.stroke(color, sw, &[p(6.0, 11.0), p(12.0, 5.0), p(18.0, 11.0)]);
             }
             Icon::Globe => {
-                self.circle_outline(cx, cy, 8.0 * k, color, sw);
-                self.line(color, sw, cx - 8.0 * k, cy, cx + 8.0 * k, cy);
+                let (gx, gy) = p(12.0, 12.0);
+                self.circle_outline(gx, gy, 8.0 * k, color, sw);
+                self.stroke(color, sw, &[p(4.0, 12.0), p(20.0, 12.0)]);
                 let mut pts = Vec::new();
                 for step in 0..=24 {
                     let angle = step as f32 * 2.0 * PI / 24.0;
-                    pts.push((cx + 3.4 * k * angle.cos(), cy + 8.0 * k * angle.sin()));
+                    pts.push((gx + 3.4 * k * angle.cos(), gy + 8.0 * k * angle.sin()));
                 }
-                self.polyline(color, sw, &pts);
+                self.stroke(color, sw, &pts);
             }
             Icon::ChevronDown => {
-                self.polyline(color, sw, &[p(6.0, 9.0), p(12.0, 15.0), p(18.0, 9.0)]);
+                self.stroke(color, sw, &[p(6.0, 9.0), p(12.0, 15.0), p(18.0, 9.0)]);
             }
             Icon::ArrowRight => {
-                self.polyline(color, sw, &[p(5.0, 12.0), p(19.0, 12.0)]);
-                self.polyline(color, sw, &[p(14.0, 7.0), p(19.0, 12.0), p(14.0, 17.0)]);
+                self.stroke(color, sw, &[p(5.0, 12.0), p(19.0, 12.0)]);
+                self.stroke(color, sw, &[p(14.0, 7.0), p(19.0, 12.0), p(14.0, 17.0)]);
             }
             Icon::Sparkles => {
-                let (x, y) = p(11.0, 10.0);
-                self.line(color, sw * 0.9, x, y - 4.0 * k, x, y + 4.0 * k);
-                self.line(color, sw * 0.9, x - 4.0 * k, y, x + 4.0 * k, y);
-                let (sx, sy) = p(18.0, 17.0);
-                self.line(color, sw * 0.8, sx, sy - 2.0 * k, sx, sy + 2.0 * k);
-                self.line(color, sw * 0.8, sx - 2.0 * k, sy, sx + 2.0 * k, sy);
+                let star = [
+                    p(12.0, 3.0),
+                    p(13.7, 7.3),
+                    p(18.0, 9.0),
+                    p(13.7, 10.7),
+                    p(12.0, 15.0),
+                    p(10.3, 10.7),
+                    p(6.0, 9.0),
+                    p(10.3, 7.3),
+                    p(12.0, 3.0),
+                ];
+                self.stroke(color, sw * 0.85, &star);
+                let small = [
+                    p(19.0, 15.0),
+                    p(19.8, 17.2),
+                    p(22.0, 18.0),
+                    p(19.8, 18.8),
+                    p(19.0, 21.0),
+                    p(18.2, 18.8),
+                    p(16.0, 18.0),
+                    p(18.2, 17.2),
+                    p(19.0, 15.0),
+                ];
+                self.stroke(color, sw * 0.75, &small);
             }
             Icon::Frame => {
-                self.polyline(color, sw, &[p(4.0, 8.0), p(4.0, 5.0), p(8.0, 5.0)]);
-                self.polyline(color, sw, &[p(20.0, 8.0), p(20.0, 5.0), p(16.0, 5.0)]);
-                self.polyline(color, sw, &[p(4.0, 16.0), p(4.0, 19.0), p(8.0, 19.0)]);
-                self.polyline(color, sw, &[p(20.0, 16.0), p(20.0, 19.0), p(16.0, 19.0)]);
+                self.stroke(color, sw, &[p(4.0, 8.0), p(4.0, 5.0), p(8.0, 5.0)]);
+                self.stroke(color, sw, &[p(20.0, 8.0), p(20.0, 5.0), p(16.0, 5.0)]);
+                self.stroke(color, sw, &[p(4.0, 16.0), p(4.0, 19.0), p(8.0, 19.0)]);
+                self.stroke(color, sw, &[p(20.0, 16.0), p(20.0, 19.0), p(16.0, 19.0)]);
             }
         }
     }
@@ -1852,52 +2189,75 @@ fn sd_round_rect(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f3
     (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
 }
 
-fn present(
-    layer: &mut Layer,
-    hwnd: HWND,
-    screen_rect: &RECT,
-    origin: (f32, f32),
-    sd: &dyn Fn(f32, f32) -> f32,
-    shadows: &[(f32, f32, f32, f32)],
-) {
-    let w = layer.width;
-    let h = layer.height;
-    let ox = origin.0;
-    let oy = origin.1;
-    let pixels = layer.pixels_mut();
-    for iy in 0..h {
-        for ix in 0..w {
-            let idx = (iy as usize) * (w as usize) + ix as usize;
-            let px = ix as f32 + 0.5 - ox;
-            let py = iy as f32 + 0.5 - oy;
-            let d = sd(px, py);
-            let cov = (0.5 - d).clamp(0.0, 1.0);
-            let mut s_alpha = 0.0f32;
-            for &(dx, dy, sigma, alpha) in shadows {
-                let ds = sd(px - dx, py - dy);
-                if ds > sigma * 5.0 {
-                    continue;
-                }
-                let c = norm_cdf(-ds / sigma.max(0.01));
-                s_alpha = 1.0 - (1.0 - s_alpha) * (1.0 - alpha * c);
-            }
-            if cov <= 0.0 && s_alpha <= 0.002 {
-                pixels[idx] = 0;
-                continue;
-            }
-            let p = pixels[idx];
-            let b = (p & 0xFF) as f32;
-            let g = ((p >> 8) & 0xFF) as f32;
-            let r = ((p >> 16) & 0xFF) as f32;
-            let outside = s_alpha * (1.0 - cov);
-            let out_a = (cov + outside).clamp(0.0, 1.0);
-            let out_r = (r * cov + SHADOW.0 * outside).clamp(0.0, 255.0) as u32;
-            let out_g = (g * cov + SHADOW.1 * outside).clamp(0.0, 255.0) as u32;
-            let out_b = (b * cov + SHADOW.2 * outside).clamp(0.0, 255.0) as u32;
-            let a = (out_a * 255.0).round() as u32;
-            pixels[idx] = out_b | (out_g << 8) | (out_r << 16) | (a.min(255) << 24);
-        }
+/// 旋转 45° 的正方形（工具条底部小箭头），半边长 half。
+fn sd_rotated_square(px: f32, py: f32, cx: f32, cy: f32, half: f32) -> f32 {
+    let dx = px - cx;
+    let dy = py - cy;
+    let u = (dx + dy) * std::f32::consts::FRAC_1_SQRT_2;
+    let v = (dy - dx) * std::f32::consts::FRAC_1_SQRT_2;
+    let qx = u.abs() - half;
+    let qy = v.abs() - half;
+    let ox = qx.max(0.0);
+    let oy = qy.max(0.0);
+    (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0)
+}
+
+fn dist_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let dx = bx - ax;
+    let dy = by - ay;
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let qx = px - (ax + dx * t);
+    let qy = py - (ay + dy * t);
+    (qx * qx + qy * qy).sqrt()
+}
+
+fn dist_polyline(px: f32, py: f32, pts: &[(f32, f32)]) -> f32 {
+    let mut best = f32::MAX;
+    for pair in pts.windows(2) {
+        let d = dist_segment(px, py, pair[0].0, pair[0].1, pair[1].0, pair[1].1);
+        best = best.min(d);
     }
+    best
+}
+
+/// 把内容 DIB 与预计算阴影表合成为预乘 RGBA 输出，再提交给层窗口。
+fn present(buffer: &mut PaintBuffer, hwnd: HWND, screen_rect: &RECT) {
+    let src = buffer.content.pixels();
+    let dst = buffer.output.pixels_mut();
+    let covs = &buffer.mask.cov;
+    let outs = &buffer.mask.outside;
+    let count = (buffer.width as usize) * (buffer.height as usize);
+    debug_assert_eq!(count, covs.len());
+    debug_assert_eq!(count, outs.len());
+    for idx in 0..count {
+        let cov = covs[idx];
+        if cov >= 1.0 {
+            dst[idx] = (src[idx] & 0x00FF_FFFF) | 0xFF00_0000;
+            continue;
+        }
+        let outside = outs[idx];
+        if cov <= 0.0 && outside <= 0.0 {
+            dst[idx] = 0;
+            continue;
+        }
+        let p = src[idx];
+        let b = (p & 0xFF) as f32;
+        let g = ((p >> 8) & 0xFF) as f32;
+        let r = ((p >> 16) & 0xFF) as f32;
+        let out_a = (cov + outside).clamp(0.0, 1.0);
+        let out_r = (r * cov + SHADOW.0 * outside).clamp(0.0, 255.0) as u32;
+        let out_g = (g * cov + SHADOW.1 * outside).clamp(0.0, 255.0) as u32;
+        let out_b = (b * cov + SHADOW.2 * outside).clamp(0.0, 255.0) as u32;
+        let a = (out_a * 255.0).round() as u32;
+        dst[idx] = out_b | (out_g << 8) | (out_r << 16) | (a.min(255) << 24);
+    }
+    let w = buffer.width;
+    let h = buffer.height;
     unsafe {
         let screen = GetDC(None);
         let size = SIZE { cx: w, cy: h };
@@ -1917,7 +2277,7 @@ fn present(
             Some(screen),
             Some(&dst),
             Some(&size),
-            Some(layer.dc),
+            Some(buffer.output.dc),
             Some(&src),
             COLORREF(0),
             Some(&blend),
@@ -1946,191 +2306,195 @@ fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
         return;
     }
     let (ml, mt, mr, mb) = margin_px(TOOLBAR_SHADOW_MARGIN, dpi);
-    let Some(mut layer) = Layer::new(dpi, card_w + ml + mr, card_h + mt + mb) else {
-        return;
-    };
-    let body_w = TOOLBAR_WIDTH as f32;
-    let body_h = TOOLBAR_BODY_HEIGHT as f32;
-    let caret_h = TOOLBAR_CARET_HEIGHT as f32;
-    let mut toast_px: Option<(f32, f32, f32, f32)> = None;
-    {
-        let d = Draw {
-            layer: &layer,
-            ox: ml,
-            oy: mt,
-            s,
+    let width = card_w + ml + mr;
+    let height = card_h + mt + mb;
+    TOOLBAR_PAINT.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let canvas_ok = slot.as_ref().is_some_and(|buffer| {
+            buffer.dpi == dpi && buffer.width == width && buffer.capacity >= height
+        });
+        if !canvas_ok {
+            let fonts = slot.take().filter(|b| b.dpi == dpi).map(|b| b.fonts);
+            *slot = PaintBuffer::allocate(dpi, width, height, height, fonts);
+        }
+        let Some(buffer) = slot.as_mut() else {
+            return;
         };
-        d.round(
-            0.0,
-            0.0,
-            body_w,
-            body_h,
-            14.0,
-            Some(SURFACE),
-            Some((BORDER, 1.0)),
-        );
-        d.fill_polygon(
-            SURFACE,
-            &[
-                (150.0 - 8.0, body_h - 0.5),
-                (150.0, body_h + caret_h - 0.5),
-                (150.0 + 8.0, body_h - 0.5),
-            ],
-        );
-        d.polyline(
-            BORDER,
-            1.0,
-            &[
-                (150.0 - 8.0, body_h),
-                (150.0, body_h + caret_h),
-                (150.0 + 8.0, body_h),
-            ],
-        );
-        match &t.mode {
-            ToolbarMode::Normal | ToolbarMode::CopyDone => {
-                let done = matches!(t.mode, ToolbarMode::CopyDone);
-                for (button, rect) in crate::core::selection::button_rects(dpi) {
-                    let x0 = rect.left as f32 / s;
-                    let y0 = rect.top as f32 / s;
-                    let w = (rect.right - rect.left) as f32 / s;
-                    let h = (rect.bottom - rect.top) as f32 / s;
-                    let hovered = t.hover == Some(button);
-                    let pressed = t.pressed == Some(button);
-                    if pressed {
-                        d.round(x0, y0, w, h, 10.0, Some(SURFACE3), None);
-                    } else if hovered {
-                        d.round(x0, y0, w, h, 10.0, Some(SURFACE2), None);
-                    }
-                    let is_done = done && button == ToolbarButton::Copy;
-                    let label = button.label();
-                    let label_w = d.measure(FontId::Tool, label);
-                    let total = 16.0 + 6.0 + label_w;
-                    let start = x0 + ((w - total) * 0.5).max(0.0);
-                    let cy = y0 + h * 0.5;
-                    let color = if is_done {
-                        SUCCESS
-                    } else if pressed || hovered || button == ToolbarButton::AiSearch {
-                        ACCENT
-                    } else {
-                        TEXT_SOFT
-                    };
-                    let icon = match button {
-                        ToolbarButton::AiSearch => Icon::AiSearch,
-                        ToolbarButton::Translate => Icon::Translate,
-                        ToolbarButton::Summarize => Icon::Summarize,
-                        ToolbarButton::Copy => {
-                            if is_done {
-                                Icon::Check
-                            } else {
-                                Icon::Copy
-                            }
+        buffer.width = width;
+        buffer.height = height;
+        let count = (width as usize) * (height as usize);
+        let needs_mask = buffer.mask.cov.len() != count;
+        buffer.content.pixels_mut()[..count].fill(0x00FF_FFFF);
+        let body_w = TOOLBAR_WIDTH as f32;
+        let body_h = TOOLBAR_BODY_HEIGHT as f32;
+        let caret_half = 4.5;
+        let caret_cx = body_w * 0.5;
+        let caret_cy = body_h - 0.5;
+        let caret_tip = caret_half * std::f32::consts::SQRT_2;
+        let mut toast_px: Option<(f32, f32, f32, f32)> = None;
+        {
+            let d = Draw {
+                layer: &buffer.content,
+                fonts: &buffer.fonts,
+                ox: ml,
+                oy: mt,
+                s,
+            };
+            d.round_border(0.0, 0.0, body_w, body_h, 14.0, BORDER, 1.0);
+            // 设计稿：9px 方形旋转 45°，与胶囊底边共用边框，等同 CSS `::after`。
+            d.fill_sd(
+                caret_cx - 7.0,
+                caret_cy - 7.0,
+                caret_cx + 7.0,
+                caret_cy + 7.0,
+                SURFACE,
+                |lx, ly| sd_rotated_square(lx, ly, caret_cx, caret_cy, caret_half),
+            );
+            d.stroke(
+                BORDER,
+                1.0,
+                &[
+                    (caret_cx - caret_tip, caret_cy),
+                    (caret_cx, caret_cy + caret_tip),
+                    (caret_cx + caret_tip, caret_cy),
+                ],
+            );
+            match &t.mode {
+                ToolbarMode::Normal | ToolbarMode::CopyDone => {
+                    let done = matches!(t.mode, ToolbarMode::CopyDone);
+                    for (button, rect) in crate::core::selection::button_rects(dpi) {
+                        let x0 = rect.left as f32 / s;
+                        let y0 = rect.top as f32 / s;
+                        let w = (rect.right - rect.left) as f32 / s;
+                        let h = (rect.bottom - rect.top) as f32 / s;
+                        let hovered = t.hover == Some(button);
+                        let pressed = t.pressed == Some(button);
+                        if pressed {
+                            d.round(x0, y0, w, h, 10.0, Some(SURFACE3), None);
+                        } else if hovered {
+                            d.round(x0, y0, w, h, 10.0, Some(SURFACE2), None);
                         }
-                    };
-                    d.icon(icon, start + 8.0, cy, 16.0, color);
-                    let text_color = if pressed || hovered {
-                        ACCENT
-                    } else {
-                        TEXT_SOFT
-                    };
-                    d.text(
-                        FontId::Tool,
-                        text_color,
-                        label,
-                        start + 22.0,
-                        y0,
-                        label_w + 4.0,
-                        h,
-                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-                    );
-                    if button == ToolbarButton::Summarize {
-                        let sep_x = x0 + w + 4.0;
-                        d.line(BORDER, 1.0, sep_x, y0 + 8.0, sep_x, y0 + h - 8.0);
+                        let is_done = done && button == ToolbarButton::Copy;
+                        let label = button.label();
+                        let label_w = d.measure(FontId::Tool, label);
+                        let total = 16.0 + 6.0 + label_w;
+                        let start = x0 + ((w - total) * 0.5).max(0.0);
+                        let cy = y0 + h * 0.5;
+                        let color = if is_done {
+                            SUCCESS
+                        } else if pressed || hovered || button == ToolbarButton::AiSearch {
+                            ACCENT
+                        } else {
+                            TEXT_SOFT
+                        };
+                        let icon = match button {
+                            ToolbarButton::AiSearch => Icon::AiSearch,
+                            ToolbarButton::Translate => Icon::Translate,
+                            ToolbarButton::Summarize => Icon::Summarize,
+                            ToolbarButton::Copy => {
+                                if is_done {
+                                    Icon::Check
+                                } else {
+                                    Icon::Copy
+                                }
+                            }
+                        };
+                        d.icon(icon, start + 8.0, cy, 16.0, color);
+                        let text_color = if pressed || hovered {
+                            ACCENT
+                        } else {
+                            TEXT_SOFT
+                        };
+                        d.text(
+                            FontId::Tool,
+                            text_color,
+                            label,
+                            start + 22.0,
+                            y0,
+                            label_w + 4.0,
+                            h,
+                            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                        );
+                        if button == ToolbarButton::Summarize {
+                            let sep_x = x0 + w + 4.0;
+                            d.line(BORDER, 1.0, sep_x, y0 + 8.0, sep_x, y0 + h - 8.0);
+                        }
                     }
                 }
+                ToolbarMode::Busy(action) => {
+                    let label = action.busy_label();
+                    let tw = d.measure(FontId::Tool, &label);
+                    let total = 18.0 + 8.0 + tw;
+                    let start = ((body_w - total) * 0.5).max(0.0);
+                    d.spinner(start + 9.0, body_h * 0.5, 6.0, t.phase);
+                    d.text(
+                        FontId::Tool,
+                        TEXT_SOFT,
+                        &label,
+                        start + 26.0,
+                        0.0,
+                        tw + 6.0,
+                        body_h,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                    );
+                }
+                ToolbarMode::TooLong => {
+                    d.text(
+                        FontId::Tool,
+                        MUTED,
+                        "选区过长（上限 8000 字）",
+                        0.0,
+                        0.0,
+                        body_w,
+                        body_h,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                    );
+                }
             }
-            ToolbarMode::Busy(action) => {
-                let label = action.busy_label();
-                let tw = d.measure(FontId::Tool, &label);
-                let total = 18.0 + 8.0 + tw;
-                let start = ((body_w - total) * 0.5).max(0.0);
-                d.spinner(start + 9.0, body_h * 0.5, 6.0, t.phase);
+            if matches!(t.mode, ToolbarMode::CopyDone) {
+                let label = "已复制到剪贴板";
+                let tw = d.measure(FontId::Toast, label);
+                let toast_w = 10.0 + 13.0 + 5.0 + tw + 10.0;
+                let toast_h = 28.0;
+                let tx = (body_w - toast_w) * 0.5;
+                let ty = -(toast_h + 6.0);
+                d.round(tx, ty, toast_w, toast_h, 9.0, Some(TEXT), None);
+                d.icon(Icon::Check, tx + 10.0 + 6.5, ty + 14.0, 13.0, TOAST_ICON);
                 d.text(
-                    FontId::Tool,
-                    TEXT_SOFT,
-                    &label,
-                    start + 26.0,
-                    0.0,
-                    tw + 6.0,
-                    body_h,
+                    FontId::Toast,
+                    SURFACE,
+                    label,
+                    tx + 28.0,
+                    ty,
+                    tw + 4.0,
+                    toast_h,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
                 );
-            }
-            ToolbarMode::TooLong => {
-                d.text(
-                    FontId::Tool,
-                    MUTED,
-                    "选区过长（上限 8000 字）",
-                    0.0,
-                    0.0,
-                    body_w,
-                    body_h,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-                );
+                toast_px = Some((tx * s, ty * s, toast_w * s, toast_h * s));
             }
         }
-        if matches!(t.mode, ToolbarMode::CopyDone) {
-            let label = "已复制到剪贴板";
-            let tw = d.measure(FontId::Toast, label);
-            let toast_w = 10.0 + 13.0 + 5.0 + tw + 10.0;
-            let toast_h = 28.0;
-            let tx = (body_w - toast_w) * 0.5;
-            let ty = -(toast_h + 6.0);
-            d.round(tx, ty, toast_w, toast_h, 9.0, Some(TEXT), None);
-            d.icon(Icon::Check, tx + 10.0 + 6.5, ty + 14.0, 13.0, TOAST_ICON);
-            d.text(
-                FontId::Toast,
-                SURFACE,
-                label,
-                tx + 28.0,
-                ty,
-                tw + 4.0,
-                toast_h,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-            toast_px = Some((tx * s, ty * s, toast_w * s, toast_h * s));
+        if needs_mask {
+            let body_w_px = scale(dpi, TOOLBAR_WIDTH) as f32;
+            let body_h_px = scale(dpi, TOOLBAR_BODY_HEIGHT) as f32;
+            let r_body = 14.0 * s;
+            let center = body_w_px * 0.5;
+            let sd = move |x: f32, y: f32| -> f32 {
+                let body = sd_round_rect(x, y, 0.0, 0.0, body_w_px, body_h_px, r_body);
+                let caret = sd_rotated_square(x, y, center, body_h_px - 0.5 * s, 4.5 * s);
+                let mut sd = body.min(caret);
+                if let Some((tx, ty, tw, th)) = toast_px {
+                    sd = sd.min(sd_round_rect(x, y, tx, ty, tw, th, 9.0 * s));
+                }
+                sd
+            };
+            let shadows = [
+                (0.0, 8.0 * s, 10.0 * s, 0.12),
+                (0.0, 1.0 * s, 1.5 * s, 0.08),
+            ];
+            buffer.mask = ShadowMask::build(width, height, (ml as f32, mt as f32), &sd, &shadows);
         }
-    }
-    let body_w_px = scale(dpi, TOOLBAR_WIDTH) as f32;
-    let body_h_px = scale(dpi, TOOLBAR_BODY_HEIGHT) as f32;
-    let caret_px = scale(dpi, TOOLBAR_CARET_HEIGHT) as f32;
-    let r_body = 14.0 * s;
-    let center = body_w_px * 0.5;
-    let half = 8.0 * s;
-    let cd = (half * half + caret_px * caret_px).sqrt().max(0.01);
-    let sd = move |x: f32, y: f32| -> f32 {
-        let body = sd_round_rect(x, y, 0.0, 0.0, body_w_px, body_h_px, r_body);
-        let d_left = ((x - center + half) * caret_px + (y - body_h_px - caret_px) * half) / cd;
-        let d_right = ((center + half - x) * caret_px + (y - body_h_px - caret_px) * half) / cd;
-        let d_bottom = (body_h_px + caret_px) - y;
-        let tri = -d_left.min(d_right).min(d_bottom);
-        let mut sd = body.min(tri);
-        if let Some((tx, ty, tw, th)) = toast_px {
-            sd = sd.min(sd_round_rect(x, y, tx, ty, tw, th, 9.0 * s));
-        }
-        sd
-    };
-    let shadows = [
-        (0.0, 8.0 * s, 10.0 * s, 0.12),
-        (0.0, 1.0 * s, 1.5 * s, 0.08),
-    ];
-    present(
-        &mut layer,
-        hwnd,
-        &t.screen_rect,
-        (ml as f32, mt as f32),
-        &sd,
-        &shadows,
-    );
+        present(buffer, hwnd, &t.screen_rect);
+    });
 }
 
 struct ResultSnapshot {
@@ -2155,34 +2519,65 @@ fn paint_result(hwnd: HWND, r: &ResultSnapshot) {
         return;
     }
     let (ml, mt, mr, mb) = margin_px(RESULT_SHADOW_MARGIN, dpi);
-    let Some(mut layer) = Layer::new(dpi, card_w + ml + mr, card_h + mt + mb) else {
-        return;
-    };
-    {
-        let d = Draw {
-            layer: &layer,
-            ox: ml,
-            oy: mt,
-            s,
+    let width = card_w + ml + mr;
+    let height = card_h + mt + mb;
+    RESULT_PAINT.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let capacity = (scale(dpi, RESULT_MAX_HEIGHT) + mt + mb).max(height);
+        let canvas_ok = slot.as_ref().is_some_and(|buffer| {
+            buffer.dpi == dpi && buffer.width == width && buffer.capacity >= capacity
+        });
+        if !canvas_ok {
+            let fonts = slot.take().filter(|b| b.dpi == dpi).map(|b| b.fonts);
+            *slot = PaintBuffer::allocate(dpi, width, height, capacity, fonts);
+        }
+        let Some(buffer) = slot.as_mut() else {
+            return;
         };
-        draw_result_content(&d, r);
-    }
-    let w = card_w as f32;
-    let h = card_h as f32;
-    let radius = 18.0 * s;
-    let shadows = [
-        (0.0, 10.0 * s, 13.0 * s, 0.16),
-        (0.0, 2.0 * s, 3.0 * s, 0.08),
-    ];
-    let sd = move |x: f32, y: f32| sd_round_rect(x, y, 0.0, 0.0, w, h, radius);
-    present(
-        &mut layer,
-        hwnd,
-        &r.screen_rect,
-        (ml as f32, mt as f32),
-        &sd,
-        &shadows,
-    );
+        let prev_mask_height = if buffer.width == width && width > 0 {
+            (buffer.mask.cov.len() / width as usize) as i32
+        } else {
+            0
+        };
+        buffer.width = width;
+        buffer.height = height;
+        let count = (width as usize) * (height as usize);
+        let needs_mask = buffer.mask.cov.len() != count;
+        buffer.content.pixels_mut()[..count].fill(0x00FF_FFFF);
+        {
+            let d = Draw {
+                layer: &buffer.content,
+                fonts: &buffer.fonts,
+                ox: ml,
+                oy: mt,
+                s,
+            };
+            draw_result_content(&d, r);
+        }
+        if needs_mask {
+            let w = card_w as f32;
+            let h = card_h as f32;
+            let radius = 18.0 * s;
+            let shadows = [
+                (0.0, 10.0 * s, 13.0 * s, 0.16),
+                (0.0, 2.0 * s, 3.0 * s, 0.08),
+            ];
+            let sd = move |x: f32, y: f32| sd_round_rect(x, y, 0.0, 0.0, w, h, radius);
+            let old_card_h = prev_mask_height - mt - mb;
+            let reuse = if prev_mask_height > 0 && old_card_h > 0 {
+                let cutoff = 13.0 * s * 3.5 + 2.0;
+                let rows =
+                    (old_card_h.min(card_h) as f32 - cutoff + mt as f32 - 0.5).floor() as i32 + 1;
+                rows.clamp(0, height)
+            } else {
+                0
+            };
+            buffer
+                .mask
+                .rebuild_rows(width, height, (ml as f32, mt as f32), &sd, &shadows, reuse);
+        }
+        present(buffer, hwnd, &r.screen_rect);
+    });
 }
 
 fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
@@ -2190,15 +2585,7 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
     let layout = &r.layout;
     let width = layout.width;
     let height = layout.height;
-    d.round(
-        0.0,
-        0.0,
-        width,
-        height,
-        18.0,
-        Some(SURFACE),
-        Some((BORDER, 1.0)),
-    );
+    d.round_border(0.0, 0.0, width, height, 18.0, BORDER, 1.0);
     d.round(16.0, 10.0, 28.0, 28.0, 8.0, Some(ACCENT_SOFT), None);
     let mark = match layout.kind {
         CardKind::CopyError => Icon::Copy,
@@ -2863,7 +3250,7 @@ fn empty_edit_text() {
 }
 
 fn create_edit_font(dpi: u32) -> HFONT {
-    let face = win::wide("Microsoft YaHei UI");
+    let face = ui_face_name();
     let height = -((12.5 * dpi.max(96) as f32 / 96.0).round() as i32).max(1);
     unsafe {
         CreateFontW(
@@ -2878,7 +3265,7 @@ fn create_edit_font(dpi: u32) -> HFONT {
             DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
+            ANTIALIASED_QUALITY,
             0,
             PCWSTR(face.as_ptr()),
         )
@@ -3799,40 +4186,34 @@ impl SelectionUi {
         })
     }
 
-    pub(crate) fn tick(&mut self) {
+    /// 推进加载动画相位；不再自行重绘，由控制器把相位变化并入一次合帧绘制。
+    /// 返回工具条是否处于忙碌动画中（模式未变时 show_toolbar 会跳过重绘，需要补一次）。
+    pub(crate) fn tick(&mut self) -> bool {
         if !self.alive {
-            return;
+            return false;
         }
-        let mut paint_toolbar_now = false;
-        let mut paint_result_now = false;
+        let mut toolbar_busy = false;
         TOOLBAR.with(|cell| {
             if let Some(state) = cell.borrow_mut().as_mut() {
                 if state.visible && matches!(state.mode, ToolbarMode::Busy(_)) {
                     state.phase = (state.phase + 0.42) % (PI * 2.0);
-                    paint_toolbar_now = true;
+                    toolbar_busy = true;
                 }
             }
         });
         RESULT.with(|cell| {
             if let Some(state) = cell.borrow_mut().as_mut() {
-                let streaming = matches!(
-                    &state.card.status,
-                    CardStatus::Answer {
-                        streaming: true,
-                        ..
-                    }
-                );
-                if state.visible && (state.layout.kind == CardKind::Loading || streaming) {
+                if state.visible && state.layout.kind == CardKind::Loading {
                     state.phase = (state.phase + 0.42) % (PI * 2.0);
-                    paint_result_now = true;
                 }
             }
         });
-        if paint_toolbar_now {
+        toolbar_busy
+    }
+
+    pub(crate) fn repaint_toolbar_now(&mut self) {
+        if self.alive {
             repaint_toolbar(self.toolbar_hwnd);
-        }
-        if paint_result_now {
-            repaint_result(self.result_hwnd);
         }
     }
 
@@ -3884,6 +4265,7 @@ impl SelectionUi {
         TOOLBAR.with(|cell| {
             *cell.borrow_mut() = None;
         });
+        release_paint_buffers();
         unsafe {
             if !self.result_hwnd.0.is_null() {
                 let _ = DestroyWindow(self.result_hwnd);
@@ -3901,5 +4283,54 @@ impl SelectionUi {
 impl Drop for SelectionUi {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card_sd(card_w: f32, card_h: f32) -> impl Fn(f32, f32) -> f32 {
+        move |px, py| sd_round_rect(px, py, 0.0, 0.0, card_w, card_h, 18.0)
+    }
+
+    fn reuse_rows(old_card_h: f32, new_card_h: f32, mt: i32) -> i32 {
+        let cutoff = 13.0 * 3.5 + 2.0;
+        let rows = (old_card_h.min(new_card_h) - cutoff + mt as f32 - 0.5).floor() as i32 + 1;
+        rows.max(0)
+    }
+
+    #[test]
+    fn shadow_mask_incremental_rows_match_full_build() {
+        let (width, ml, mt, mb, card_w) = (500, 40, 32, 52, 420);
+        let shadows = [(0.0, 10.0, 13.0, 0.16), (0.0, 2.0, 3.0, 0.08)];
+        let origin = (ml as f32, mt as f32);
+        for (old_card_h, new_card_h) in [(256.0, 433.0), (433.0, 256.0), (256.0, 720.0)] {
+            let old_height = mt + old_card_h as i32 + mb;
+            let new_height = mt + new_card_h as i32 + mb;
+            let sd_old = card_sd(card_w as f32, old_card_h);
+            let mut mask = ShadowMask::build(width, old_height, origin, &sd_old, &shadows);
+            let sd_new = card_sd(card_w as f32, new_card_h);
+            let reuse = reuse_rows(old_card_h, new_card_h, mt).clamp(0, new_height);
+            mask.rebuild_rows(width, new_height, origin, &sd_new, &shadows, reuse);
+            let fresh = ShadowMask::build(width, new_height, origin, &sd_new, &shadows);
+            let n = width as usize * new_height as usize;
+            assert_eq!(mask.cov.len(), n);
+            assert_eq!(mask.outside.len(), n);
+            let mut max_cov = 0.0f32;
+            let mut max_out = 0.0f32;
+            for i in 0..n {
+                max_cov = max_cov.max((mask.cov[i] - fresh.cov[i]).abs());
+                max_out = max_out.max((mask.outside[i] - fresh.outside[i]).abs());
+            }
+            assert!(
+                max_cov <= 1e-3,
+                "grow {old_card_h}->{new_card_h}: max_cov={max_cov}"
+            );
+            assert!(
+                max_out <= 1e-3,
+                "grow {old_card_h}->{new_card_h}: max_out={max_out}"
+            );
+        }
     }
 }

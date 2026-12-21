@@ -1,6 +1,6 @@
 # 0023 · 006c 结果卡重绘卡顿：生成中移动鼠标 / 悬停右上图标
 
-- 状态：open
+- 状态：open（修复完成，待用户复测）
 - 来源：用户反馈 2026-12-21（m02864 第 2、3 点；图2 为结果卡右上图标区）
 - 关联切片：006c（划词结果卡）；后续 006d 会在 header 增加朗读按钮
 - 严重度：高（交互卡顿；且低层鼠标钩子在主线程时可能影响整个桌面鼠标输入）
@@ -43,5 +43,35 @@
 
 ## 处理记录
 
+## 实测与修复（2026-12-21，VM release，2258×1360@96 DPI，真实配置 + Windows 凭据）
+
+### 基线（slice-006c release，tag `slice-006c`，guest pid 6544）
+- 复现：记事本拖选样句 → 点 AI 搜索，流式约 3.1 s；生成期间注入鼠标、以 `SendMessageTimeout(result, WM_NULL)` 采样主线程响应。
+- 鼠标注入延迟：stream p95 316 ms / max 321 ms；悬停 header「停止」p95 326 ms；主线程响应整体 p95 15.6 ms、stream max 1014.3 ms（超时）、>20 ms 15 次 / >50 ms 3 次 / >100 ms 2 次。
+- 进程 CPU：user 3.95 s + sys 5.83 s（全程 3.85 s），peak 190%；容器/Hyper-V 统计 sys peak 455.7%。
+- 主机微基准（临时 test，后删除）：`present` 逐像素阴影 24.66 ms/帧；`Layer::new` 0.79 ms；`draw` 0.73 ms/卡。
+- 根因确认：`present` 每像素对 3 个圆角 + 每条阴影算 `norm_cdf`；每个 SSE delta + 80 ms tick 全量重建 DIB/字体/阴影并重绘；`WH_MOUSE_LL` 钩子装在主线程，重绘阻塞整个桌面鼠标输入。
+
+### 修复
+- `src/ui/selection.rs`：`PaintBuffer` 复用内容 DIB / 输出 DIB / `FontSet` / `ShadowMask`（cov + outside 覆盖率表，仅在尺寸/DPI 变化重建）；`present` 改为按预计算表合成，不再逐像素求 exp；流式高度增长时只重算底部受影响行（`ShadowMask::rebuild_rows`，3.5σ + 2 px 截止），内容只清活动行；`round_border` 只画四边带；卡片底/工具条底改用它。`ShadowMask` 增量行复用有单测 `ui::selection::tests::shadow_mask_incremental_rows_match_full_build`。
+- `src/selection/mod.rs`：`WH_MOUSE_LL` / `WH_KEYBOARD_LL` 钩子移至独立线程（自带消息循环），回调只入队并 `PostThreadMessageW` 唤醒主线程；流式 delta 不再每个同步全量重绘，改为脏标记 + UI 定时器（80 ms）合帧；悬停 repaint 跳过无变化。
+- 视觉修复（ISSUE-0022）的软件 SDF 灰阶 AA 同时影响重绘成本，最终一并复测。
+
+### 修复后（去插桩最终 release 2145792 B，pid 14264）
+- 流式：edit 出现 2.07 s，stream_end 2.77 s；结果卡高度 256 → 644（全量到 560 逻辑 + 阴影）。
+- 鼠标注入延迟：stream n=19 mean 11.97 / p95 36.22 ms（基线 316 ms）；stream-close p95 29.71；stream-stop p95 25.50；done-close p95 6.06；done-copy p95 8.0；done-retry p95 10.72。
+- 主线程响应 `WM_NULL`：n=312 p50 0.92 / p95 8.45 / p99 31.87 / max 41.07 ms；stream 阶段 p95 26.07 / p99 39.82；>20 ms 7 次、>50 ms 0 次、>100 ms 0 次（基线 max 1014 ms 超时）。
+- 进程 CPU：user 0.31 s + sys 1.08 s，mean 7.8% / peak 183.1%（基线 user 3.95 + sys 5.83）。VM 系统负载高（mean 86.7%、peak 509.8%）属测试机噪声；插桩日志显示典型帧 total 1.5–10 ms、最大 35.7 ms（VM 调度尖峰）。
+- 内存（结果卡完成态）：WorkingSet64 33,873,920 B（~32.3 MB），Private 13,803,520 B（~13.2 MB），Handles 380。
+- 视觉/行为未回归：结果卡正文不裁切、header 三图标正常、composer 可见；日志无正文；无残留面板进程。
+- 门禁：完整 `scripts/check.ps1 -SkipInstall` 退出 0，134 tests passed，`CHECK OK`（release 23.96 s）。
+
+### 备注
+- 记录「鼠标注入延迟」受 VM 调度影响大（同机系统 CPU 基线已 ~86%），但相对基线 316–1014 ms 的阻塞已消除。
+- 待用户复测：真实桌面生成中移动鼠标、悬停 header 三图标是否流畅。
+
+## 处理记录
+
 - 2026-12-21：按用户反馈建档（m02864 第 2、3 点）；未改代码。代码审查发现结果卡全量逐像素重绘、流式每个 delta 重绘、悬停重绘与主线程低层鼠标钩子叠加，待 VM 实测确认。
+- 2026-12-21：VM 实测确认基线（stream 鼠标 p95 316 ms、主线程 max 1014 ms 超时）；实施重绘缓存/合帧/钩子独立线程与增量阴影优化；最终 release 复测通过（鼠标 stream p95 36 ms、主线程 p95 8.45 ms、无 >100 ms），等待用户复测确认。
 

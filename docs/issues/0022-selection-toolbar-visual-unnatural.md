@@ -1,6 +1,6 @@
 # 0022 · 006c 划词工具条视觉仍不自然（文字彩边、图标锯齿、箭头接缝）
 
-- 状态：open
+- 状态：open（修复完成，待用户确认）
 - 来源：用户反馈 2026-12-21（m02864，图1 工具条截图）
 - 关联切片：006c（工具条 / 结果卡 v2）；相关 `ISSUE-0021`
 - 严重度：中（不影响功能，但 006c 视觉尚未获用户认可）
@@ -42,5 +42,26 @@
 
 ## 处理记录
 
+## 修复与实机验证（2026-12-21，VM release，2258×1360@96 DPI）
+
+### 定位
+- GDI 探针实测：`lfHeight=-13` 时 `Segoe UI Variable Text` 的 CJK 链接宽度 112 px/7 字（16 px/字），比设计 13 px 大 1.23×，导致 `estimate_width`（13 px/全角）折行后正文超出右边界被裁切，观感也偏大偏重；`Microsoft YaHei UI` 为 91 px/7 字（13 px/字）符合预期。
+- ClearType 彩边来自 `CLEARTYPE_QUALITY` 写入 32bpp DIB 后经 `UpdateLayeredWindow` 逐像素 alpha 合成；图标 1px GDI 折线无抗锯齿；箭头为 16×8 白三角 + 开放折线，与胶囊底边有 0.5 px 偏移/灰线。
+
+### 修复
+- 字体：`ui_face_name()` 顺序改为 `Microsoft YaHei UI` → `Segoe UI` → `Segoe UI Variable Text`（注释说明 GDI 字体链接放大中文 1.23× 并破坏折行）；`FontSet::new` 与 `create_edit_font` 改用 `ANTIALIASED_QUALITY` 灰阶抗锯齿；`font_spec` 对齐设计稿字重：Tool 12/500、Toast 11.5/500、Chip 10.5/500、Button 12/500（Title 13/600、Kicker 10.5/600、Body 13/400 不变）。
+- 图标：全部按 `selection-v2.html` 的 SVG 几何重写（24 视图、stroke 1.7 缩放、round cap/join、圆形/圆角框/贝塞尔采样），改用 SDF 软件灰阶 AA 绘制。
+- 工具条 caret：改为 9×9 旋转 45° 方块与胶囊边框一体（白色填充盖底边 + 只描左下/右下边框），阴影 mask 同步改为胶囊 ∪ 旋转方块。
+- 软件 AA：`Draw` 的圆角/边框/圆/线/折线改为逐像素 SDF coverage src-over 混合（`paint` / `round` / `round_border` / `stroke`），去掉 GDI 图元绘制；文本仍走 GDI 写同一 DIB。
+
+### 实机结果
+- 修复后截图：`docs/shots/006c-0022-toolbar-fixed.png`（工具条 3× 裁切：灰阶 AA、图标平滑、caret 与胶囊融合）、`docs/shots/006c-0022-result-fixed.png`（结果卡 1.5×）、`docs/shots/006c-0022-header-fixed.png`（header 2.2×）。
+- 结果卡正文不再裁切（首行右缘留白正常）；工具条窗口 (308,173)-(656,311) 宽 348、结果卡窗口 (232,295)-(732,805)、edit (300,692)-(634,714)，hit 区与布局尺寸不变。
+- 回归：完整 `scripts/check.ps1 -SkipInstall` 退出 0，134 tests passed，`CHECK OK`；ISSUE-0023 性能复测通过（见 `0023` 文档）；无残留面板进程。
+- 待用户复测确认视觉自然度；确认后删除本 issue。
+
+## 处理记录
+
 - 2026-12-21：按用户反馈建档（m02864 第 1 点）；未改代码，等待用户复测 / 补充系统 DPI 信息。
+- 2026-12-21：定位 ClearType/字体链接/图标/箭头问题；完成灰阶 AA、字体族与字重、SDF 图标、caret 一体、正文折行修复；VM release 实机截图通过，等待用户确认。
 

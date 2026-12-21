@@ -1,7 +1,7 @@
 //! 全系统划词控制器：低层鼠标/键盘钩子、选区捕获与释放、工具条/结果卡状态机、复制与进面板。
 use std::fmt;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -19,9 +19,10 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, KillTimer, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
-    KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, GetMessageW, KillTimer, PeekMessageW, PostThreadMessageW, SetTimer,
+    SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_QUIT,
+    WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
 use crate::core::layout::Rect;
@@ -182,6 +183,91 @@ pub(crate) fn timer_capture() -> usize {
     TIMER_SELECTION_CAPTURE
 }
 
+/// 低层钩子回调运行在独立的钩子线程；回调只入队事件，并唤醒这个主线程。
+static HOOK_WAKE_THREAD: AtomicU32 = AtomicU32::new(0);
+
+/// 安装 WH_MOUSE_LL / WH_KEYBOARD_LL 的专用线程（自带消息循环）。
+/// 放到独立线程后，钩子回调不会再被主线程的绘制阻塞，整机鼠标/键盘不会卡。
+struct HookThread {
+    thread_id: u32,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+
+impl HookThread {
+    fn spawn(hinstance: HINSTANCE) -> Result<Self, String> {
+        let (tx, rx) = std::sync::mpsc::channel::<Result<u32, String>>();
+        let raw_instance = hinstance.0 as usize;
+        let handle = std::thread::Builder::new()
+            .name("fl-hooks".to_string())
+            .spawn(move || unsafe {
+                let hinstance = HINSTANCE(raw_instance as *mut core::ffi::c_void);
+                let mouse =
+                    match SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), Some(hinstance), 0)
+                    {
+                        Ok(hook) => hook,
+                        Err(err) => {
+                            let _ = tx.send(Err(err.message().to_string()));
+                            return;
+                        }
+                    };
+                let keyboard = match SetWindowsHookExW(
+                    WH_KEYBOARD_LL,
+                    Some(keyboard_hook_proc),
+                    Some(hinstance),
+                    0,
+                ) {
+                    Ok(hook) => hook,
+                    Err(err) => {
+                        let _ = UnhookWindowsHookEx(mouse);
+                        let _ = tx.send(Err(err.message().to_string()));
+                        return;
+                    }
+                };
+                let thread_id = GetCurrentThreadId();
+                // 先建立线程消息队列，主线程才会拿到有效的线程 ID 用于投递 WM_QUIT。
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                if tx.send(Ok(thread_id)).is_err() {
+                    let _ = UnhookWindowsHookEx(mouse);
+                    let _ = UnhookWindowsHookEx(keyboard);
+                    return;
+                }
+                loop {
+                    let result = GetMessageW(&mut msg, None, 0, 0);
+                    if result.0 <= 0 {
+                        break;
+                    }
+                }
+                let _ = UnhookWindowsHookEx(mouse);
+                let _ = UnhookWindowsHookEx(keyboard);
+            })
+            .map_err(|err| err.to_string())?;
+        match rx.recv() {
+            Ok(Ok(thread_id)) => Ok(Self {
+                thread_id,
+                join: Some(handle),
+            }),
+            Ok(Err(message)) => {
+                let _ = handle.join();
+                Err(message)
+            }
+            Err(_) => {
+                let _ = handle.join();
+                Err("钩子线程未就绪".to_string())
+            }
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(handle) = self.join.take() {
+            unsafe {
+                let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+            let _ = handle.join();
+        }
+    }
+}
+
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
@@ -192,15 +278,14 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             _ => None,
         };
         if let Some(kind) = kind {
-            // 低层钩子回调在安装线程（主线程）执行；入队后显式唤醒消息循环，
-            // 否则最长要等 1 秒的壳定时器才会处理。
+            // 回调在钩子线程执行：只入队并唤醒主线程，回调本身立即返回。
             push_event_wake(
                 Event::SelectionMouse(SelectionMouseEvent {
                     kind,
                     x: info.pt.x,
                     y: info.pt.y,
                 }),
-                unsafe { GetCurrentThreadId() },
+                HOOK_WAKE_THREAD.load(Ordering::Relaxed),
             );
         }
     }
@@ -213,7 +298,10 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
         let key_down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         if key_down && info.vkCode == VK_ESCAPE.0 as u32 {
             // 只把“Esc 按下”这个事实入队；其它按键一概不处理、不记录。
-            push_event_wake(Event::SelectionEscape, unsafe { GetCurrentThreadId() });
+            push_event_wake(
+                Event::SelectionEscape,
+                HOOK_WAKE_THREAD.load(Ordering::Relaxed),
+            );
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
@@ -336,8 +424,7 @@ pub(crate) struct SelectionController {
     main_thread: u32,
     enabled: bool,
     context_mode: ContextMode,
-    hook: Option<HHOOK>,
-    keyboard_hook: Option<HHOOK>,
+    hooks: Option<HookThread>,
     ui: Option<SelectionUi>,
     active: Option<ActiveSelection>,
     pending_point: Option<POINT>,
@@ -350,6 +437,7 @@ pub(crate) struct SelectionController {
     copy_until: Option<Instant>,
     pointer_down_in_ui: bool,
     ui_timer: bool,
+    result_dirty: bool,
 }
 
 impl SelectionController {
@@ -369,8 +457,7 @@ impl SelectionController {
             main_thread,
             enabled: false,
             context_mode: ContextMode::Smart,
-            hook: None,
-            keyboard_hook: None,
+            hooks: None,
             ui,
             active: None,
             pending_point: None,
@@ -383,6 +470,7 @@ impl SelectionController {
             copy_until: None,
             pointer_down_in_ui: false,
             ui_timer: false,
+            result_dirty: false,
         };
         let saved = settings::load(&controller.settings_path);
         controller.context_mode = saved.context_mode;
@@ -406,9 +494,8 @@ impl SelectionController {
                 return;
             }
             match self.install_hooks() {
-                Ok((mouse_hook, keyboard_hook)) => {
-                    self.hook = Some(mouse_hook);
-                    self.keyboard_hook = Some(keyboard_hook);
+                Ok(hooks) => {
+                    self.hooks = Some(hooks);
                     self.enabled = true;
                     log::info!("selection: enabled");
                 }
@@ -420,15 +507,8 @@ impl SelectionController {
         } else {
             self.enabled = false;
             self.dismiss();
-            if let Some(hook) = self.hook.take() {
-                unsafe {
-                    let _ = UnhookWindowsHookEx(hook);
-                }
-            }
-            if let Some(hook) = self.keyboard_hook.take() {
-                unsafe {
-                    let _ = UnhookWindowsHookEx(hook);
-                }
+            if let Some(mut hooks) = self.hooks.take() {
+                hooks.stop();
             }
             log::info!("selection: disabled");
         }
@@ -460,15 +540,8 @@ impl SelectionController {
     pub(crate) fn shutdown(&mut self) {
         self.dismiss();
         self.enabled = false;
-        if let Some(hook) = self.hook.take() {
-            unsafe {
-                let _ = UnhookWindowsHookEx(hook);
-            }
-        }
-        if let Some(hook) = self.keyboard_hook.take() {
-            unsafe {
-                let _ = UnhookWindowsHookEx(hook);
-            }
+        if let Some(mut hooks) = self.hooks.take() {
+            hooks.stop();
         }
         if let Some(ui) = self.ui.as_mut() {
             ui.shutdown();
@@ -727,11 +800,15 @@ impl SelectionController {
             .active
             .as_ref()
             .is_some_and(|active| matches!(active.mode, Mode::Busy { .. }));
-        if let Some(ui) = self.ui.as_mut() {
-            ui.tick();
-        }
-        if restore_copy || loading {
+        let toolbar_busy = self.ui.as_mut().is_some_and(SelectionUi::tick);
+        let dirty = self.result_dirty;
+        if restore_copy || loading || dirty {
             self.render();
+        }
+        if toolbar_busy {
+            if let Some(ui) = self.ui.as_mut() {
+                ui.repaint_toolbar_now();
+            }
         }
     }
 
@@ -741,24 +818,9 @@ impl SelectionController {
         }
     }
 
-    fn install_hooks(&self) -> Result<(HHOOK, HHOOK), String> {
-        unsafe {
-            let mouse_hook =
-                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), Some(self.hinstance), 0)
-                    .map_err(|err| err.message().to_string())?;
-            match SetWindowsHookExW(
-                WH_KEYBOARD_LL,
-                Some(keyboard_hook_proc),
-                Some(self.hinstance),
-                0,
-            ) {
-                Ok(keyboard_hook) => Ok((mouse_hook, keyboard_hook)),
-                Err(err) => {
-                    let _ = UnhookWindowsHookEx(mouse_hook);
-                    Err(err.message().to_string())
-                }
-            }
-        }
+    fn install_hooks(&self) -> Result<HookThread, String> {
+        HOOK_WAKE_THREAD.store(self.main_thread, Ordering::Relaxed);
+        HookThread::spawn(self.hinstance)
     }
 
     fn cancel_pending_capture(&mut self) {
@@ -861,6 +923,7 @@ impl SelectionController {
             action_started: None,
             result_copy_until: None,
         });
+        self.result_dirty = false;
         self.ensure_ui_timer();
         self.render();
     }
@@ -1008,7 +1071,9 @@ impl SelectionController {
         } else {
             return;
         }
-        self.render();
+        // 流式 delta 只打脏标记，由 80ms UI 定时器合帧重绘，避免每个 token 全量排版绘制。
+        self.result_dirty = true;
+        self.ensure_ui_timer();
     }
 
     fn on_finished(&mut self, seq: u64, outcome: SelectionAiOutcome) {
@@ -1062,6 +1127,7 @@ impl SelectionController {
         self.flow_click = None;
         self.capture_ms = None;
         self.context_refresh_seq = 0;
+        self.result_dirty = false;
         self.active = None;
         if let Some(ui) = self.ui.as_mut() {
             ui.hide_all();
@@ -1089,6 +1155,7 @@ impl SelectionController {
     }
 
     fn render(&mut self) {
+        self.result_dirty = false;
         let Some(active) = self.active.as_ref() else {
             if let Some(ui) = self.ui.as_mut() {
                 ui.hide_all();

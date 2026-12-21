@@ -475,3 +475,18 @@
   4. guest 上用 PowerShell `SendKeys` 直接键入 ASCII 到 WebView2 composer 无效（placeholder 仍在）；点击输入框 + `Set-Clipboard` + `SendKeys "^v"` 再 `{ENTER}` 成功。记事本拖选用 `SetCursorPos` + `mouse_event(2/4)`（终点必须在文本区）比 Windows-MCP Move 可靠。
   5. 真实模型响应 1–2 s 时在 300 ms 间隔连续截帧抓不到 Loading 帧，需用主机 mock 慢 SSE（`/slow/` 10 s、`/stream/` 0.6 s 后 40 片）配合日志 `headers_ms` / `first_content_ms` 验收。
 - 遗留：ISSUE-0001（open，面板内存）；ISSUE-0018（deferred，朗读与换声音已排为下一片 006d，设计 D029）；ISSUE-0019/0020 deferred；ISSUE-0021 部分解决（006c 工具条 / 结果卡 / 追问视觉重做完成，005 覆盖层与快窗视觉仍在台账 deferred）。已知偏差见 SPEC「偏差与未覆盖」：真实中文 IME 组合期回车未实测、发送按钮未单独点击、高 DPI 未复测、前端忙 toast 未截。下一片候选 006d。
+
+## 2026-12-21 · 006c 收尾 · ISSUE-0023 / ISSUE-0022 修复（待用户复测）
+
+- 结果：VM 基线复现 → 修复 → VM release 复测通过，等待用户复测确认后关闭两个 issue。
+- ISSUE-0023（结果卡重绘卡顿）：
+  - 基线（006c release，pid 6544）：流式期间注入鼠标 p95 316 ms / max 321 ms，悬停「停止」p95 326 ms；`SendMessageTimeout(result, WM_NULL)` 主线程 stream max 1014.3 ms（超时），>20 ms 15 次 / >50 ms 3 次 / >100 ms 2 次；进程 user 3.95 s + sys 5.83 s（3.85 s 内）。主机微基准 `present` 24.66 ms/帧（3 SDF + 每条阴影一次 `norm_cdf`）。
+  - 修复：`src/ui/selection.rs` 新增 `PaintBuffer` 复用内容/输出 DIB、`FontSet`、`ShadowMask`（cov/outside 预计算覆盖率表）；`present` 改查表合成；流式高度增长只重算底部受影响行（`ShadowMask::rebuild_rows`，3.5σ + 2 px 截止），只清活动行；`round_border` 只画四边带；单测 `ui::selection::tests::shadow_mask_incremental_rows_match_full_build`。`src/selection/mod.rs`：`WH_MOUSE_LL`/`WH_KEYBOARD_LL` 移到独立线程只入队并 `PostThreadMessageW` 唤醒主线程；流式 delta 不每 token 同步重绘，改脏标记 + 80 ms UI 定时器合帧；悬停无变化跳过。
+  - 修复后（release 2145792 B，guest pid 14264，去插桩）：stream 鼠标 n=19 mean 11.97 / p95 36.22 ms；stream-close p95 29.71；stream-stop p95 25.50；done-close p95 6.06；done-copy p95 8.0；done-retry p95 10.72；主线程 `WM_NULL` n=312 p50 0.92 / p95 8.45 / p99 31.87 / max 41.07 ms，stream p95 26.07 / p99 39.82，>20 ms 7 次 / >50 ms 0 / >100 ms 0；进程 user 0.31 s + sys 1.08 s，mean 7.8% / peak 183.1%；内存结果卡完成态 WorkingSet 32.3 MB / Private 13.2 MB / Handles 380。
+- ISSUE-0022（工具条/结果卡视觉）：
+  - 定位：GDI 探针显示 `Segoe UI Variable Text` 链接中文 16 px/字（比 13 px 假设宽 1.23×，导致结果卡正文被裁切）；`CLEARTYPE_QUALITY` 32bpp DIB + ULW 产生彩边；图标 1 px GDI 折线/箭头与胶囊底边有 0.5 px 缝。
+  - 修复：`ui_face_name()` 改为 `Microsoft YaHei UI` → `Segoe UI` → `Segoe UI Variable Text`；`FontSet::new` / `create_edit_font` 改 `ANTIALIASED_QUALITY`；`font_spec` 对齐设计稿（Tool 12/500、Toast 11.5/500、Chip 10.5/500、Button 12/500）；`Draw` 全改逐像素 SDF 灰阶 AA（`paint`/`round`/`round_border`/`stroke`），图标按 `selection-v2.html` SVG 重写；caret 改 9×9 旋转方块与胶囊边框一体（阴影 mask 同步为胶囊 ∪ 旋转方块）。
+  - 实机截图：`docs/shots/006c-0022-toolbar-fixed.png`（3×）、`006c-0022-result-fixed.png`（1.5×）、`006c-0022-header-fixed.png`（2.2×）；正文不裁切、灰阶 AA、图标平滑、caret 融合；窗口/命中区尺寸不变。
+- 门禁：完整 `scripts/check.ps1 -SkipInstall` → 134 tests passed，release 23.96 s，`CHECK OK`；临时插桩与临时 bench 已删除。
+- 环境：VM 桥接经 guest 第二地址 `192.168.196.220/24` 恢复（主机 WLAN `192.168.196.103/24`，旧 `10.169.*` 不可达）；guest 防火墙放行 FL196/FLicmp196；`DEV.md` §7 与 `C:\Users\31484\.dsh\profiles\desktop\cordis.patch.yml` windows-vm-mcp 已同步新地址。VM Windows Update 弹窗「我们为你准备了一个更新」曾抢焦点，已点「别的时间」推迟。
+- 遗留：ISSUE-0022/0023 待用户复测确认；下一片 006d（朗读与换声音，开工重写 `SPEC.md`）。
