@@ -77,6 +77,8 @@ pub(crate) enum Event {
     /// 选区捕获/一次性 AI 工作线程回传。
     SelectionWorker(SelectionWorkerEvent),
     SelectionToolbarClick(ToolbarButton),
+    /// 右键工具条上的「朗读」按钮，打开声音菜单。
+    SelectionToolbarVoiceMenu,
     SelectionResultClick(SelectionResultClick),
     /// 追问卡片里的发送按钮或 Ctrl+Enter。
     SelectionAskSubmit,

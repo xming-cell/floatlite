@@ -10,14 +10,14 @@ pub(crate) const MAX_QUESTION_CHARS: usize = 2000;
 /// 单次 AI 结果在内存中的展示上限，防止异常响应占满内存。
 pub(crate) const MAX_RESULT_CHARS: usize = 20_000;
 
-pub(crate) const TOOLBAR_WIDTH: i32 = 300;
+pub(crate) const TOOLBAR_WIDTH: i32 = 368;
 pub(crate) const TOOLBAR_BODY_HEIGHT: i32 = 40;
 pub(crate) const TOOLBAR_CARET_HEIGHT: i32 = 8;
 pub(crate) const TOOLBAR_HEIGHT: i32 = TOOLBAR_BODY_HEIGHT + TOOLBAR_CARET_HEIGHT;
 pub(crate) const TOOLBAR_PADDING: i32 = 4;
 pub(crate) const TOOLBAR_GAP: i32 = 2;
 pub(crate) const TOOLBAR_SEPARATOR: i32 = 8;
-pub(crate) const TOOLBAR_BUTTON_WIDTHS: [i32; 4] = [82, 66, 66, 66];
+pub(crate) const TOOLBAR_BUTTON_WIDTHS: [i32; 5] = [82, 66, 66, 66, 66];
 pub(crate) const TOOLBAR_BUTTON_HEIGHT: i32 = 32;
 pub(crate) const TOOLBAR_SELECTION_GAP: i32 = 8;
 
@@ -143,7 +143,7 @@ impl TranslationTarget {
     }
 }
 
-fn mostly_chinese(text: &str) -> bool {
+pub(crate) fn mostly_chinese(text: &str) -> bool {
     let mut visible = 0usize;
     let mut han = 0usize;
     for ch in text.chars().filter(|c| !c.is_whitespace()) {
@@ -183,6 +183,7 @@ pub(crate) enum ToolbarButton {
     Translate,
     Summarize,
     Copy,
+    Speak,
 }
 
 impl ToolbarButton {
@@ -192,6 +193,7 @@ impl ToolbarButton {
             Self::Translate => "翻译",
             Self::Summarize => "总结",
             Self::Copy => "复制",
+            Self::Speak => "朗读",
         }
     }
 
@@ -200,16 +202,17 @@ impl ToolbarButton {
             Self::AiSearch => Some(SelectionAction::AiSearch),
             Self::Translate => Some(SelectionAction::Translate),
             Self::Summarize => Some(SelectionAction::Summarize),
-            Self::Copy => None,
+            Self::Copy | Self::Speak => None,
         }
     }
 }
 
-pub(crate) const TOOLBAR_BUTTONS: [ToolbarButton; 4] = [
+pub(crate) const TOOLBAR_BUTTONS: [ToolbarButton; 5] = [
     ToolbarButton::AiSearch,
     ToolbarButton::Translate,
     ToolbarButton::Summarize,
     ToolbarButton::Copy,
+    ToolbarButton::Speak,
 ];
 
 /// 工具条客户区内的按钮矩形（物理像素，相对窗口左上角）。分隔条位于总结与复制之间。
@@ -531,7 +534,7 @@ mod tests {
     #[test]
     fn toolbar_buttons_are_hit_testable_at_96_dpi() {
         let rects = button_rects(96);
-        assert_eq!(rects.len(), 4);
+        assert_eq!(rects.len(), 5);
         assert_eq!(
             rects.iter().map(|(button, _)| *button).collect::<Vec<_>>(),
             TOOLBAR_BUTTONS.to_vec()
@@ -544,8 +547,11 @@ mod tests {
         assert_eq!(hit_button(0, 0, 96), None);
         assert_eq!(hit_button(rects[0].1.right, rects[0].1.top + 1, 96), None);
         assert_eq!(rects[3].1.left - rects[2].1.right, TOOLBAR_SEPARATOR);
-        assert!(rects[3].1.right <= TOOLBAR_WIDTH - TOOLBAR_PADDING);
+        assert_eq!(rects[4].1.left - rects[3].1.right, TOOLBAR_GAP);
+        assert_eq!(rects[4].1.right, TOOLBAR_WIDTH - TOOLBAR_PADDING);
         assert_eq!(rects[0].1.bottom - rects[0].1.top, TOOLBAR_BUTTON_HEIGHT);
+        assert_eq!(ToolbarButton::Speak.label(), "朗读");
+        assert_eq!(ToolbarButton::Speak.action(), None);
     }
 
     #[test]
@@ -553,7 +559,7 @@ mod tests {
         let rects = button_rects(144);
         assert_eq!(rects[0].1.left, scale(144, TOOLBAR_PADDING));
         assert_eq!(
-            rects[3].1.right,
+            rects[4].1.right,
             scale(144, TOOLBAR_WIDTH - TOOLBAR_PADDING)
         );
     }
@@ -565,7 +571,7 @@ mod tests {
         let rect = toolbar_rect(selection, work, 96);
         assert_eq!(
             (rect.left, rect.top, rect.right, rect.bottom),
-            (450, 244, 750, 292)
+            (416, 244, 784, 292)
         );
         assert_eq!(selection.top - rect.bottom, 8);
     }

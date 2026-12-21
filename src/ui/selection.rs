@@ -31,8 +31,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ES_AUTOHSCROLL, ES_LEFT, GWL_EXSTYLE, HICON, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE,
     SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CHAR, WM_COMMAND,
     WM_CTLCOLOREDIT, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SETFOCUS,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN,
+    WM_SETFOCUS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::core::layout::{scale, Rect};
@@ -47,6 +47,7 @@ use crate::core::selection_cards::{
 use crate::events::{push_event, Event};
 use crate::platform::win;
 use crate::selection::SelectionResultClick;
+use crate::tts::{SpeechMark, SpeechPart};
 
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
@@ -78,6 +79,10 @@ const EN_CHANGE: u32 = 0x0300;
 const VK_RETURN_CODE: usize = 0x0D;
 const TOOLBAR_SHADOW_MARGIN: (i32, i32, i32, i32) = (24, 54, 24, 36);
 const RESULT_SHADOW_MARGIN: (i32, i32, i32, i32) = (40, 32, 40, 52);
+const VOICE_SHADOW_MARGIN: (i32, i32, i32, i32) = (28, 26, 28, 38);
+pub(crate) const VOICE_MENU_WIDTH: f32 = 300.0;
+const VOICE_ITEM_HEIGHT: f32 = 48.0;
+const VOICE_EMPTY_HEIGHT: f32 = 36.0;
 const COMPOSER_PLACEHOLDER: &str = "继续追问…";
 
 #[derive(Clone, PartialEq)]
@@ -115,6 +120,32 @@ pub(crate) struct CardView {
     pub(crate) ask_error: Option<String>,
     pub(crate) copied: bool,
     pub(crate) source: String,
+    pub(crate) speaking: Option<SpeechMark>,
+    pub(crate) notice: Option<String>,
+}
+
+/// 声音菜单展示给 UI 的一行声音。
+#[derive(Clone, Debug)]
+pub(crate) struct VoiceRow {
+    pub(crate) name: String,
+    pub(crate) desc: String,
+}
+
+/// 打开中的声音菜单内容：声音列表与当前选中的声音下标（None = 自动选择）。
+#[derive(Clone, Debug)]
+pub(crate) struct VoiceMenuView {
+    pub(crate) rows: Vec<VoiceRow>,
+    pub(crate) selected: Option<usize>,
+}
+
+/// 声音菜单的逻辑高度，供控制器计算屏幕位置。
+pub(crate) fn voice_menu_height(rows: usize) -> f32 {
+    let items = if rows == 0 {
+        VOICE_EMPTY_HEIGHT
+    } else {
+        rows as f32 * VOICE_ITEM_HEIGHT
+    };
+    6.0 + 30.0 + 54.0 + 9.0 + items + 8.0 + 18.0 + 10.0
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -298,6 +329,8 @@ impl Drop for TextMetrics {
         }
     }
 }
+
+type ToastSignature = Option<(i32, i32, i32, i32)>;
 
 thread_local! {
     static TEXT_METRICS: RefCell<Option<TextMetrics>> = const { RefCell::new(None) };
@@ -502,6 +535,7 @@ enum HeaderIcon {
     Retry,
     Copy,
     Check,
+    Speaker,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -545,6 +579,12 @@ struct FooterLayout {
     ask_error_y: Option<f32>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PartButton {
+    rect: FRect,
+    target: SpeechPart,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ResultHit {
     Outside,
@@ -553,6 +593,7 @@ enum ResultHit {
     Lang,
     MenuItem(usize),
     MenuBlank,
+    Part(usize),
     Action,
     Send,
     Composer,
@@ -575,6 +616,7 @@ struct Layout {
     chip_applied: bool,
     lang_row: Option<FRect>,
     menu: Option<MenuLayout>,
+    part_buttons: Vec<PartButton>,
     action_button: Option<ActionButton>,
     footer: Option<FooterLayout>,
     kind: CardKind,
@@ -615,6 +657,20 @@ impl Layout {
                 return ResultHit::Lang;
             }
         }
+        for (index, button) in self.part_buttons.iter().enumerate() {
+            let rect = FRect::new(
+                self.content_left + button.rect.x,
+                self.content_top + button.rect.y - scroll,
+                button.rect.w,
+                button.rect.h,
+            );
+            if rect.y + rect.h > self.content_top
+                && rect.y < self.body_bottom
+                && rect.contains(x, y)
+            {
+                return ResultHit::Part(index);
+            }
+        }
         if let Some(button) = &self.action_button {
             let rect = FRect::new(
                 self.content_left + button.rect.x,
@@ -645,6 +701,7 @@ impl Layout {
 
 struct Builder {
     lines: Vec<Line>,
+    part_buttons: Vec<PartButton>,
     y: f32,
     width: f32,
     dpi: u32,
@@ -654,6 +711,7 @@ impl Builder {
     fn new(width: f32, dpi: u32) -> Self {
         Self {
             lines: Vec::new(),
+            part_buttons: Vec::new(),
             y: 0.0,
             width,
             dpi,
@@ -668,11 +726,23 @@ impl Builder {
         gap_before: f32,
         gap_after: f32,
     ) {
+        self.paragraph_with_margin(runs, indent, kind, gap_before, gap_after, 0.0);
+    }
+
+    fn paragraph_with_margin(
+        &mut self,
+        runs: Vec<Run>,
+        indent: f32,
+        kind: LineKind,
+        gap_before: f32,
+        gap_after: f32,
+        right_margin: f32,
+    ) {
         if runs.is_empty() {
             return;
         }
         self.y += gap_before;
-        let max_width = (self.width - indent - 2.0).max(24.0);
+        let max_width = (self.width - indent - right_margin - 2.0).max(24.0);
         let wrapped = wrap_runs(&runs, max_width, self.dpi);
         if wrapped.is_empty() {
             self.y -= gap_before;
@@ -692,6 +762,18 @@ impl Builder {
             self.y += height;
         }
         self.y += gap_after;
+    }
+
+    /// 在刚加入的第一行右侧放一个朗读小喇叭；按钮与正文一起滚动。
+    fn speaker_button(&mut self, line_index: usize, target: SpeechPart) {
+        let Some(line) = self.lines.get(line_index) else {
+            return;
+        };
+        let y = line.y + ((line.height - 20.0) * 0.5).max(0.0);
+        self.part_buttons.push(PartButton {
+            rect: FRect::new(self.width - 24.0, y, 20.0, 20.0),
+            target,
+        });
     }
 
     fn bullet(&mut self, runs: Vec<Run>, number: Option<usize>, gap_before: f32, gap_after: f32) {
@@ -801,13 +883,16 @@ fn build_answer_content(builder: &mut Builder, card: &CardView, text: &str) {
             TranslationCard::Dictionary(dict) => {
                 let headword = dict.headword.trim();
                 if !headword.is_empty() {
-                    builder.paragraph(
+                    let first_line = builder.lines.len();
+                    builder.paragraph_with_margin(
                         vec![Run::new(headword, FontId::Headword, TEXT)],
                         0.0,
                         LineKind::Text,
                         0.0,
                         4.0,
+                        28.0,
                     );
+                    builder.speaker_button(first_line, SpeechPart::Headword);
                 }
                 let mut phonetics = Vec::new();
                 if !dict.phonetic_uk.trim().is_empty() {
@@ -830,10 +915,13 @@ fn build_answer_content(builder: &mut Builder, card: &CardView, text: &str) {
                     ));
                 }
                 if !phonetics.is_empty() {
-                    builder.paragraph(phonetics, 0.0, LineKind::Text, 0.0, 10.0);
+                    let first_line = builder.lines.len();
+                    builder.paragraph_with_margin(phonetics, 0.0, LineKind::Text, 0.0, 10.0, 28.0);
+                    builder.speaker_button(first_line, SpeechPart::Phonetic);
                 }
                 let pos = dict.pos.trim();
                 if !dict.meanings.is_empty() {
+                    let first_line = builder.lines.len();
                     for (index, meaning) in dict.meanings.iter().enumerate() {
                         let mut runs = Vec::new();
                         if index == 0 && !pos.is_empty() {
@@ -841,8 +929,20 @@ fn build_answer_content(builder: &mut Builder, card: &CardView, text: &str) {
                             runs.push(Run::new("  ", FontId::Pos, ACCENT));
                         }
                         runs.push(Run::new(meaning.trim(), FontId::Body, TEXT_SOFT));
-                        builder.paragraph(runs, 0.0, LineKind::Text, 0.0, 4.0);
+                        if index == 0 {
+                            builder.paragraph_with_margin(
+                                runs,
+                                0.0,
+                                LineKind::Text,
+                                0.0,
+                                4.0,
+                                28.0,
+                            );
+                        } else {
+                            builder.paragraph(runs, 0.0, LineKind::Text, 0.0, 4.0);
+                        }
                     }
+                    builder.speaker_button(first_line, SpeechPart::Meaning);
                     builder.y += 2.0;
                 } else if !pos.is_empty() {
                     builder.paragraph(
@@ -1133,6 +1233,98 @@ fn build_menu(
     }
 }
 
+#[derive(Clone, Debug)]
+struct VoiceItemLayout {
+    rect: FRect,
+    title: String,
+    desc: String,
+    badge: Option<&'static str>,
+    selected: bool,
+    index: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+struct VoiceLayout {
+    width: f32,
+    height: f32,
+    title_y: f32,
+    items: Vec<VoiceItemLayout>,
+    empty: Option<FRect>,
+    sep_y: f32,
+    footer: String,
+    footer_y: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum VoiceHit {
+    Outside,
+    Item(Option<usize>),
+    Blank,
+}
+
+impl VoiceLayout {
+    fn hit(&self, x: f32, y: f32) -> VoiceHit {
+        if !FRect::new(0.0, 0.0, self.width, self.height).contains(x, y) {
+            return VoiceHit::Outside;
+        }
+        for item in &self.items {
+            if item.rect.contains(x, y) {
+                return VoiceHit::Item(item.index);
+            }
+        }
+        VoiceHit::Blank
+    }
+}
+
+fn build_voice_layout(view: &VoiceMenuView) -> VoiceLayout {
+    let width = VOICE_MENU_WIDTH;
+    let pad = 6.0;
+    let title_y = pad + 6.0;
+    let mut y = pad + 30.0;
+    let mut items = Vec::new();
+    items.push(VoiceItemLayout {
+        rect: FRect::new(pad, y, width - pad * 2.0, 54.0),
+        title: "自动选择".to_string(),
+        desc: "中文用中文声音，英文用英文声音".to_string(),
+        badge: Some("推荐"),
+        selected: view.selected.is_none(),
+        index: None,
+    });
+    y += 54.0;
+    let sep_y = y + 4.0;
+    y += 9.0;
+    let empty = if view.rows.is_empty() {
+        let rect = FRect::new(pad, y, width - pad * 2.0, VOICE_EMPTY_HEIGHT);
+        y += VOICE_EMPTY_HEIGHT;
+        Some(rect)
+    } else {
+        for (index, row) in view.rows.iter().enumerate() {
+            items.push(VoiceItemLayout {
+                rect: FRect::new(pad, y, width - pad * 2.0, VOICE_ITEM_HEIGHT),
+                title: row.name.clone(),
+                desc: row.desc.clone(),
+                badge: None,
+                selected: view.selected == Some(index),
+                index: Some(index),
+            });
+            y += VOICE_ITEM_HEIGHT;
+        }
+        None
+    };
+    let footer_y = y + 8.0;
+    let height = footer_y + 18.0 + 10.0;
+    VoiceLayout {
+        width,
+        height,
+        title_y,
+        items,
+        empty,
+        sep_y,
+        footer: "右键「朗读」打开 · 选择会记住 · 实际列表以系统声音为准".to_string(),
+        footer_y,
+    }
+}
+
 fn compute_layout(card: &CardView, dpi: u32) -> Layout {
     let kind = CardKind::of(card);
     let width = RESULT_WIDTH as f32;
@@ -1195,6 +1387,12 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
                     &mut bx,
                     icon,
                     SelectionResultClick::Copy,
+                );
+                add_header_button(
+                    &mut header_buttons,
+                    &mut bx,
+                    HeaderIcon::Speaker,
+                    SelectionResultClick::Speak(SpeechMark::Result),
                 );
             }
         }
@@ -1352,6 +1550,8 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
         }
     }
     let content_height = builder.y;
+    let lines = builder.lines;
+    let part_buttons = builder.part_buttons;
 
     let footer_enabled = kind == CardKind::Answer && !streaming;
     let footer_h = if footer_enabled {
@@ -1414,7 +1614,7 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
         content_top,
         body_bottom,
         content_height,
-        lines: builder.lines,
+        lines,
         header_buttons,
         title,
         chip,
@@ -1422,6 +1622,7 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
         chip_applied: card.context_applied,
         lang_row,
         menu,
+        part_buttons,
         action_button,
         footer,
         kind,
@@ -1775,11 +1976,15 @@ impl PaintBuffer {
 thread_local! {
     static TOOLBAR_PAINT: RefCell<Option<PaintBuffer>> = const { RefCell::new(None) };
     static RESULT_PAINT: RefCell<Option<PaintBuffer>> = const { RefCell::new(None) };
+    static VOICE_PAINT: RefCell<Option<PaintBuffer>> = const { RefCell::new(None) };
+    static TOOLBAR_TOAST_SHOWN: RefCell<Option<ToastSignature>> = const { RefCell::new(None) };
 }
 
 fn release_paint_buffers() {
     TOOLBAR_PAINT.with(|cell| *cell.borrow_mut() = None);
     RESULT_PAINT.with(|cell| *cell.borrow_mut() = None);
+    VOICE_PAINT.with(|cell| *cell.borrow_mut() = None);
+    TOOLBAR_TOAST_SHOWN.with(|cell| *cell.borrow_mut() = None);
 }
 
 struct Draw<'a> {
@@ -2219,6 +2424,34 @@ impl<'a> Draw<'a> {
                 self.stroke(color, sw, &[p(4.0, 16.0), p(4.0, 19.0), p(8.0, 19.0)]);
                 self.stroke(color, sw, &[p(20.0, 16.0), p(20.0, 19.0), p(16.0, 19.0)]);
             }
+            Icon::Speaker => {
+                self.stroke(
+                    color,
+                    sw,
+                    &[
+                        p(5.0, 10.0),
+                        p(8.0, 10.0),
+                        p(12.0, 7.0),
+                        p(12.0, 17.0),
+                        p(8.0, 14.0),
+                        p(5.0, 14.0),
+                        p(5.0, 10.0),
+                    ],
+                );
+                let wave = |center_x: f32, radius: f32, half_chord: f32| -> Vec<(f32, f32)> {
+                    let half = (half_chord / radius).asin();
+                    (0..=12)
+                        .map(|step| {
+                            let angle = -half + (step as f32 / 12.0) * 2.0 * half;
+                            p(center_x + radius * angle.cos(), 12.0 + radius * angle.sin())
+                        })
+                        .collect()
+                };
+                let inner_x = 15.5 - (4.0f32 * 4.0 - 2.5 * 2.5).sqrt();
+                let outer_x = 18.0 - (7.5f32 * 7.5 - 5.0 * 5.0).sqrt();
+                self.stroke(color, sw * 0.9, &wave(inner_x, 4.0, 2.5));
+                self.stroke(color, sw * 0.9, &wave(outer_x, 7.5, 5.0));
+            }
         }
     }
 }
@@ -2239,6 +2472,7 @@ enum Icon {
     ArrowRight,
     Sparkles,
     Frame,
+    Speaker,
 }
 
 fn margin_px(margin: (i32, i32, i32, i32), dpi: u32) -> (i32, i32, i32, i32) {
@@ -2381,6 +2615,8 @@ struct ToolbarSnapshot {
     hover: Option<ToolbarButton>,
     pressed: Option<ToolbarButton>,
     phase: f32,
+    speaking: bool,
+    notice: Option<String>,
 }
 
 fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
@@ -2409,7 +2645,7 @@ fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
         buffer.width = width;
         buffer.height = height;
         let count = (width as usize) * (height as usize);
-        let needs_mask = buffer.mask.cov.len() != count;
+        let mut needs_mask = buffer.mask.cov.len() != count;
         buffer.content.pixels_mut()[..count].fill(0x00FF_FFFF);
         let body_w = TOOLBAR_WIDTH as f32;
         let body_h = TOOLBAR_BODY_HEIGHT as f32;
@@ -2461,32 +2697,46 @@ fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
                             d.round(x0, y0, w, h, 10.0, Some(SURFACE2), None);
                         }
                         let is_done = done && button == ToolbarButton::Copy;
-                        let label = button.label();
+                        let speaking_here = button == ToolbarButton::Speak && t.speaking;
+                        let label = if speaking_here {
+                            "停止"
+                        } else {
+                            button.label()
+                        };
                         let label_w = d.measure(FontId::Tool, label);
                         let total = 16.0 + 6.0 + label_w;
                         let start = x0 + ((w - total) * 0.5).max(0.0);
                         let cy = y0 + h * 0.5;
                         let color = if is_done {
                             SUCCESS
+                        } else if speaking_here {
+                            DANGER
                         } else if pressed || hovered || button == ToolbarButton::AiSearch {
                             ACCENT
                         } else {
                             TEXT_SOFT
                         };
-                        let icon = match button {
-                            ToolbarButton::AiSearch => Icon::AiSearch,
-                            ToolbarButton::Translate => Icon::Translate,
-                            ToolbarButton::Summarize => Icon::Summarize,
-                            ToolbarButton::Copy => {
-                                if is_done {
-                                    Icon::Check
-                                } else {
-                                    Icon::Copy
+                        let icon = if speaking_here {
+                            Icon::Stop
+                        } else {
+                            match button {
+                                ToolbarButton::AiSearch => Icon::AiSearch,
+                                ToolbarButton::Translate => Icon::Translate,
+                                ToolbarButton::Summarize => Icon::Summarize,
+                                ToolbarButton::Copy => {
+                                    if is_done {
+                                        Icon::Check
+                                    } else {
+                                        Icon::Copy
+                                    }
                                 }
+                                ToolbarButton::Speak => Icon::Speaker,
                             }
                         };
                         d.icon(icon, start + 8.0, cy, 16.0, color);
-                        let text_color = if pressed || hovered {
+                        let text_color = if speaking_here {
+                            DANGER
+                        } else if pressed || hovered {
                             ACCENT
                         } else {
                             TEXT_SOFT
@@ -2537,15 +2787,21 @@ fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
                     );
                 }
             }
-            if matches!(t.mode, ToolbarMode::CopyDone) {
-                let label = "已复制到剪贴板";
+            let toast = if let Some(notice) = &t.notice {
+                Some((notice.as_str(), Icon::Speaker))
+            } else if matches!(t.mode, ToolbarMode::CopyDone) {
+                Some(("已复制到剪贴板", Icon::Check))
+            } else {
+                None
+            };
+            if let Some((label, icon)) = toast {
                 let tw = d.measure(FontId::Toast, label);
                 let toast_w = 10.0 + 13.0 + 5.0 + tw + 10.0;
                 let toast_h = 28.0;
                 let tx = (body_w - toast_w) * 0.5;
                 let ty = -(toast_h + 6.0);
                 d.round(tx, ty, toast_w, toast_h, 9.0, Some(TEXT), None);
-                d.icon(Icon::Check, tx + 10.0 + 6.5, ty + 14.0, 13.0, TOAST_ICON);
+                d.icon(icon, tx + 10.0 + 6.5, ty + 14.0, 13.0, TOAST_ICON);
                 d.text(
                     FontId::Toast,
                     SURFACE,
@@ -2558,6 +2814,21 @@ fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
                 );
                 toast_px = Some((tx * s, ty * s, toast_w * s, toast_h * s));
             }
+        }
+        let toast_sig = toast_px.map(|(x, y, w, h)| {
+            (
+                x.round() as i32,
+                y.round() as i32,
+                w.round() as i32,
+                h.round() as i32,
+            )
+        });
+        let stale_toast_mask = TOOLBAR_TOAST_SHOWN.with(|cell| match &*cell.borrow() {
+            Some(prev) => *prev != toast_sig,
+            None => true,
+        });
+        if stale_toast_mask {
+            needs_mask = true;
         }
         if needs_mask {
             let body_w_px = scale(dpi, TOOLBAR_WIDTH) as f32;
@@ -2578,6 +2849,7 @@ fn paint_toolbar(hwnd: HWND, t: &ToolbarSnapshot) {
                 (0.0, 1.0 * s, 1.5 * s, 0.08),
             ];
             buffer.mask = ShadowMask::build(width, height, (ml as f32, mt as f32), &sd, &shadows);
+            TOOLBAR_TOAST_SHOWN.with(|cell| *cell.borrow_mut() = Some(toast_sig));
         }
         present(buffer, hwnd, &t.screen_rect);
     });
@@ -2666,6 +2938,185 @@ fn paint_result(hwnd: HWND, r: &ResultSnapshot) {
     });
 }
 
+struct VoiceSnapshot {
+    rect: RECT,
+    screen_rect: RECT,
+    dpi: u32,
+    layout: VoiceLayout,
+    hover: Option<Option<usize>>,
+}
+
+fn paint_voice(hwnd: HWND, v: &VoiceSnapshot) {
+    let dpi = v.dpi.max(96);
+    let s = dpi as f32 / 96.0;
+    let menu_w = v.rect.right - v.rect.left;
+    let menu_h = v.rect.bottom - v.rect.top;
+    if menu_w <= 0 || menu_h <= 0 {
+        return;
+    }
+    let (ml, mt, mr, mb) = margin_px(VOICE_SHADOW_MARGIN, dpi);
+    let width = menu_w + ml + mr;
+    let height = menu_h + mt + mb;
+    VOICE_PAINT.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let canvas_ok = slot.as_ref().is_some_and(|buffer| {
+            buffer.dpi == dpi && buffer.width == width && buffer.capacity >= height
+        });
+        if !canvas_ok {
+            let fonts = slot.take().filter(|b| b.dpi == dpi).map(|b| b.fonts);
+            *slot = PaintBuffer::allocate(dpi, width, height, height, fonts);
+        }
+        let Some(buffer) = slot.as_mut() else {
+            return;
+        };
+        buffer.width = width;
+        buffer.height = height;
+        let count = (width as usize) * (height as usize);
+        buffer.content.pixels_mut()[..count].fill(0x00FF_FFFF);
+        {
+            let d = Draw {
+                layer: &buffer.content,
+                fonts: &buffer.fonts,
+                ox: ml,
+                oy: mt,
+                s,
+            };
+            draw_voice_content(&d, v);
+        }
+        if buffer.mask.cov.len() != count {
+            let w = menu_w as f32;
+            let h = menu_h as f32;
+            let radius = 12.0 * s;
+            let shadows = [
+                (0.0, 8.0 * s, 10.0 * s, 0.12),
+                (0.0, 1.0 * s, 1.5 * s, 0.08),
+            ];
+            let sd = move |x: f32, y: f32| sd_round_rect(x, y, 0.0, 0.0, w, h, radius);
+            buffer.mask = ShadowMask::build(width, height, (ml as f32, mt as f32), &sd, &shadows);
+        }
+        present(buffer, hwnd, &v.screen_rect);
+    });
+}
+
+fn draw_voice_content(d: &Draw, v: &VoiceSnapshot) {
+    let layout = &v.layout;
+    d.round_border(0.0, 0.0, layout.width, layout.height, 12.0, BORDER, 1.0);
+    d.text(
+        FontId::MenuTitle,
+        TEXT,
+        "朗读声音",
+        14.0,
+        layout.title_y,
+        layout.width - 28.0,
+        18.0,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    for item in &layout.items {
+        let hovered = v.hover == Some(item.index);
+        if hovered {
+            d.round(
+                item.rect.x,
+                item.rect.y,
+                item.rect.w,
+                item.rect.h,
+                8.0,
+                Some(SURFACE2),
+                None,
+            );
+        }
+        let ix = item.rect.x + 8.0;
+        let has_desc = !item.desc.is_empty();
+        let cy = if has_desc {
+            item.rect.y + 17.0
+        } else {
+            item.rect.y + item.rect.h * 0.5
+        };
+        let ring = if item.selected { ACCENT } else { BORDER_STRONG };
+        d.circle_outline(ix + 6.0, cy, 6.0, ring, 1.5);
+        if item.selected {
+            d.circle_fill(ix + 6.0, cy, 3.0, ACCENT);
+        }
+        let tx = ix + 12.0 + 8.0;
+        let title_w = d.measure(FontId::MenuTitle, &item.title);
+        let ty = if has_desc {
+            item.rect.y + 7.0
+        } else {
+            cy - 9.0
+        };
+        let title_room = (item.rect.x + item.rect.w - tx - 8.0).max(0.0);
+        d.text(
+            FontId::MenuTitle,
+            TEXT,
+            &item.title,
+            tx,
+            ty,
+            title_w.min(title_room) + 4.0,
+            18.0,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+        if let Some(badge) = item.badge {
+            let bw = d.measure(FontId::Footnote, badge) + 12.0;
+            let bx = tx + title_w + 6.0;
+            if bx + bw <= item.rect.x + item.rect.w - 8.0 {
+                d.round(bx, ty + 1.0, bw, 16.0, 8.0, Some(ACCENT_SOFT), None);
+                d.text(
+                    FontId::Footnote,
+                    ACCENT,
+                    badge,
+                    bx + 6.0,
+                    ty + 1.0,
+                    bw,
+                    16.0,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                );
+            }
+        }
+        if has_desc {
+            let desc_w = item.rect.w - (tx - item.rect.x) - 8.0;
+            d.text(
+                FontId::MenuDesc,
+                MUTED,
+                &item.desc,
+                tx,
+                item.rect.y + 25.0,
+                desc_w,
+                18.0,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+            );
+        }
+    }
+    if let Some(empty) = &layout.empty {
+        d.text(
+            FontId::MenuDesc,
+            MUTED,
+            "系统没有可用的朗读声音",
+            empty.x,
+            empty.y,
+            empty.w,
+            empty.h,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+    }
+    d.line(
+        BORDER,
+        1.0,
+        8.0,
+        layout.sep_y,
+        layout.width - 8.0,
+        layout.sep_y,
+    );
+    d.text(
+        FontId::Footnote,
+        FAINT,
+        &layout.footer,
+        10.0,
+        layout.footer_y,
+        layout.width - 20.0,
+        16.0,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+    );
+}
+
 fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
     let card = &r.card;
     let layout = &r.layout;
@@ -2703,25 +3154,38 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
     );
     for (index, button) in layout.header_buttons.iter().enumerate() {
         let hovered = r.hover == Some(ResultHit::Header(index));
+        let speaking_here = matches!(
+            button.click,
+            SelectionResultClick::Speak(SpeechMark::Result)
+        ) && card.speaking == Some(SpeechMark::Result);
         let b = &button.rect;
         if hovered {
             d.round(b.x, b.y, b.w, b.h, 8.0, Some(SURFACE2), None);
         }
-        let icon = match button.icon {
-            HeaderIcon::Close => Icon::Close,
-            HeaderIcon::Stop => Icon::Stop,
-            HeaderIcon::Retry => Icon::Retry,
-            HeaderIcon::Copy => Icon::Copy,
-            HeaderIcon::Check => Icon::Check,
+        let icon = if speaking_here {
+            Icon::Stop
+        } else {
+            match button.icon {
+                HeaderIcon::Close => Icon::Close,
+                HeaderIcon::Stop => Icon::Stop,
+                HeaderIcon::Retry => Icon::Retry,
+                HeaderIcon::Copy => Icon::Copy,
+                HeaderIcon::Check => Icon::Check,
+                HeaderIcon::Speaker => Icon::Speaker,
+            }
         };
-        let color = match button.icon {
-            HeaderIcon::Check => SUCCESS,
-            HeaderIcon::Stop => DANGER,
-            _ => {
-                if hovered {
-                    TEXT
-                } else {
-                    MUTED
+        let color = if speaking_here {
+            DANGER
+        } else {
+            match button.icon {
+                HeaderIcon::Check => SUCCESS,
+                HeaderIcon::Stop => DANGER,
+                _ => {
+                    if hovered {
+                        TEXT
+                    } else {
+                        MUTED
+                    }
                 }
             }
         };
@@ -2771,6 +3235,7 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
         draw_lang_row(d, r, &row);
     }
     paint_body(d, layout, r.scroll, r.phase);
+    draw_part_buttons(d, r, layout);
     if let Some(button) = &layout.action_button {
         let x = layout.content_left + button.rect.x;
         let y = layout.content_top + button.rect.y - r.scroll;
@@ -2795,6 +3260,58 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
     }
     if let Some(menu) = &layout.menu {
         draw_menu(d, r, menu);
+    }
+}
+
+fn draw_part_buttons(d: &Draw, r: &ResultSnapshot, layout: &Layout) {
+    let top = layout.content_top;
+    let bottom = layout.body_bottom;
+    if bottom <= top {
+        return;
+    }
+    let dc = d.layer.dc;
+    unsafe {
+        let saved = SaveDC(dc);
+        let clip = d.r(
+            layout.content_left - 4.0,
+            top,
+            layout.width - 2.0 * (layout.content_left - 4.0),
+            bottom - top,
+        );
+        let _ = IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
+        for (index, button) in layout.part_buttons.iter().enumerate() {
+            let x = layout.content_left + button.rect.x;
+            let y = layout.content_top + button.rect.y - r.scroll;
+            if y + button.rect.h <= top || y >= bottom {
+                continue;
+            }
+            let hovered = r.hover == Some(ResultHit::Part(index));
+            if hovered {
+                d.round(
+                    x,
+                    y,
+                    button.rect.w,
+                    button.rect.h,
+                    6.0,
+                    Some(SURFACE2),
+                    None,
+                );
+            }
+            let speaking = r.card.speaking == Some(SpeechMark::Part(button.target));
+            let (icon, color) = if speaking {
+                (Icon::Stop, DANGER)
+            } else {
+                (Icon::Speaker, if hovered { ACCENT } else { MUTED })
+            };
+            d.icon(
+                icon,
+                x + button.rect.w * 0.5,
+                y + button.rect.h * 0.5,
+                13.0,
+                color,
+            );
+        }
+        let _ = RestoreDC(dc, saved);
     }
 }
 
@@ -3062,16 +3579,29 @@ fn draw_footer(d: &Draw, r: &ResultSnapshot, f: &FooterLayout) {
         14.0,
         send_fg,
     );
-    d.text(
-        FontId::Footnote,
-        FAINT,
-        "发送后打开对话并计入历史",
-        f.composer.x + 2.0,
-        f.footnote_y,
-        220.0,
-        14.0,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-    );
+    if let Some(notice) = &r.card.notice {
+        d.text(
+            FontId::Footnote,
+            WARN,
+            notice,
+            f.composer.x + 2.0,
+            f.footnote_y,
+            260.0,
+            14.0,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+        );
+    } else {
+        d.text(
+            FontId::Footnote,
+            FAINT,
+            "发送后打开对话并计入历史",
+            f.composer.x + 2.0,
+            f.footnote_y,
+            220.0,
+            14.0,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+        );
+    }
     d.text(
         FontId::Footnote,
         FAINT,
@@ -3199,6 +3729,8 @@ struct ToolbarState {
     pressed: Option<ToolbarButton>,
     tracking: bool,
     phase: f32,
+    speaking: bool,
+    notice: Option<String>,
 }
 
 impl ToolbarState {
@@ -3211,6 +3743,8 @@ impl ToolbarState {
             hover: self.hover,
             pressed: self.pressed,
             phase: self.phase,
+            speaking: self.speaking,
+            notice: self.notice.clone(),
         }
     }
 }
@@ -3258,10 +3792,33 @@ struct EditState {
     font_dpi: u32,
 }
 
+struct VoiceState {
+    visible: bool,
+    rect: RECT,
+    screen_rect: RECT,
+    dpi: u32,
+    layout: VoiceLayout,
+    hover: Option<Option<usize>>,
+    tracking: bool,
+}
+
+impl VoiceState {
+    fn snapshot(&self) -> VoiceSnapshot {
+        VoiceSnapshot {
+            rect: self.rect,
+            screen_rect: self.screen_rect,
+            dpi: self.dpi,
+            layout: self.layout.clone(),
+            hover: self.hover,
+        }
+    }
+}
+
 thread_local! {
     static TOOLBAR: RefCell<Option<ToolbarState>> = const { RefCell::new(None) };
     static RESULT: RefCell<Option<ResultState>> = const { RefCell::new(None) };
     static EDIT: RefCell<Option<EditState>> = const { RefCell::new(None) };
+    static VOICE: RefCell<Option<VoiceState>> = const { RefCell::new(None) };
 }
 
 fn rect_to_rect(rect: Rect) -> RECT {
@@ -3322,6 +3879,18 @@ fn repaint_result(hwnd: HWND) {
     });
     if let Some(snapshot) = snapshot {
         paint_result(hwnd, &snapshot);
+    }
+}
+
+fn repaint_voice(hwnd: HWND) {
+    let snapshot = VOICE.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|state| state.visible)
+            .map(VoiceState::snapshot)
+    });
+    if let Some(snapshot) = snapshot {
+        paint_voice(hwnd, &snapshot);
     }
 }
 
@@ -3511,6 +4080,25 @@ unsafe extern "system" fn toolbar_proc(
             repaint_toolbar(hwnd);
             LRESULT(0)
         }
+        WM_RBUTTONDOWN => {
+            let (x, y) = lparam_xy(lparam);
+            let mut open_menu = false;
+            TOOLBAR.with(|cell| {
+                if let Some(state) = cell.borrow().as_ref() {
+                    if state.visible
+                        && matches!(state.mode, ToolbarMode::Normal | ToolbarMode::CopyDone)
+                    {
+                        let (ml, mt, _, _) = margin_px(TOOLBAR_SHADOW_MARGIN, state.dpi);
+                        open_menu =
+                            hit_button(x - ml, y - mt, state.dpi) == Some(ToolbarButton::Speak);
+                    }
+                }
+            });
+            if open_menu {
+                push_event(Event::SelectionToolbarVoiceMenu);
+            }
+            LRESULT(0)
+        }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
@@ -3556,6 +4144,7 @@ unsafe extern "system" fn result_proc(
                         | ResultHit::Lang
                         | ResultHit::MenuItem(_)
                         | ResultHit::Action
+                        | ResultHit::Part(_)
                         | ResultHit::Send => Some(hit),
                         _ => None,
                     };
@@ -3620,6 +4209,13 @@ unsafe extern "system" fn result_proc(
                                 click = Some(button.click);
                             }
                         }
+                        ResultHit::Part(index) => {
+                            if let Some(button) = state.layout.part_buttons.get(index) {
+                                click = Some(SelectionResultClick::Speak(SpeechMark::Part(
+                                    button.target,
+                                )));
+                            }
+                        }
                         ResultHit::Send => send = true,
                         ResultHit::Composer => focus_edit = true,
                         ResultHit::Body | ResultHit::Outside => {}
@@ -3645,6 +4241,39 @@ unsafe extern "system" fn result_proc(
             }
             if send {
                 push_event(Event::SelectionAskSubmit);
+            }
+            LRESULT(0)
+        }
+        WM_RBUTTONDOWN => {
+            let (x, y) = lparam_xy(lparam);
+            let mut open_menu = false;
+            RESULT.with(|cell| {
+                if let Some(state) = cell.borrow().as_ref() {
+                    if !state.visible {
+                        return;
+                    }
+                    let (lx, ly) = logical_point(x, y, state.dpi, RESULT_SHADOW_MARGIN);
+                    match state.layout.hit(lx, ly, state.scroll) {
+                        ResultHit::Header(index) => {
+                            open_menu =
+                                state
+                                    .layout
+                                    .header_buttons
+                                    .get(index)
+                                    .is_some_and(|button| {
+                                        button.click
+                                            == SelectionResultClick::Speak(SpeechMark::Result)
+                                    });
+                        }
+                        ResultHit::Part(_) => open_menu = true,
+                        _ => {}
+                    }
+                }
+            });
+            if open_menu {
+                push_event(Event::SelectionResultClick(
+                    SelectionResultClick::OpenVoiceMenu,
+                ));
             }
             LRESULT(0)
         }
@@ -3710,6 +4339,102 @@ unsafe extern "system" fn result_proc(
             SetBkColor(hdc, SURFACE_INSET);
             SetTextColor(hdc, TEXT);
             LRESULT(brush)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+unsafe extern "system" fn voice_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let _ = BeginPaint(hwnd, &mut ps);
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = lparam_xy(lparam);
+            let mut changed = false;
+            VOICE.with(|cell| {
+                if let Some(state) = cell.borrow_mut().as_mut() {
+                    if !state.visible {
+                        return;
+                    }
+                    if !state.tracking {
+                        state.tracking = true;
+                        let mut track = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        let _ = TrackMouseEvent(&mut track);
+                    }
+                    let (lx, ly) = logical_point(x, y, state.dpi, VOICE_SHADOW_MARGIN);
+                    let hover = match state.layout.hit(lx, ly) {
+                        VoiceHit::Item(index) => Some(index),
+                        _ => None,
+                    };
+                    if state.hover != hover {
+                        state.hover = hover;
+                        changed = true;
+                    }
+                }
+            });
+            if changed {
+                repaint_voice(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE_MSG => {
+            let mut changed = false;
+            VOICE.with(|cell| {
+                if let Some(state) = cell.borrow_mut().as_mut() {
+                    state.tracking = false;
+                    if state.hover.take().is_some() {
+                        changed = true;
+                    }
+                }
+            });
+            if changed {
+                repaint_voice(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            let (x, y) = lparam_xy(lparam);
+            let mut pick: Option<Option<usize>> = None;
+            let mut close = false;
+            VOICE.with(|cell| {
+                if let Some(state) = cell.borrow().as_ref() {
+                    if !state.visible {
+                        return;
+                    }
+                    let (lx, ly) = logical_point(x, y, state.dpi, VOICE_SHADOW_MARGIN);
+                    match state.layout.hit(lx, ly) {
+                        VoiceHit::Item(index) => pick = Some(index),
+                        VoiceHit::Blank => close = true,
+                        VoiceHit::Outside => {}
+                    }
+                }
+            });
+            if let Some(index) = pick {
+                push_event(Event::SelectionResultClick(
+                    SelectionResultClick::PickVoice(index),
+                ));
+            } else if close {
+                push_event(Event::SelectionResultClick(
+                    SelectionResultClick::CloseVoiceMenu,
+                ));
+            }
+            LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
@@ -3876,6 +4601,7 @@ fn hide_edit_window() {
 pub(crate) struct SelectionUi {
     toolbar_hwnd: HWND,
     result_hwnd: HWND,
+    voice_hwnd: HWND,
     edit_hwnd: HWND,
     alive: bool,
 }
@@ -3891,6 +4617,12 @@ impl SelectionUi {
         let _ = win::register_class(
             "FloatLiteSelectionResult2",
             Some(result_proc),
+            HICON(ptr::null_mut()),
+            hinstance,
+        );
+        let _ = win::register_class(
+            "FloatLiteSelectionVoice2",
+            Some(voice_proc),
             HICON(ptr::null_mut()),
             hinstance,
         );
@@ -3914,10 +4646,26 @@ impl SelectionUi {
                 return Err(err);
             }
         };
+        let voice_hwnd = match create_layer_window(
+            hinstance,
+            "FloatLiteSelectionVoice2",
+            "FloatLite 朗读声音",
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        ) {
+            Ok(hwnd) => hwnd,
+            Err(err) => {
+                unsafe {
+                    let _ = DestroyWindow(result_hwnd);
+                    let _ = DestroyWindow(toolbar_hwnd);
+                }
+                return Err(err);
+            }
+        };
         let edit_hwnd = match create_edit_window(hinstance, result_hwnd) {
             Ok(hwnd) => hwnd,
             Err(err) => {
                 unsafe {
+                    let _ = DestroyWindow(voice_hwnd);
                     let _ = DestroyWindow(result_hwnd);
                     let _ = DestroyWindow(toolbar_hwnd);
                 }
@@ -3946,6 +4694,8 @@ impl SelectionUi {
                 pressed: None,
                 tracking: false,
                 phase: 0.0,
+                speaking: false,
+                notice: None,
             });
         });
         let placeholder = CardView {
@@ -3959,6 +4709,8 @@ impl SelectionUi {
             ask_error: None,
             copied: false,
             source: String::new(),
+            speaking: None,
+            notice: None,
         };
         let layout = compute_layout(&placeholder, 96);
         RESULT.with(|cell| {
@@ -3979,15 +4731,37 @@ impl SelectionUi {
                 prev_foreground: HWND(ptr::null_mut()),
             });
         });
+        VOICE.with(|cell| {
+            *cell.borrow_mut() = Some(VoiceState {
+                visible: false,
+                rect: RECT::default(),
+                screen_rect: RECT::default(),
+                dpi: 96,
+                layout: build_voice_layout(&VoiceMenuView {
+                    rows: Vec::new(),
+                    selected: None,
+                }),
+                hover: None,
+                tracking: false,
+            });
+        });
         Ok(Self {
             toolbar_hwnd,
             result_hwnd,
+            voice_hwnd,
             edit_hwnd,
             alive: true,
         })
     }
 
-    pub(crate) fn show_toolbar(&mut self, rect: Rect, dpi: u32, mode: ToolbarMode) {
+    pub(crate) fn show_toolbar(
+        &mut self,
+        rect: Rect,
+        dpi: u32,
+        mode: ToolbarMode,
+        speaking: bool,
+        notice: Option<String>,
+    ) {
         if !self.alive {
             return;
         }
@@ -4006,8 +4780,12 @@ impl SelectionUi {
                 return (false, false);
             };
             let was_visible = state.visible;
-            let changed =
-                !was_visible || state.rect != rect || state.dpi != dpi || state.mode != mode;
+            let changed = !was_visible
+                || state.rect != rect
+                || state.dpi != dpi
+                || state.mode != mode
+                || state.speaking != speaking
+                || state.notice.as_deref() != notice.as_deref();
             state.visible = true;
             state.rect = rect;
             state.screen_rect = screen_rect;
@@ -4017,6 +4795,8 @@ impl SelectionUi {
             if !busy {
                 state.phase = 0.0;
             }
+            state.speaking = speaking;
+            state.notice = notice;
             (changed, was_visible)
         });
         if !changed && was_visible {
@@ -4201,6 +4981,81 @@ impl SelectionUi {
         });
     }
 
+    pub(crate) fn show_voice_menu(&mut self, rect: Rect, dpi: u32, view: VoiceMenuView) {
+        if !self.alive {
+            return;
+        }
+        let rect = rect_to_rect(rect);
+        let dpi = dpi.max(96);
+        let layout = build_voice_layout(&view);
+        let (ml, mt, mr, mb) = margin_px(VOICE_SHADOW_MARGIN, dpi);
+        let screen_rect = RECT {
+            left: rect.left - ml,
+            top: rect.top - mt,
+            right: rect.right + mr,
+            bottom: rect.bottom + mb,
+        };
+        let was_visible = VOICE.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let Some(state) = borrow.as_mut() else {
+                return false;
+            };
+            let was_visible = state.visible;
+            let moved = !was_visible || state.rect != rect || state.dpi != dpi;
+            state.visible = true;
+            state.rect = rect;
+            state.screen_rect = screen_rect;
+            state.dpi = dpi;
+            state.layout = layout;
+            if moved {
+                state.hover = None;
+                state.tracking = false;
+            }
+            was_visible
+        });
+        let w = (rect.right - rect.left).max(1);
+        let h = (rect.bottom - rect.top).max(1);
+        unsafe {
+            let _ = SetWindowPos(
+                self.voice_hwnd,
+                Some(HWND_TOPMOST),
+                rect.left - ml,
+                rect.top - mt,
+                w + ml + mr,
+                h + mt + mb,
+                SWP_NOACTIVATE,
+            );
+            if !was_visible {
+                let _ = ShowWindow(self.voice_hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        repaint_voice(self.voice_hwnd);
+    }
+
+    pub(crate) fn hide_voice_menu(&mut self) {
+        if !self.alive {
+            return;
+        }
+        let was_visible = VOICE.with(|cell| {
+            let mut borrow = cell.borrow_mut();
+            let Some(state) = borrow.as_mut() else {
+                return false;
+            };
+            let was_visible = state.visible;
+            state.visible = false;
+            state.hover = None;
+            state.tracking = false;
+            state.rect = RECT::default();
+            state.screen_rect = RECT::default();
+            was_visible
+        });
+        if was_visible {
+            unsafe {
+                let _ = ShowWindow(self.voice_hwnd, SW_HIDE);
+            }
+        }
+    }
+
     pub(crate) fn hide_result(&mut self) {
         if !self.alive {
             return;
@@ -4233,6 +5088,7 @@ impl SelectionUi {
         if !self.alive {
             return;
         }
+        self.hide_voice_menu();
         self.hide_result();
         let was_visible = TOOLBAR.with(|cell| {
             let mut borrow = cell.borrow_mut();
@@ -4265,7 +5121,15 @@ impl SelectionUi {
         if in_toolbar {
             return true;
         }
-        RESULT.with(|cell| {
+        let in_result = RESULT.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .is_some_and(|state| state.visible && point_in_rect(&state.rect, point))
+        });
+        if in_result {
+            return true;
+        }
+        VOICE.with(|cell| {
             cell.borrow()
                 .as_ref()
                 .is_some_and(|state| state.visible && point_in_rect(&state.rect, point))
@@ -4351,8 +5215,14 @@ impl SelectionUi {
         TOOLBAR.with(|cell| {
             *cell.borrow_mut() = None;
         });
+        VOICE.with(|cell| {
+            *cell.borrow_mut() = None;
+        });
         release_paint_buffers();
         unsafe {
+            if !self.voice_hwnd.0.is_null() {
+                let _ = DestroyWindow(self.voice_hwnd);
+            }
             if !self.result_hwnd.0.is_null() {
                 let _ = DestroyWindow(self.result_hwnd);
             }
@@ -4361,6 +5231,7 @@ impl SelectionUi {
             }
         }
         self.edit_hwnd = HWND(ptr::null_mut());
+        self.voice_hwnd = HWND(ptr::null_mut());
         self.result_hwnd = HWND(ptr::null_mut());
         self.toolbar_hwnd = HWND(ptr::null_mut());
     }
@@ -4435,6 +5306,8 @@ mod tests {
             ask_error: None,
             copied: false,
             source: String::new(),
+            speaking: None,
+            notice: None,
         }
     }
 

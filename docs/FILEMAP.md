@@ -9,7 +9,7 @@
 - 面板：壳拉起 `floatlite.exe --panel` → `panel_child` 建窗口、WebView2、自定义协议加载内嵌前端 → 前端经 `window.chrome.webview.postMessage` 发 JSON → `panel_child` → `panel_host` → `app` 的 `State` → `ai::engine`（配合 `ai::protocol` / `history` / `http` / `sse` / `config` / `credentials`）→ `AiEvent` 原路返回前端。
 - 壳 ↔ `--panel` 子进程协议：`src/core/protocol.rs`（`ShellToChild` / `ChildToShell`）。
 - 前端 ↔ Rust AI IPC：`src/ai/protocol.rs`（`AiRequest` / `AiEvent`），入口校验在 `src/core/ipc.rs`（命令白名单，前端数据不可信）。
-- 划词：`selection/mod.rs`（LL 钩子 / 控制器 / 状态）→ `selection/capture.rs`（UI Automation 选区 + 上下文）→ `core/selection.rs` + `core/selection_cards.rs`（限制 / 布局 / 提示词 / 卡片解析 / 上下文）→ `selection/ai.rs`（一次性请求，不入历史）或 `ui/selection.rs`（工具条 / 结果卡）；底部追问经 `panel_host` → `panel_child` → 前端 `Ask` → `engine::start_ask` 写历史。
+- 划词：`selection/mod.rs`（LL 钩子 / 控制器 / 状态）→ `selection/capture.rs`（UI Automation 选区 + 上下文）→ `core/selection.rs` + `core/selection_cards.rs`（限制 / 布局 / 提示词 / 卡片解析 / 上下文）→ `selection/ai.rs`（一次性请求，不入历史）或 `ui/selection.rs`（工具条 / 结果卡）；选区 / 结果朗读由 `selection/mod.rs` → `tts/mod.rs`（按需 SAPI/OneCore SpVoice）；底部追问经 `panel_host` → `panel_child` → 前端 `Ask` → `engine::start_ask` 写历史。
 - 截图：`capture.rs`（GDI BitBlt / 剪贴板）→ `ui/region.rs`（选区覆盖窗）→ `imaging.rs`（规范化 / 缩略图）→ 前端图片附件 → `ai/history.rs` 图片目录。
 
 ## 文件表
@@ -36,14 +36,17 @@
 - `config.rs` — 配置读写/校验（不含密钥）；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
 ### 划词 `src/selection/`
-- `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机、复制、底部追问交接进面板
+- `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机、复制、TTS 朗读状态/声音菜单/回退提示、底部追问交接进面板
 - `capture.rs` — UI Automation 选区捕获（不读剪贴板）；`ai.rs` — 一次性流式请求
-- `settings.rs` — 开关持久化 `selection.json`（默认关闭）
+- `settings.rs` — 开关 / 上下文 / 声音 `voice_id` 持久化 `selection.json`（默认关闭、自动选声）
+
+### 本地朗读 `src/tts/`
+- `mod.rs` — Windows SAPI 桌面 + OneCore 声音枚举（`SetVoice` 验证、去重、语言标签）、自动选声、按需 `SpVoice` 异步朗读 / 停止 / 完成轮询 / 释放；不常驻 COM 或线程，日志只记 voice id 与时长
 
 ### 原生 UI `src/ui/`
 - `orb.rs` — 分层悬浮球（`UpdateLayeredWindow` 自绘，双气泡，五态）
 - `quick.rs` — 原生快窗：QW-1 加载 / QW-3 失败兜底（GDI 自绘，20px 圆角）
-- `selection.rs` — 划词工具条 / 结果卡（`FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2`，GDI，无焦点；含底部追问输入）
+- `selection.rs` — 划词工具条 / 结果卡 / 声音菜单（`FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2` / `FloatLiteSelectionVoiceMenu`，GDI，无焦点；含朗读/停止按钮、喇叭、底部追问输入）
 - `region.rs` — 005 截图选区覆盖窗（手动框选、8 把手、标签、工具条、缩放预览）
 
 ### 截图与图片
@@ -77,6 +80,8 @@
 | 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |
 | 追问进面板 / 写历史 / 多轮 | `selection/mod.rs`, `core/selection_cards.rs`, `core/protocol.rs`, `panel_host.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `ai/engine.rs` |
 | 结果卡解析 / 上下文 / 目标语言 / thinking 回退 | `core/selection_cards.rs`, `core/selection.rs`, `selection/capture.rs`, `selection/ai.rs` |
+| 朗读无声 / 声音缺失 / 回退提示 / 朗读不停止 | `src/tts/mod.rs`, `selection/mod.rs`, `ui/selection.rs`, `core/selection.rs` |
+| 声音菜单不出 / 位置错 / 点外部不关 | `selection/mod.rs`, `ui/selection.rs` |
 | 截图选区 / 缩放预览 / 剪贴板 | `capture.rs`, `ui/region.rs`, `imaging.rs` |
 | 内存超标 / WebView2 残留 | `app.rs`, `panel_host.rs`, `panel_child.rs` + `scripts/mem.ps1` |
 | 日志缺信息 | `logging.rs` 与对应模块；隐私规则：不记文本/密钥 |

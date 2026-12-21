@@ -425,6 +425,11 @@ impl State {
                     self.selection.handle_toolbar_click(button);
                 }
             }
+            Event::SelectionToolbarVoiceMenu => {
+                if !self.capturing {
+                    self.selection.handle_toolbar_voice_menu();
+                }
+            }
             Event::SelectionResultClick(click) => {
                 if !self.capturing {
                     self.selection.handle_result_click(click);

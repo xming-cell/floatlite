@@ -25,15 +25,21 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
-use crate::core::layout::Rect;
+use crate::core::layout::{scale, Rect};
 use crate::core::selection::{
     build_user_prompt, result_rect, toolbar_rect, ContextMode, ContextSnippet, SelectionAction,
     SelectionRequest, ToolbarButton, TranslationTarget,
 };
-use crate::core::selection_cards::{ask_handoff, display_answer};
+use crate::core::selection_cards::{
+    ask_handoff, display_answer, parse_translation, TranslationCard,
+};
 use crate::events::{push_event, push_event_wake, Event, SelectionAskRequest};
+use crate::tts::{
+    self, SpeakError, SpeakInfo, Speaker, SpeechLanguage, SpeechMark, SpeechPart, Voice,
+};
 use crate::ui::selection::{
-    card_height_logical, CardStatus, CardView, ResultMenu, SelectionUi, ToolbarMode,
+    card_height_logical, voice_menu_height, CardStatus, CardView, ResultMenu, SelectionUi,
+    ToolbarMode, VoiceMenuView, VoiceRow,
 };
 
 pub(crate) mod ai;
@@ -47,6 +53,7 @@ pub(crate) const TIMER_SELECTION_CAPTURE: usize = 4;
 const UI_TICK_MS: u32 = 80;
 const CAPTURE_DEBOUNCE_MS: u32 = 120;
 const COPY_RESTORE: Duration = Duration::from_millis(1500);
+const SPEECH_NOTICE: Duration = Duration::from_millis(2400);
 const CF_UNICODETEXT: u32 = 13;
 
 /// 一次选区快照：文本只在内存中存在，工具条关闭即释放。
@@ -173,6 +180,10 @@ pub(crate) enum SelectionResultClick {
     CloseMenu,
     SetContext(ContextMode),
     SetTarget(TranslationTarget),
+    Speak(SpeechMark),
+    OpenVoiceMenu,
+    PickVoice(Option<usize>),
+    CloseVoiceMenu,
 }
 
 pub(crate) fn timer_ui() -> usize {
@@ -367,34 +378,50 @@ impl ActiveSelection {
         }
     }
 
-    fn card(&self) -> Option<CardView> {
+    fn card(&self, speaking: Option<SpeechMark>, notice: Option<String>) -> Option<CardView> {
         match &self.mode {
             Mode::Normal | Mode::TooLong => None,
-            Mode::Busy { action } => Some(self.view(CardStatus::Loading, *action)),
+            Mode::Busy { action } => {
+                Some(self.view(CardStatus::Loading, *action, speaking, notice))
+            }
             Mode::Answer { action, streaming } => Some(self.view(
                 CardStatus::Answer {
                     text: self.result_text.clone(),
                     streaming: *streaming,
                 },
                 *action,
+                speaking,
+                notice,
             )),
             Mode::Error { action, message } => Some(self.view(
                 CardStatus::Error {
                     message: message.clone(),
                 },
                 *action,
+                speaking,
+                notice,
             )),
-            Mode::Unconfigured { action } => Some(self.view(CardStatus::Unconfigured, *action)),
+            Mode::Unconfigured { action } => {
+                Some(self.view(CardStatus::Unconfigured, *action, speaking, notice))
+            }
             Mode::CopyError { message } => Some(self.view(
                 CardStatus::CopyError {
                     message: message.clone(),
                 },
                 SelectionAction::AiSearch,
+                speaking,
+                notice,
             )),
         }
     }
 
-    fn view(&self, status: CardStatus, action: SelectionAction) -> CardView {
+    fn view(
+        &self,
+        status: CardStatus,
+        action: SelectionAction,
+        speaking: Option<SpeechMark>,
+        notice: Option<String>,
+    ) -> CardView {
         CardView {
             action,
             context_mode: self.context_mode,
@@ -413,8 +440,33 @@ impl ActiveSelection {
                 .as_deref()
                 .map(|text| text.chars().take(160).collect())
                 .unwrap_or_default(),
+            speaking,
+            notice,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpeechTarget {
+    Selection,
+    Result,
+    Part(SpeechPart),
+}
+
+impl SpeechTarget {
+    fn mark(self) -> Option<SpeechMark> {
+        match self {
+            SpeechTarget::Selection => None,
+            SpeechTarget::Result => Some(SpeechMark::Result),
+            SpeechTarget::Part(part) => Some(SpeechMark::Part(part)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VoiceMenuAnchor {
+    Toolbar,
+    Result,
 }
 
 pub(crate) struct SelectionController {
@@ -424,9 +476,15 @@ pub(crate) struct SelectionController {
     main_thread: u32,
     enabled: bool,
     context_mode: ContextMode,
+    voice_id: Option<String>,
     hooks: Option<HookThread>,
     ui: Option<SelectionUi>,
     active: Option<ActiveSelection>,
+    speaker: Speaker,
+    speech: Option<SpeechTarget>,
+    voice_menu: Option<VoiceMenuAnchor>,
+    voices: Vec<Voice>,
+    notice: Option<(String, Instant)>,
     pending_point: Option<POINT>,
     capture_seq: u64,
     context_refresh_seq: u64,
@@ -457,9 +515,15 @@ impl SelectionController {
             main_thread,
             enabled: false,
             context_mode: ContextMode::Smart,
+            voice_id: None,
             hooks: None,
             ui,
             active: None,
+            speaker: Speaker::new(),
+            speech: None,
+            voice_menu: None,
+            voices: Vec::new(),
+            notice: None,
             pending_point: None,
             capture_seq: 0,
             context_refresh_seq: 0,
@@ -474,6 +538,7 @@ impl SelectionController {
         };
         let saved = settings::load(&controller.settings_path);
         controller.context_mode = saved.context_mode;
+        controller.voice_id = saved.voice_id;
         if saved.enabled {
             controller.set_enabled(true);
         }
@@ -519,6 +584,7 @@ impl SelectionController {
         let settings = settings::SelectionSettings {
             enabled: self.enabled,
             context_mode: self.context_mode,
+            voice_id: self.voice_id.clone(),
         };
         if let Err(err) = settings::save(&self.settings_path, &settings) {
             log::warn!("selection: 保存设置失败：{err}");
@@ -609,10 +675,30 @@ impl SelectionController {
         if !self.enabled || self.active.is_none() {
             return;
         }
+        self.voice_menu = None;
         if let Some(action) = button.action() {
             self.start_action(action);
         } else if matches!(button, ToolbarButton::Copy) {
             self.copy_selection();
+        } else if matches!(button, ToolbarButton::Speak) {
+            if self.speech == Some(SpeechTarget::Selection) {
+                self.stop_speaking();
+                self.render();
+            } else {
+                self.start_speaking(SpeechTarget::Selection);
+            }
+        }
+    }
+
+    pub(crate) fn handle_toolbar_voice_menu(&mut self) {
+        if !self.enabled || self.active.is_none() {
+            return;
+        }
+        if self.voice_menu == Some(VoiceMenuAnchor::Toolbar) {
+            self.voice_menu = None;
+            self.render();
+        } else {
+            self.open_voice_menu(VoiceMenuAnchor::Toolbar);
         }
     }
 
@@ -685,6 +771,14 @@ impl SelectionController {
     pub(crate) fn handle_result_click(&mut self, click: SelectionResultClick) {
         if !self.enabled {
             return;
+        }
+        if !matches!(
+            click,
+            SelectionResultClick::OpenVoiceMenu
+                | SelectionResultClick::PickVoice(_)
+                | SelectionResultClick::CloseVoiceMenu
+        ) {
+            self.voice_menu = None;
         }
         match click {
             SelectionResultClick::Close => self.dismiss(),
@@ -774,6 +868,31 @@ impl SelectionController {
                 }
                 self.start_action(SelectionAction::Translate);
             }
+            SelectionResultClick::Speak(mark) => {
+                let target = match mark {
+                    SpeechMark::Result => SpeechTarget::Result,
+                    SpeechMark::Part(part) => SpeechTarget::Part(part),
+                };
+                if self.speech == Some(target) {
+                    self.stop_speaking();
+                    self.render();
+                } else {
+                    self.start_speaking(target);
+                }
+            }
+            SelectionResultClick::OpenVoiceMenu => {
+                if self.voice_menu == Some(VoiceMenuAnchor::Result) {
+                    self.voice_menu = None;
+                    self.render();
+                } else {
+                    self.open_voice_menu(VoiceMenuAnchor::Result);
+                }
+            }
+            SelectionResultClick::PickVoice(index) => self.pick_voice(index),
+            SelectionResultClick::CloseVoiceMenu => {
+                self.voice_menu = None;
+                self.render();
+            }
         }
     }
 
@@ -803,6 +922,22 @@ impl SelectionController {
         let toolbar_busy = self.ui.as_mut().is_some_and(SelectionUi::tick);
         let dirty = self.result_dirty;
         if restore_copy || loading || dirty {
+            self.render();
+        }
+        let mut speech_changed = false;
+        if self.speaker.poll() {
+            self.speech = None;
+            speech_changed = true;
+        }
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.notice = None;
+            speech_changed = true;
+        }
+        if speech_changed {
             self.render();
         }
         if toolbar_busy {
@@ -903,6 +1038,9 @@ impl SelectionController {
     ) {
         self.cancel_ai();
         self.cancel_pending_capture();
+        self.stop_speaking();
+        self.voice_menu = None;
+        self.notice = None;
         self.copy_until = None;
         let target = TranslationTarget::default_for(text.as_deref().unwrap_or(""));
         let (work, dpi) = monitor_metrics(anchor);
@@ -929,6 +1067,9 @@ impl SelectionController {
     }
 
     fn start_action(&mut self, action: SelectionAction) {
+        self.stop_speaking();
+        self.voice_menu = None;
+        self.notice = None;
         let click_ms = self
             .flow_click
             .map(|clicked| clicked.elapsed().as_millis() as u64);
@@ -1020,6 +1161,87 @@ impl SelectionController {
                 };
             }
         }
+        self.render();
+    }
+
+    fn stop_speaking(&mut self) {
+        self.speaker.stop();
+        self.speech = None;
+    }
+
+    fn set_notice(&mut self, text: &str) {
+        self.notice = Some((text.to_string(), Instant::now() + SPEECH_NOTICE));
+        self.ensure_ui_timer();
+    }
+
+    fn voice_view(&self) -> VoiceMenuView {
+        let rows = self
+            .voices
+            .iter()
+            .map(|voice| VoiceRow {
+                name: voice.name.clone(),
+                desc: format!("{} · 系统声音", voice.language_label()),
+            })
+            .collect();
+        let selected = self
+            .voice_id
+            .as_ref()
+            .and_then(|id| self.voices.iter().position(|voice| &voice.id == id));
+        VoiceMenuView { rows, selected }
+    }
+
+    fn open_voice_menu(&mut self, anchor: VoiceMenuAnchor) {
+        self.voices = tts::list_voices();
+        self.voice_menu = Some(anchor);
+        if let Some(active) = self.active.as_mut() {
+            active.menu = None;
+            active.ask_error = None;
+        }
+        self.render();
+    }
+
+    fn pick_voice(&mut self, index: Option<usize>) {
+        let voice_id = match index {
+            Some(index) => match self.voices.get(index) {
+                Some(voice) => Some(voice.id.clone()),
+                None => return,
+            },
+            None => None,
+        };
+        let changed = self.voice_id != voice_id;
+        self.voice_id = voice_id;
+        if changed {
+            self.save_settings();
+            self.notice = None;
+        }
+        self.voice_menu = None;
+        match self.speech {
+            Some(target) if changed => self.start_speaking(target),
+            _ => self.render(),
+        }
+    }
+
+    fn start_speaking(&mut self, target: SpeechTarget) {
+        let Some(active) = self.active.as_ref() else {
+            return;
+        };
+        let Some((text, forced)) = speech_text(active, target) else {
+            return;
+        };
+        let result = self
+            .speaker
+            .speak_with(text.trim(), self.voice_id.as_deref(), forced);
+        if result.is_ok() {
+            self.speech = Some(target);
+        } else {
+            self.speech = None;
+        }
+        if let Some(text) = speech_result_notice(&result) {
+            self.set_notice(text);
+        } else {
+            self.notice = None;
+        }
+        self.ensure_ui_timer();
         self.render();
     }
 
@@ -1122,7 +1344,10 @@ impl SelectionController {
     pub(crate) fn dismiss(&mut self) {
         self.cancel_ai();
         self.cancel_pending_capture();
+        self.stop_speaking();
         self.stop_ui_timer();
+        self.voice_menu = None;
+        self.notice = None;
         self.copy_until = None;
         self.flow_click = None;
         self.capture_ms = None;
@@ -1156,6 +1381,13 @@ impl SelectionController {
 
     fn render(&mut self) {
         self.result_dirty = false;
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.notice = None;
+        }
         let Some(active) = self.active.as_ref() else {
             if let Some(ui) = self.ui.as_mut() {
                 ui.hide_all();
@@ -1171,7 +1403,8 @@ impl SelectionController {
                 _ => ToolbarMode::Normal,
             }
         };
-        let card = active.card();
+        let notice = self.notice.as_ref().map(|(text, _)| text.clone());
+        let card = active.card(self.speech.and_then(SpeechTarget::mark), notice.clone());
         let result_position = card.as_ref().map(|card| {
             result_rect(
                 active.anchor,
@@ -1183,13 +1416,40 @@ impl SelectionController {
         });
         let toolbar_rect = active.toolbar;
         let dpi = active.dpi;
+        let work = active.work;
+        let voice_menu = self
+            .voice_menu
+            .filter(|anchor| *anchor == VoiceMenuAnchor::Toolbar || card.is_some());
+        let voice_view = self.voice_view();
+        let voice_position = voice_menu.map(|anchor| {
+            voice_menu_rect(
+                anchor,
+                toolbar_rect,
+                result_position,
+                work,
+                dpi,
+                self.voices.len(),
+            )
+        });
+        let toolbar_speaking = self.speech == Some(SpeechTarget::Selection);
+        let toolbar_notice = if card.is_some() { None } else { notice };
         let Some(ui) = self.ui.as_mut() else {
             return;
         };
-        ui.show_toolbar(toolbar_rect, dpi, toolbar_mode);
+        ui.show_toolbar(
+            toolbar_rect,
+            dpi,
+            toolbar_mode,
+            toolbar_speaking,
+            toolbar_notice,
+        );
         match (result_position, card) {
             (Some(rect), Some(card)) => ui.show_result(rect, dpi, card),
             _ => ui.hide_result(),
+        }
+        match (voice_position, voice_menu) {
+            (Some(rect), Some(_)) => ui.show_voice_menu(rect, dpi, voice_view),
+            _ => ui.hide_voice_menu(),
         }
     }
 }
@@ -1197,6 +1457,89 @@ impl SelectionController {
 impl Drop for SelectionController {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+fn voice_menu_rect(
+    anchor: VoiceMenuAnchor,
+    toolbar: Rect,
+    card: Option<Rect>,
+    work: Rect,
+    dpi: u32,
+    rows: usize,
+) -> Rect {
+    let width = scale(dpi, crate::ui::selection::VOICE_MENU_WIDTH as i32)
+        .min((work.right - work.left).max(1));
+    let height = scale(dpi, voice_menu_height(rows).ceil() as i32);
+    let gap = scale(dpi, 8);
+    let max_x = (work.right - width).max(work.left);
+    let max_y = (work.bottom - height).max(work.top);
+    let (x, mut y) = match (anchor, card) {
+        (VoiceMenuAnchor::Result, Some(card)) => (card.left, card.bottom + gap),
+        _ => (toolbar.left, toolbar.bottom + gap),
+    };
+    if anchor == VoiceMenuAnchor::Result {
+        if let Some(card) = card {
+            if y + height > work.bottom {
+                let above = card.top - gap - height;
+                if above >= work.top {
+                    y = above;
+                }
+            }
+        }
+    }
+    let x = x.clamp(work.left, max_x);
+    let y = y.clamp(work.top, max_y);
+    Rect {
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + height,
+    }
+}
+
+/// 朗读目标对应的文本与（可选）强制自动选声语言；不含正文日志。
+fn speech_text(
+    active: &ActiveSelection,
+    target: SpeechTarget,
+) -> Option<(String, Option<SpeechLanguage>)> {
+    match target {
+        SpeechTarget::Selection => active.text.as_ref().map(|text| (text.clone(), None)),
+        SpeechTarget::Result => match &active.mode {
+            Mode::Answer {
+                action,
+                streaming: false,
+            } => Some((display_answer(*action, &active.result_text), None)),
+            _ => None,
+        },
+        SpeechTarget::Part(part) => match parse_translation(&active.result_text) {
+            TranslationCard::Dictionary(card) => match part {
+                SpeechPart::Headword => Some((card.headword.clone(), None)),
+                SpeechPart::Phonetic => {
+                    Some((card.headword.clone(), Some(SpeechLanguage::English)))
+                }
+                SpeechPart::Meaning => {
+                    let text = card
+                        .meanings
+                        .iter()
+                        .map(|meaning| meaning.trim())
+                        .filter(|meaning| !meaning.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("；");
+                    Some((text, None))
+                }
+            },
+            TranslationCard::Sentence(_) => None,
+        },
+    }
+}
+
+fn speech_result_notice(result: &Result<SpeakInfo, SpeakError>) -> Option<&'static str> {
+    match result {
+        Ok(info) if info.fallback => Some("所选声音不可用，已回退自动选择"),
+        Ok(_) => None,
+        Err(SpeakError::NoVoices) => Some("系统没有可用的朗读声音"),
+        Err(SpeakError::Failed) => Some("朗读失败，请稍后重试"),
     }
 }
 
@@ -1293,5 +1636,163 @@ mod tests {
             delta: "模型回答片段".to_string(),
         };
         assert!(!format!("{delta:?}").contains("模型回答"));
+    }
+
+    fn active_selection(mode: Mode, result_text: &str) -> ActiveSelection {
+        ActiveSelection {
+            anchor: Rect {
+                left: 100,
+                top: 100,
+                right: 200,
+                bottom: 120,
+            },
+            work: Rect {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
+            dpi: 96,
+            toolbar: Rect {
+                left: 100,
+                top: 44,
+                right: 468,
+                bottom: 92,
+            },
+            text: Some("选中的文字".to_string()),
+            context: ContextSnippet::default(),
+            context_mode: ContextMode::Smart,
+            target: TranslationTarget::ChineseSimplified,
+            mode,
+            result_text: result_text.to_string(),
+            menu: None,
+            ask_error: None,
+            action_started: None,
+            result_copy_until: None,
+        }
+    }
+
+    #[test]
+    fn speech_text_covers_selection_card_and_dictionary_parts() {
+        let active = active_selection(Mode::Normal, "");
+        assert_eq!(
+            speech_text(&active, SpeechTarget::Selection),
+            Some(("选中的文字".to_string(), None))
+        );
+        assert_eq!(speech_text(&active, SpeechTarget::Result), None);
+
+        let raw = "WORD: apple\nPHON: 英 /ˈæpl/ | 美 /ˈæpəl/\nPOS: n. 苹果\nPOS: v. 摘苹果\nCOLLOC: apple pie = 苹果派\nEXAMPLE: I ate an apple. || 我吃了一个苹果。\n";
+        let active = active_selection(
+            Mode::Answer {
+                action: SelectionAction::Translate,
+                streaming: false,
+            },
+            raw,
+        );
+        assert_eq!(
+            speech_text(&active, SpeechTarget::Part(SpeechPart::Headword)),
+            Some(("apple".to_string(), None))
+        );
+        assert_eq!(
+            speech_text(&active, SpeechTarget::Part(SpeechPart::Phonetic)),
+            Some(("apple".to_string(), Some(SpeechLanguage::English)))
+        );
+        assert_eq!(
+            speech_text(&active, SpeechTarget::Part(SpeechPart::Meaning)),
+            Some(("苹果；摘苹果".to_string(), None))
+        );
+        assert_eq!(
+            speech_text(&active, SpeechTarget::Result),
+            Some((display_answer(SelectionAction::Translate, raw), None))
+        );
+
+        let streaming = active_selection(
+            Mode::Answer {
+                action: SelectionAction::Translate,
+                streaming: true,
+            },
+            raw,
+        );
+        assert_eq!(speech_text(&streaming, SpeechTarget::Result), None);
+
+        let sentence = active_selection(
+            Mode::Answer {
+                action: SelectionAction::Translate,
+                streaming: false,
+            },
+            "TEXT: 你好，世界。",
+        );
+        assert_eq!(
+            speech_text(&sentence, SpeechTarget::Part(SpeechPart::Headword)),
+            None
+        );
+    }
+
+    #[test]
+    fn speech_result_notice_covers_fallback_and_failures() {
+        let ok = Ok(SpeakInfo {
+            voice_id: "v".to_string(),
+            fallback: false,
+        });
+        assert_eq!(speech_result_notice(&ok), None);
+        let fallback = Ok(SpeakInfo {
+            voice_id: "v".to_string(),
+            fallback: true,
+        });
+        assert_eq!(
+            speech_result_notice(&fallback),
+            Some("所选声音不可用，已回退自动选择")
+        );
+        assert_eq!(
+            speech_result_notice(&Err(SpeakError::NoVoices)),
+            Some("系统没有可用的朗读声音")
+        );
+        assert_eq!(
+            speech_result_notice(&Err(SpeakError::Failed)),
+            Some("朗读失败，请稍后重试")
+        );
+    }
+
+    #[test]
+    fn voice_menu_sits_below_anchor_and_clamps_to_work_area() {
+        let work = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        let toolbar = Rect {
+            left: 100,
+            top: 100,
+            right: 468,
+            bottom: 140,
+        };
+        let height = voice_menu_height(2).ceil() as i32;
+        let rect = voice_menu_rect(VoiceMenuAnchor::Toolbar, toolbar, None, work, 96, 2);
+        assert_eq!(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (100, 148, 400, 148 + height)
+        );
+
+        let edge_toolbar = Rect {
+            left: 1800,
+            top: 1024,
+            right: 1920,
+            bottom: 1064,
+        };
+        let rect = voice_menu_rect(VoiceMenuAnchor::Toolbar, edge_toolbar, None, work, 96, 2);
+        assert_eq!(rect.left, 1620);
+        assert_eq!(rect.bottom, 1080);
+
+        let card = Rect {
+            left: 1700,
+            top: 800,
+            right: 1920,
+            bottom: 1000,
+        };
+        let rect = voice_menu_rect(VoiceMenuAnchor::Result, toolbar, Some(card), work, 96, 2);
+        assert_eq!(rect.left, 1620);
+        assert_eq!(rect.top, 800 - 8 - height);
+        assert_eq!(rect.bottom, 800 - 8);
     }
 }

@@ -504,3 +504,31 @@
 - VM release 实测（2026-12-21，2258×1360@96 DPI，真实配置）：记事本 3 行 210 字选区（含 `25–40 ms`、`86%`、`Windows 11 VM`、`CPU / UI / CF / VM`）→ 总结结果卡 5 条要点 + 结论框，全部在内容宽内换行、右侧无裁切；截图 `docs/shots/006c-0024-wrap-fixed.png`（全屏）与 `006c-0024-wrap-fixed-card.png`（卡片裁剪）。
 - 排障：① Windows-MCP `Click` 点工具条按钮未触发（坐标落在按钮右缘 / 间隙），用 guest 端 `SetProcessDPIAware` + `SetCursorPos` + `mouse_event(2/4)`（`C:\FloatLiteTest\vmclick.ps1`）在总结按钮中心 (745,241) 成功；② 主机 WLAN 地址从 `192.168.196.103` 变为 `10.169.146.124`，guest 系统代理仍指向旧地址导致 AI 请求超时，更新 guest `HKCU\...\Internet Settings` 的 `ProxyServer` / `ProxyOverride` 后重试成功（真实 API headers 1228 ms / total 约 2.2 s）；③ guest 截图用 `vmctl.ps1 shot -Local` 取全分辨率（Windows-MCP Screenshot 预览为 1693×1020）。
 - 遗留：等待用户复测确认后删除 `docs/issues/0024-selection-result-text-wrap.md` 与索引项；下一片 006d。
+## 2026-12-21 · 006d · 朗读与换声音
+
+- 用时：2026-12-21（同日完成，跨多轮会话；含 VM HDAudio 声卡修复、guest 本地 mock 卡实测与清理）。
+- 结果：完成，tag `slice-006d`；143 个单元测试，完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（release 27.20 s）。删除 `docs/issues/0018-selection-tts.md` 与索引项。
+- 交付：
+  - 工具条第 5 按钮「朗读」（宽 368 逻辑，`[82,66,66,66,66]`；`AI 搜索 / 翻译 / 总结 + 分隔条 + 复制 / 朗读`），朗读中同位置等宽变「停止」+ 方块图标；右键打开声音菜单。
+  - `src/tts/mod.rs`：主线程 COM STA 按需 `SpVoice`；SAPI 桌面（`SPCAT_VOICES`）+ OneCore（`HKLM\SOFTWARE\Microsoft\Speech_OneCore\Voices`）枚举，`SetVoice` 验证，按去 ` Desktop` 名 + 语言去重；自动按 `mostly_chinese` 选 zh*/en*，找不到取第一个；`SPF_ASYNC|SPF_IS_NOT_XML` 朗读，停止 `SPF_PURGEBEFORESPEAK` 并释放，`GetStatus` 见 `SPRS_DONE` 释放；日志只记 `tts: start/done/stop voice=... mode=... duration_ms=...`，不记正文；不常驻 COM/线程/进程。
+  - `selection.json` 新增 `voice_id`（null=自动；旧文件缺字段按 null；未知 key 仍拒绝）；声音菜单独立无焦点分层窗口 `FloatLiteSelectionVoiceMenu`（标题「朗读声音」、自动选择 + 推荐 badge、声音名 + 语言标签 +「· 系统声音」、footer；空列表提示「系统没有可用的朗读声音」；工具栏下方/结果卡下方夹紧工作区，纳入 `contains_point`）。
+  - 结果卡 header 喇叭（完成态 Answer 显示；左键读 `display_answer` 纯文本并变停止，右键开声音菜单；加载/流式/错误/未配置不显示）；词典词头/音标行/译文各一个小喇叭（词头读单词；音标读词头并强制英文自动；译文读释义文本，不含词性/搭配/例句）；句段翻译只有 header 喇叭；一次一个会话，新朗读先停旧的。
+  - 提示：fallback「所选声音不可用，已回退自动选择」/ NoVoices「系统没有可用的朗读声音」/ Failed「朗读失败，请稍后重试」；`speech_result_notice` 统一映射 + 单测；有卡片显示在卡片底部，无卡片为工具条上方 toast（约 2.4 s）。
+  - 停止触发：再点停止、Esc、关闭卡片/外部点击/dismiss、选区变化、开始新 AI 动作、新朗读、退出 shutdown/Drop；读完自动复位并重绘。
+- 实测证据（2026-12-21，release，VM 2258×1360@96 DPI，HDAudio 声卡，guest `%LOCALAPPDATA%\FloatLite`；卡片场景用 guest 本地 mock，测后已恢复真实 config）：
+  - VM 枚举 4 个声音：Microsoft Huihui 中文（简体）（桌面）、Microsoft Zira English (United States)、Microsoft Kangkang 中文（简体）、Microsoft Yaoyao 中文（简体）（OneCore 声音经 SetVoice/Speak 可用）；`docs/shots/006d-voicemenu.png`。
+  - 选区朗读：默认自动（voice_id=null）英文选区 → Zira `tts: start ... mode=selected`、`done duration_ms=4435`；中文选区 → Huihui `start 14:25:26.505 mode=selected`；手动 Huihui 再点停止 `stop duration_ms=3135`；`006d-toolbar.png`、`006d-speaking.png`、`006d-huihui-speaking.png`。
+  - 声音菜单与持久化：点 Huihui 后 `selection.json` 写 `voice_id=...HUIHUI...`；重启（`selection: enabled` 14:05:01）后首次朗读仍 Huihui；点自动写 `voice_id:null`；`006d-cardvoicemenu.png` 为结果卡右键菜单。
+  - 结果卡/词典：`006d-dictcard.png`（词头/音标/译文喇叭）、`006d-cardspeaking.png`（header 变停止）、`006d-sentencecard.png`（仅 header 喇叭）；新朗读停旧日志 `stop duration_ms=13608` → `start ...`；音标喇叭英文自动 Zira（`done 1505 ms`），词头/译文 Huihui；再点同一喇叭 `stop duration_ms=882`。
+  - 停止：关闭卡片 `stop ... duration_ms=986`（14:11:57）；Esc/选区变化日志 `stop 975 ms` / `1909 ms`（`006d-esc.png` / `006d-selchange.png`）；退出 `stop 1306 ms`（14:18:26）→ `shell: shutdown complete` / `shell: exiting`；读完 `done` 自动复位。
+  - 回退：注入无效 `TTS_MS_XX-GONE_11.0` 重启 → 工具条朗读 `mode=fallback`、toast `006d-fallback.png`；卡片 header 朗读 `mode=fallback`、卡片底部提示 `006d-cardfallback.png`；无效 id 保留在配置中未改坏。
+  - 隐私/资源：全量日志 899 行检索选区/结果关键词（allocate|committee|additional|资金|研发|译文|苹果|分配|摘|新项目|这些）0 命中，仅 `tts: start/done/stop ...`；history 5 个文件测试期间无新增；`mem.ps1` 空闲 11.79/1.96 MB、朗读中 36.15/7.28 MB、停止后 26.64/6.18 MB，`processes=1 webview2=0`；无 SAPI 常驻进程。
+  - 门禁：最终 `check.ps1` 退出 0，143 passed / 0 failed / 1 ignored，release 27.20 s，`CHECK OK`；最终 release 已部署 VM 复跑一次选区朗读。
+  - 证据截图：`docs/shots/006d-*.png`（toolbar、speaking、huihui-speaking、voicemenu、dictcard、cardspeaking、cardvoicemenu、cardclosed、sentencecard、fallback、cardfallback、esc、selchange）。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. OneCore 声音在桌面 SAPI 枚举之外，需单独枚举并 `SetVoice` 验证；本机 4 声里 3 个是 OneCore。
+  2. 主机 WLAN 地址变化导致桥接 VM 的 `vmctl` 不可达；主机非管理员不能加别名 IP，用 VNC + guest 脚本恢复；含 `$_` 的内联 PowerShell 经 vmctl 转义会坏，复杂脚本一律上传 `.ps1`。
+  3. guest 上 `Get-Process msedgewebview2` 会看到系统 Widgets/SearchHost 的进程；以 `mem.ps1` 的进程树/`--webview-exe-name=floatlite` 为准。
+  4. 无系统声音（NoVoices）在 VM 有声环境无法自然构造，用单测 + 空列表代码路径覆盖；不为验收卸载宿主声音驱动。
+  5. `tts: start` 对自动/手动有效声音统一写 `mode=selected`，仅回退写 `mode=fallback`（与 SPEC 早期“可带 auto/fallback”字面略有差异，行为一致）。
+- 遗留：ISSUE-0018 已删除；ISSUE-0024 仍待用户复测确认；007 联网搜索、008 工具调用待开；高 DPI 与无系统声音硬件移除未实测。

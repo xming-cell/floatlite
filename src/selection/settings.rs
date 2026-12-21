@@ -1,4 +1,4 @@
-//! 划词助手设置持久化：`%LOCALAPPDATA%\FloatLite\selection.json`，默认关闭、上下文模式默认智能扩展。
+//! 划词助手设置持久化：`%LOCALAPPDATA%\FloatLite\selection.json`，默认关闭、上下文模式默认智能扩展、朗读声音默认自动。
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -7,12 +7,14 @@ use serde_json::{json, Value};
 use crate::core::selection::ContextMode;
 
 const VERSION: u64 = 1;
-const KEYS: [&str; 3] = ["version", "enabled", "context_mode"];
+const KEYS: [&str; 4] = ["version", "enabled", "context_mode", "voice_id"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SelectionSettings {
     pub(crate) enabled: bool,
     pub(crate) context_mode: ContextMode,
+    /// 手动选择的朗读声音 token id；None 表示自动选择。
+    pub(crate) voice_id: Option<String>,
 }
 
 impl Default for SelectionSettings {
@@ -20,6 +22,7 @@ impl Default for SelectionSettings {
         Self {
             enabled: false,
             context_mode: ContextMode::Smart,
+            voice_id: None,
         }
     }
 }
@@ -33,11 +36,12 @@ pub(crate) fn encode(settings: &SelectionSettings) -> String {
         "version": VERSION,
         "enabled": settings.enabled,
         "context_mode": settings.context_mode.key(),
+        "voice_id": settings.voice_id,
     })
     .to_string()
 }
 
-/// 旧文件没有 context_mode 字段时按默认智能扩展处理；未知字段、版本不符或类型错误一律拒绝。
+/// 旧文件没有 context_mode / voice_id 字段时按默认值处理；未知字段、版本不符或类型错误一律拒绝。
 pub(crate) fn decode(text: &str) -> Option<SelectionSettings> {
     let value: Value = serde_json::from_str(text).ok()?;
     let object = value.as_object()?;
@@ -52,9 +56,18 @@ pub(crate) fn decode(text: &str) -> Option<SelectionSettings> {
         None => ContextMode::Smart,
         Some(raw) => ContextMode::parse(raw.as_str()?)?,
     };
+    let voice_id = match value.get("voice_id") {
+        None => None,
+        Some(raw) if raw.is_null() => None,
+        Some(raw) => {
+            let id = raw.as_str()?.trim();
+            (!id.is_empty()).then(|| id.to_string())
+        }
+    };
     Some(SelectionSettings {
         enabled,
         context_mode,
+        voice_id,
     })
 }
 
@@ -118,18 +131,21 @@ mod tests {
         let on = SelectionSettings {
             enabled: true,
             context_mode: ContextMode::Smart,
+            voice_id: None,
         };
         save(&path, &on).unwrap();
         assert_eq!(load(&path), on);
         let strict = SelectionSettings {
             enabled: true,
             context_mode: ContextMode::Strict,
+            voice_id: Some("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens\\TTS_MS_ZH-CN_HUIHUI_11.0".to_string()),
         };
         save(&path, &strict).unwrap();
         assert_eq!(load(&path), strict);
         let off = SelectionSettings {
             enabled: false,
             context_mode: ContextMode::Strict,
+            voice_id: Some("token-zira".to_string()),
         };
         save(&path, &off).unwrap();
         assert_eq!(load(&path), off);
@@ -141,6 +157,9 @@ mod tests {
         let legacy = decode("{\"version\":1,\"enabled\":true}").unwrap();
         assert!(legacy.enabled);
         assert_eq!(legacy.context_mode, ContextMode::Smart);
+        assert_eq!(legacy.voice_id, None);
+        let legacy_null = decode("{\"version\":1,\"enabled\":true,\"voice_id\":null}").unwrap();
+        assert_eq!(legacy_null.voice_id, None);
         assert!(
             !decode(&encode(&SelectionSettings::default()))
                 .unwrap()
@@ -163,6 +182,16 @@ mod tests {
         );
         assert_eq!(
             decode("{\"version\":1,\"enabled\":true,\"context_mode\":3}"),
+            None
+        );
+        assert_eq!(
+            decode("{\"version\":1,\"enabled\":true,\"voice_id\":3}"),
+            None
+        );
+        assert_eq!(
+            decode("{\"version\":1,\"enabled\":true,\"voice_id\":\"  \"}")
+                .unwrap()
+                .voice_id,
             None
         );
         assert_eq!(decode("not json"), None);

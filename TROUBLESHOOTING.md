@@ -249,3 +249,15 @@
 - **记事本拖选**：新版记事本的 Windows-MCP `Move({drag:true})` 拖选无效（状态栏仍行1列1）；guest 用 `SetCursorPos` + `mouse_event(2/4)` 拖选可靠，终点必须落在文本区（多行长文要落在文本区中间，如 y=1100）。双击选词用两次 `mouse_event(2/4)` 短间隔。
 - **Loading / 流式截帧**：真实模型 1–2 s 返回，300 ms 间隔的 `CopyFromScreen` 连续截帧通常只抓到流式末帧或完成帧；用主机慢 SSE mock（`/slow/` 10 s 后发片、`/stream/` 0.6 s 后 40 片 × 0.45 s）配日志 `headers_ms` / `first_content_ms` 验证骨架、「正在思考… 已用时 Ns」、≥8 s 脚注和停止。`CopyFromScreen` 存本地再 `Invoke-WebRequest -Method Post -InFile` 上传不会阻塞 UI 线程，但 Python 上传请求本身有延迟，需单独处理。
 - **VM 慢机时 WU 占 CPU**：`TiWorker.exe` 安装累积更新时持续占单核、WebView2 初始化等 IO/CPU 更慢；验收面板启动前先看 guest CPU / TiWorker 是否结束，不要把这个波动当产品回归。
+
+## 2026-12-21 · 006d VM 有声验收排障记录（HDAudio / OneCore / vmctl / 资源过滤）
+
+- **VM 无声 / 声音枚举为空**：VMX 原未带声卡。经用户 2026-12-21 批准，关机备份 `Win11-FloatLite.vmx.bak-20261221-audio` 后写入 `sound.present = "TRUE"`、`virtualDev = "hdaudio"`、`autodetect = "TRUE"`，重启 guest 后 SAPI 能枚举并实际发声。改 VMX 属不可逆宿主配置，改前必须关机、备份并经用户确认。
+- **声音枚举只有桌面 SAPI、漏掉 Win11 OneCore 声音**：`SPCAT_VOICES`（`HKLM\SOFTWARE\Microsoft\Speech\Voices`）只列桌面声音；本机 Huihui/Zira 在桌面，Kangkang/Yaoyao 在 `HKLM\SOFTWARE\Microsoft\Speech_OneCore\Voices`。需分别 `ISpObjectTokenCategory::SetId` + `EnumTokens` 读取 `Attributes\Name` / `Attributes\Language`，逐个用 `SpVoice::SetVoice` 验证，失败的跳过，按去 ` Desktop` 后缀的名称 + 语言去重；否则菜单少声或重名。
+- **SAPI COM 必须 STA 且按需释放**：`app.rs` 主线程已有 `CoInitializeEx(None, COINIT_APARTMENTTHREADED)`，`SpVoice` 在控制器 tick / 点击的主线程上创建与使用；`Speak` 用 `SPF_ASYNC | SPF_IS_NOT_XML`，停止用空串 + `SPF_PURGEBEFORESPEAK` 清队列后释放；完成判定 `GetStatus` 的 `dwRunningState & SPRS_DONE`。不要为此起线程/子进程或常驻 COM 对象；实测读完/停止后无残留发声，内存恢复。
+- **主机 WLAN 地址漂移导致 `vmctl` 不可达 / guest 失联**：主机 WLAN 从 `192.168.196.103` 变为 `10.169.146.124`（更早为 `192.168.196.220` 网段），guest 仍静态 `192.168.196.220/24`，`vmctl health` 超时。主机非管理员不能给 WLAN 加别名 IP；改用 VNC（`rfb.py` 走 `127.0.0.1:5901`，需 DSH bundled Python 才有 PIL）操作 guest，上传脚本并恢复 guest 端配置。
+- **vmctl 内联 PowerShell 的 `$_` 被转义吞掉**：通过 vmctl 传 `Where-Object { $_.ProcessName -eq ... }` 会变成 `.ProcessName` 导致报错；复杂命令一律写本地 `.ps1` 后 `vmctl put` 上传再执行。guest 交互可用 `vmclick.ps1` / `vmdrag.ps1` / `vmright.ps1`（`SetProcessDPIAware` + `SetCursorPos` + `mouse_event`），比 Windows-MCP 点击更稳。
+- **guest 上的 msedgewebview2 不一定属于 FloatLite**：`Get-Process msedgewebview2` 会看到系统 Widgets / SearchHost 的进程；以 `scripts/mem.ps1` 的进程树计数或命令行 `--webview-exe-name=floatlite` 过滤为准，不要误报面板残留。
+- **朗读隐私与资源验收**：全量日志只应出现 `tts: start/done/stop voice=... mode=... duration_ms=...`；验收时对日志检索选区 / 结果关键词应 0 命中，同时核对 history 目录无新增、剪贴板哨兵不变。`mem.ps1` 在空闲 / 朗读中 / 停止后各测一次，并确认无常驻 SAPI 进程；本片实测空闲 11.79/1.96 → 朗读中 36.15/7.28 → 停止后 26.64/6.18 MB。
+- **无系统声音（空列表）无法在 VM 自然构造**：不要为验收卸载宿主声音驱动；用 `choose_voice` / `empty_text_does_not_start_speech` / `speech_result_notice_covers_fallback_and_failures` 单测与空列表 UI 代码路径覆盖，并在 SPEC 验收记录中注明。
+- **声音菜单是独立无焦点层窗口**：`FloatLiteSelectionVoiceMenu` 要纳入 `SelectionUi::contains_point`；锚点按工具条/结果卡位置夹紧工作区；点外部 / Esc / 选区变化 / 新动作都要收起；词典喇叭只有 `Layout::hit` 在裁剪后的 body 区域内才命中。
