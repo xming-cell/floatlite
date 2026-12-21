@@ -495,3 +495,12 @@
 
 - 结果：用户自行复测确认 ISSUE-0022（工具条/结果卡视觉）与 ISSUE-0023（结果卡重绘卡顿）已解决；按约定删除两个 issue 文件、从 `docs/issues/README.md` 索引移除，并同步 `AGENTS.md` 台账与测试数（134）。
 - 新反馈：用户发来结果卡截图，指出小卡片中文字分行/右侧截断仍有问题；已与用户确认现象为“长句右侧被裁切、换行断点错”，新建 `ISSUE-0024`（open，证据 `docs/shots/006c-0024-wrap-clipped.png`）。用户要求本轮不修代码，留待后续处理（对话已较长）。
+## 2026-12-21 · ISSUE-0024 修复 · 结果卡长句右侧裁切 / 换行错位（待用户复测）
+
+- 根因：`src/ui/selection.rs` 折行用启发式 `estimate_width`（拉丁 0.55–0.58×字号），实际绘制用 GDI `DrawTextW` 真实字宽，数字 / 大写 / 粗体累计超出内容宽后右侧被裁。
+- 修复：`src/ui/selection.rs` 新增按 DPI 缓存的 `TextMetrics`（`CreateCompatibleDC` + `DrawTextW(DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX)`，`Drop` 里 `DeleteDC`）、`measure_width(dpi, font, text)`、`token_width(...)`；`wrap_runs`、`compute_layout`、`card_height_logical`、Builder（paragraph / bullet / action button / chip / title / lang row）全部改按真实字宽折行与排版；正文与结论框最大宽 `(width - indent - 2.0).max(24.0)`。GDI 创建失败回退旧估算法。
+- 单测：新增 `wrapped_summary_lines_fit_measured_content_width`（96/120/144/192 DPI 每行不超内容宽）、`wrap_runs_splits_long_bold_latin_by_measured_width`（BodyStrong 长串 W）；136 tests。
+- 门禁：完整 `scripts/check.ps1` 退出 0 → 136 passed、release 52.85 s、`CHECK OK`。
+- VM release 实测（2026-12-21，2258×1360@96 DPI，真实配置）：记事本 3 行 210 字选区（含 `25–40 ms`、`86%`、`Windows 11 VM`、`CPU / UI / CF / VM`）→ 总结结果卡 5 条要点 + 结论框，全部在内容宽内换行、右侧无裁切；截图 `docs/shots/006c-0024-wrap-fixed.png`（全屏）与 `006c-0024-wrap-fixed-card.png`（卡片裁剪）。
+- 排障：① Windows-MCP `Click` 点工具条按钮未触发（坐标落在按钮右缘 / 间隙），用 guest 端 `SetProcessDPIAware` + `SetCursorPos` + `mouse_event(2/4)`（`C:\FloatLiteTest\vmclick.ps1`）在总结按钮中心 (745,241) 成功；② 主机 WLAN 地址从 `192.168.196.103` 变为 `10.169.146.124`，guest 系统代理仍指向旧地址导致 AI 请求超时，更新 guest `HKCU\...\Internet Settings` 的 `ProxyServer` / `ProxyOverride` 后重试成功（真实 API headers 1228 ms / total 约 2.2 s）；③ guest 截图用 `vmctl.ps1 shot -Local` 取全分辨率（Windows-MCP Screenshot 预览为 1693×1020）。
+- 遗留：等待用户复测确认后删除 `docs/issues/0024-selection-result-text-wrap.md` 与索引项；下一片 006d。

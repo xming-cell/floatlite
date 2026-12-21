@@ -138,8 +138,8 @@ impl CardKind {
     }
 }
 
-pub(crate) fn card_height_logical(card: &CardView, _dpi: u32) -> i32 {
-    compute_layout(card)
+pub(crate) fn card_height_logical(card: &CardView, dpi: u32) -> i32 {
+    compute_layout(card, dpi)
         .height
         .ceil()
         .max(RESULT_MIN_HEIGHT as f32) as i32
@@ -244,6 +244,88 @@ fn estimate_width(text: &str, font: FontId) -> f32 {
             }
         })
         .sum()
+}
+
+/// 断行用真实 GDI 字宽：字体句柄按 DPI 缓存，布局（包括流式重算）只用一个离屏 DC。
+struct TextMetrics {
+    dpi: u32,
+    dc: HDC,
+    fonts: FontSet,
+}
+
+impl TextMetrics {
+    fn new(dpi: u32) -> Option<Self> {
+        unsafe {
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            ReleaseDC(None, screen);
+            if dc.0.is_null() {
+                return None;
+            }
+            Some(Self {
+                dpi,
+                dc,
+                fonts: FontSet::new(dpi),
+            })
+        }
+    }
+
+    fn measure(&self, font: FontId, text: &str) -> f32 {
+        if text.is_empty() {
+            return 0.0;
+        }
+        let s = self.dpi.max(96) as f32 / 96.0;
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = RECT::default();
+        unsafe {
+            let old = SelectObject(self.dc, HGDIOBJ(self.fonts.font(font).0));
+            DrawTextW(
+                self.dc,
+                &mut wide,
+                &mut rect,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+            );
+            SelectObject(self.dc, old);
+        }
+        (rect.right - rect.left) as f32 / s
+    }
+}
+
+impl Drop for TextMetrics {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.dc);
+        }
+    }
+}
+
+thread_local! {
+    static TEXT_METRICS: RefCell<Option<TextMetrics>> = const { RefCell::new(None) };
+}
+
+fn measure_width(dpi: u32, font: FontId, text: &str) -> f32 {
+    let dpi = dpi.max(96);
+    TEXT_METRICS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.as_ref().map(|metrics| metrics.dpi) != Some(dpi) {
+            *slot = TextMetrics::new(dpi);
+        }
+        match slot.as_ref() {
+            Some(metrics) => metrics.measure(font, text),
+            None => estimate_width(text, font),
+        }
+    })
+}
+
+fn token_width(dpi: u32, font: FontId, token: &str, space: bool) -> f32 {
+    if space {
+        let width = measure_width(dpi, font, "x x") - measure_width(dpi, font, "xx");
+        if width > 0.0 {
+            return width;
+        }
+        return estimate_width(token, font);
+    }
+    measure_width(dpi, font, token)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -368,7 +450,7 @@ fn finish_line(lines: &mut Vec<Vec<Run>>, current: &mut Vec<Run>, width: &mut f3
     *width = 0.0;
 }
 
-fn wrap_runs(runs: &[Run], max_width: f32) -> Vec<Vec<Run>> {
+fn wrap_runs(runs: &[Run], max_width: f32, dpi: u32) -> Vec<Vec<Run>> {
     let mut lines: Vec<Vec<Run>> = Vec::new();
     let mut current: Vec<Run> = Vec::new();
     let mut width = 0.0f32;
@@ -378,14 +460,14 @@ fn wrap_runs(runs: &[Run], max_width: f32) -> Vec<Vec<Run>> {
             if space && current.is_empty() {
                 continue;
             }
-            let tw = estimate_width(&token, run.font);
+            let tw = token_width(dpi, run.font, &token, space);
             if !space && width > 0.0 && width + tw > max_width {
                 finish_line(&mut lines, &mut current, &mut width);
             }
             if !space && tw > max_width {
                 for ch in token.chars() {
                     let piece = ch.to_string();
-                    let cw = estimate_width(&piece, run.font);
+                    let cw = measure_width(dpi, run.font, &piece);
                     if width > 0.0 && width + cw > max_width {
                         finish_line(&mut lines, &mut current, &mut width);
                     }
@@ -565,14 +647,16 @@ struct Builder {
     lines: Vec<Line>,
     y: f32,
     width: f32,
+    dpi: u32,
 }
 
 impl Builder {
-    fn new(width: f32) -> Self {
+    fn new(width: f32, dpi: u32) -> Self {
         Self {
             lines: Vec::new(),
             y: 0.0,
             width,
+            dpi,
         }
     }
 
@@ -588,8 +672,8 @@ impl Builder {
             return;
         }
         self.y += gap_before;
-        let max_width = (self.width - indent - 1.0).max(24.0);
-        let wrapped = wrap_runs(&runs, max_width);
+        let max_width = (self.width - indent - 2.0).max(24.0);
+        let wrapped = wrap_runs(&runs, max_width, self.dpi);
         if wrapped.is_empty() {
             self.y -= gap_before;
             return;
@@ -616,8 +700,8 @@ impl Builder {
         }
         self.y += gap_before;
         let indent = if number.is_some() { 22.0 } else { 16.0 };
-        let max_width = (self.width - indent - 1.0).max(24.0);
-        let wrapped = wrap_runs(&runs, max_width);
+        let max_width = (self.width - indent - 2.0).max(24.0);
+        let wrapped = wrap_runs(&runs, max_width, self.dpi);
         for (index, line_runs) in wrapped.into_iter().enumerate() {
             let height = line_height(&line_runs);
             let kind = if index == 0 {
@@ -955,8 +1039,8 @@ fn add_header_button(
     *bx -= 32.0;
 }
 
-fn build_action_button(label: &str, y: f32, click: SelectionResultClick) -> ActionButton {
-    let width = (estimate_width(label, FontId::Button) + 32.0).max(72.0);
+fn build_action_button(label: &str, y: f32, click: SelectionResultClick, dpi: u32) -> ActionButton {
+    let width = (measure_width(dpi, FontId::Button, label) + 32.0).max(72.0);
     ActionButton {
         rect: FRect::new(0.0, y, width, 32.0),
         label: label.to_string(),
@@ -1049,7 +1133,7 @@ fn build_menu(
     }
 }
 
-fn compute_layout(card: &CardView) -> Layout {
+fn compute_layout(card: &CardView, dpi: u32) -> Layout {
     let kind = CardKind::of(card);
     let width = RESULT_WIDTH as f32;
     let content_left = RESULT_PADDING as f32;
@@ -1140,9 +1224,9 @@ fn compute_layout(card: &CardView) -> Layout {
         } else {
             "严格选区"
         };
-        let chip_w = estimate_width(text, FontId::Chip) + 45.0;
+        let chip_w = measure_width(dpi, FontId::Chip, text) + 45.0;
         let title_x = 52.0;
-        let natural = title_x + estimate_width(&title, FontId::Title) + 16.0;
+        let natural = title_x + measure_width(dpi, FontId::Title, &title) + 16.0;
         let max_x = (leftmost_button - 8.0 - chip_w).max(title_x + 20.0);
         let x = natural.min(max_x);
         (Some(FRect::new(x, 12.0, chip_w, 24.0)), text)
@@ -1150,8 +1234,8 @@ fn compute_layout(card: &CardView) -> Layout {
 
     let lang_row = if card.action == SelectionAction::Translate && kind != CardKind::CopyError {
         let target = card.target.label();
-        let row_w = estimate_width("自动检测", FontId::Meta)
-            + estimate_width(target, FontId::BodyStrong)
+        let row_w = measure_width(dpi, FontId::Meta, "自动检测")
+            + measure_width(dpi, FontId::BodyStrong, target)
             + 90.0;
         Some(FRect::new(content_left, header_h + 8.0, row_w, 26.0))
     } else {
@@ -1163,7 +1247,7 @@ fn compute_layout(card: &CardView) -> Layout {
         header_h + 12.0
     };
 
-    let mut builder = Builder::new(content_width);
+    let mut builder = Builder::new(content_width, dpi);
     let mut action_button: Option<ActionButton> = None;
     match &card.status {
         CardStatus::Loading => {
@@ -1228,6 +1312,7 @@ fn compute_layout(card: &CardView) -> Layout {
                 "重试",
                 builder.y,
                 SelectionResultClick::Retry,
+                dpi,
             ));
             builder.y += 32.0;
         }
@@ -1247,6 +1332,7 @@ fn compute_layout(card: &CardView) -> Layout {
                 "去配置",
                 builder.y,
                 SelectionResultClick::OpenConfig,
+                dpi,
             ));
             builder.y += 32.0;
         }
@@ -3874,7 +3960,7 @@ impl SelectionUi {
             copied: false,
             source: String::new(),
         };
-        let layout = compute_layout(&placeholder);
+        let layout = compute_layout(&placeholder, 96);
         RESULT.with(|cell| {
             *cell.borrow_mut() = Some(ResultState {
                 visible: false,
@@ -3968,7 +4054,7 @@ impl SelectionUi {
             right: rect.right + mr,
             bottom: rect.bottom + mb,
         };
-        let layout = compute_layout(&card);
+        let layout = compute_layout(&card, dpi);
         let identity = card_identity(&card);
         let loading = layout.kind == CardKind::Loading;
         let (was_visible, reset) = RESULT.with(|cell| {
@@ -4330,6 +4416,77 @@ mod tests {
             assert!(
                 max_out <= 1e-3,
                 "grow {old_card_h}->{new_card_h}: max_out={max_out}"
+            );
+        }
+    }
+
+    fn summary_card(text: &str) -> CardView {
+        CardView {
+            action: SelectionAction::Summarize,
+            context_mode: ContextMode::Smart,
+            context_applied: false,
+            target: TranslationTarget::ChineseSimplified,
+            status: CardStatus::Answer {
+                text: text.to_string(),
+                streaming: false,
+            },
+            menu: None,
+            elapsed_ms: 0,
+            ask_error: None,
+            copied: false,
+            source: String::new(),
+        }
+    }
+
+    #[test]
+    fn wrapped_summary_lines_fit_measured_content_width() {
+        let text = concat!(
+            "- 残留的 25–40 ms 尖峰源于 VM 调度噪声，测试时 VM 系统 CF 值高达 86%。\n",
+            "- 在 Windows 11 虚拟机上，UI 线程的调度抖动会放大渲染耗时与首字延迟。\n",
+            "- Takeaway Kicker + BodyStrong 混排时也要按各自字体真实测量宽度。\n",
+            "结论：高负载场景下应优先排查 VM 调度噪声，而不是修改渲染管线。"
+        );
+        for dpi in [96, 120, 144, 192] {
+            let layout = compute_layout(&summary_card(text), dpi);
+            let max_right = layout.width - layout.content_left;
+            for line in &layout.lines {
+                if line.runs.is_empty() {
+                    continue;
+                }
+                let width: f32 = line
+                    .runs
+                    .iter()
+                    .map(|run| measure_width(dpi, run.font, &run.text))
+                    .sum();
+                let x = layout.content_left + line.indent + line.text_x.unwrap_or(0.0);
+                assert!(
+                    x + width <= max_right + 0.5,
+                    "dpi {dpi}: line {:?} right={} > {}",
+                    line.runs
+                        .iter()
+                        .map(|r| r.text.as_str())
+                        .collect::<Vec<_>>(),
+                    x + width,
+                    max_right
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wrap_runs_splits_long_bold_latin_by_measured_width() {
+        let run = Run::new("WWWWWWWWWWWWWWWWWWWW", FontId::BodyStrong, TEXT);
+        let max = 120.0;
+        let lines = wrap_runs(&[run], max, 96);
+        assert!(lines.len() > 1, "expected the long token to wrap");
+        for line in &lines {
+            let width: f32 = line
+                .iter()
+                .map(|piece| measure_width(96, piece.font, &piece.text))
+                .sum();
+            assert!(
+                width <= max + 1.0,
+                "wrapped line width {width} exceeds {max}"
             );
         }
     }
