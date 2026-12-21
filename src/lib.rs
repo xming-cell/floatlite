@@ -1,3 +1,4 @@
+//! FloatLite 库入口：声明模块并导出 `run_from_env`（供 `main.rs` 调用）。
 mod ai;
 mod app;
 mod capture;

@@ -102,7 +102,7 @@ Get-Process floatlite -ErrorAction SilentlyContinue
 - **热键没反应**：壳里是否已注册热键（日志 `windows ready (tray=true, hotkey=true)`）；是否有另一个 FloatLite 在跑。
 - **日志看不到**：检查 `$env:LOCALAPPDATA` 路径；或启动时加 `--log-file` 指定路径。
 - **测试桥接按钮显示“当前环境没有 IPC 通道”**：在纯浏览器里打开时是预期行为；必须用壳的 WebView2。
-- **快窗一直停在“正在唤醒面板”或变成失败态**：检查 `panel:` 日志。子进程 `webview ready` 超过 10 s 未就绪会按启动超时进入 QW-3 失败态；可点“重试”或“查看日志”，或检查 WebView2 Runtime / `--dev-url` 地址是否可访问。
+- **快窗一直停在“正在唤醒面板”或变成失败态**：检查 `panel:` 日志。子进程 `webview ready` 超过 30 s 未就绪会按启动超时进入 QW-3 失败态（2026-12-21 D030：原为 10 s）；可点“重试”或“查看日志”，或检查 WebView2 Runtime / `--dev-url` 地址是否可访问。
 - **关掉面板后 `floatlite --panel` 进程还在**：这是隐藏挂起保活，默认 180 s 空闲后才销毁；想快速验证销毁可加 `--panel-idle-seconds 2`。
 
 ## 6. AI 验收测试：真实配置 + 隔离数据目录（D025）

@@ -1,3 +1,4 @@
+//! 原生快窗（GDI 自绘，20px 圆角）：QW-1 加载动画与 QW-3 失败兜底（重试 / 查看日志 / 退出）。
 use std::cell::RefCell;
 use std::ptr;
 

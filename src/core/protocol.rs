@@ -1,3 +1,4 @@
+//! 壳进程 ↔ `--panel` 子进程 JSON 协议：`ShellToChild` / `ChildToShell` 编解码与校验。
 use serde_json::{json, Value};
 
 use crate::ai::protocol::{
@@ -17,9 +18,10 @@ pub(crate) enum ShellToChild {
     Quit,
     /// 打开 AI 配置页（划词结果“去配置”）。
     OpenConfig,
-    /// 划词追问已通过校验，交给面板新建会话并发送。
+    /// 划词追问已通过校验，交给面板新建会话：首次任务、沿用回答与追问。
     StartAsk {
-        selection: String,
+        prompt: String,
+        answer: String,
         question: String,
     },
     AiEvent(Box<AiEvent>),
@@ -72,11 +74,13 @@ pub(crate) fn encode_shell(message: &ShellToChild) -> String {
         ShellToChild::Quit => json!({ "type": "quit" }),
         ShellToChild::OpenConfig => json!({ "type": "open_config" }),
         ShellToChild::StartAsk {
-            selection,
+            prompt,
+            answer,
             question,
         } => json!({
             "type": "start_ask",
-            "selection": selection,
+            "prompt": prompt,
+            "answer": answer,
             "question": question,
         }),
         ShellToChild::AiEvent(event) => json!({
@@ -171,12 +175,14 @@ pub(crate) fn decode_shell(line: &str) -> Option<ShellToChild> {
             Some(ShellToChild::OpenConfig)
         }
         "start_ask" => {
-            exact_keys(&value, &["type", "selection", "question"])?;
-            let selection = value.get("selection")?.as_str()?;
+            exact_keys(&value, &["type", "prompt", "answer", "question"])?;
+            let prompt = value.get("prompt")?.as_str()?;
+            let answer = value.get("answer")?.as_str()?;
             let question = value.get("question")?.as_str()?;
-            crate::core::selection::ask_prompt(selection, question).ok()?;
+            crate::core::selection_cards::ask_handoff(prompt, answer, question).ok()?;
             Some(ShellToChild::StartAsk {
-                selection: selection.to_string(),
+                prompt: prompt.to_string(),
+                answer: answer.to_string(),
                 question: question.to_string(),
             })
         }
@@ -313,7 +319,8 @@ mod tests {
             ShellToChild::Quit,
             ShellToChild::OpenConfig,
             ShellToChild::StartAsk {
-                selection: "选中的文字".into(),
+                prompt: "【任务】\n翻译【选中文字】\n选中的文字".into(),
+                answer: "选中的文字".into(),
                 question: "这是什么意思？".into(),
             },
         ];
@@ -365,9 +372,11 @@ mod tests {
             r#"{"type":"upload_image","data":""}"#,
             r#"{"type":"upload_image","data":"not base64!"}"#,
             r#"{"type":"capture","extra":1}"#,
-            r#"{"type":"start_ask","selection":"x"}"#,
-            r#"{"type":"start_ask","selection":"x","question":"  "}"#,
-            r#"{"type":"start_ask","selection":"x","question":"q","extra":1}"#,
+            r#"{"type":"start_ask","prompt":"x"}"#,
+            r#"{"type":"start_ask","prompt":"x","answer":"y"}"#,
+            r#"{"type":"start_ask","prompt":"x","answer":"y","question":"  "}"#,
+            r#"{"type":"start_ask","prompt":"x","answer":" ","question":"q"}"#,
+            r#"{"type":"start_ask","prompt":"x","answer":"y","question":"q","extra":1}"#,
         ] {
             assert_eq!(decode_shell(line), None, "{line}");
             assert_eq!(decode_child(line), None, "{line}");
@@ -375,16 +384,31 @@ mod tests {
     }
 
     #[test]
-    fn start_ask_rejects_over_long_selection_and_question() {
-        let selection = "字".repeat(crate::core::selection::MAX_SELECTION_CHARS + 1);
+    fn start_ask_rejects_invalid_or_over_long_handoff_fields() {
+        let prompt = "字".repeat(crate::core::selection_cards::MAX_PROMPT_CHARS + 1);
+        let answer = "答".repeat(crate::core::selection::MAX_RESULT_CHARS + 1);
         let question = "问".repeat(crate::core::selection::MAX_QUESTION_CHARS + 1);
         for line in [
-            json!({ "type": "start_ask", "selection": selection, "question": "q" }).to_string(),
-            json!({ "type": "start_ask", "selection": "x", "question": question }).to_string(),
-            json!({ "type": "start_ask", "selection": "", "question": "q" }).to_string(),
+            json!({ "type": "start_ask", "prompt": prompt, "answer": "y", "question": "q" })
+                .to_string(),
+            json!({ "type": "start_ask", "prompt": "x", "answer": answer, "question": "q" })
+                .to_string(),
+            json!({ "type": "start_ask", "prompt": "x", "answer": "y", "question": question })
+                .to_string(),
+            json!({ "type": "start_ask", "prompt": "", "answer": "y", "question": "q" })
+                .to_string(),
         ] {
             assert_eq!(decode_shell(&line), None);
         }
+        let ok = json!({ "type": "start_ask", "prompt": "任务", "answer": "回答", "question": " 追问 " }).to_string();
+        assert_eq!(
+            decode_shell(&ok),
+            Some(ShellToChild::StartAsk {
+                prompt: "任务".into(),
+                answer: "回答".into(),
+                question: " 追问 ".into(),
+            })
+        );
     }
 
     #[test]

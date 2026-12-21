@@ -136,7 +136,8 @@ onMounted(() => {
   }
   window.__floatliteShown = () => markShown()
   window.__floatliteOpenConfig = () => openConfig()
-  window.__floatliteAsk = (selection: string, question: string) => startSelectionAsk(selection, question)
+  window.__floatliteAsk = (prompt: string, answer: string, question: string) =>
+    startSelectionAsk(prompt, answer, question)
   window.addEventListener('keydown', onKeydown)
   // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
   // 纯浏览器预览没有 wry IPC，直接退出骨架屏以便查看静态界面。

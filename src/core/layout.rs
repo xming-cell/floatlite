@@ -1,3 +1,4 @@
+//! 纯函数：面板定位与尺寸夹紧（悬浮球锚点 / 工作区边界 / 最小尺寸）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Rect {
     pub(crate) left: i32,

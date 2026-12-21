@@ -23,10 +23,10 @@
 | [0012](0012-ocr-translate-actions.md) | OCR / 一次性翻译 / 截图动作条（旧 005 范围）后续评估 | deferred | 005 需求重定 2026-12-18（D020 / D024） | 005 已删除项 / 后续 |
 | [0013](0013-local-asr-llm-worker.md) | 本地 ASR / 本地 LLM worker（旧 005 范围）后续评估 | deferred | 005 需求重定 2026-12-18（D024） | 005 已删除项 / 后续 |
 | [0017](0017-non-image-upload-formats.md) | 文件上传后续支持文档等非图片格式 | deferred | 用户规划 2026-12-18 | 后续 |
-| [0018](0018-selection-tts.md) | 划词助手朗读 / 发音（Windows 自带 TTS）未实现 | deferred | 006a 决策 2026-12-18（D020 / D026） | 006b 已完成，仍未实现 / 后续 |
+| [0018](0018-selection-tts.md) | 划词助手朗读 / 发音（Windows 自带 TTS）未实现 | deferred | 006a 决策 2026-12-18（D020 / D026） | 006c 已完成，仍未实现；006d 下一片 |
 | [0019](0019-selection-clipboard-compat.md) | 划词选区捕获的可选「兼容模式」（剪贴板）待评估；006a 已实测记事本 / Edge UIA 可用，006b 追问路径 VM 剪贴板哨兵实测不读不写，仍默认不读剪贴板 | deferred | 006a 决策 2026-12-18（D026） | 006a / 006b 后续 / 后续 |
 | [0020](0020-window-pin.md) | 面板窗口固定（always-on-top / pin）开关 | deferred | 用户反馈 2026-12-18（D026） | 后续 |
-| [0021](0021-selection-visual-polish.md) | 框选覆盖层与划词工具条 / 原生小窗视觉打磨（含 006b 追问卡） | deferred | 用户反馈 2026-12-19（D027） | 005 / 006a / 006b / 后续 |
+| [0021](0021-selection-visual-polish.md) | 框选覆盖层与原生小窗视觉打磨（006c 已重做划词工具条 / 结果卡；剩 005 覆盖层与快窗） | deferred | 用户反馈 2026-12-19（D027） | 005 / 006a / 006b / 006c / 后续 |
 
 ## 新增问题
 

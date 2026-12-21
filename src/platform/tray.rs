@@ -1,3 +1,4 @@
+//! 系统托盘图标（`Shell_NotifyIconW`）的增删改包装。
 use std::mem::size_of;
 
 use windows::Win32::Foundation::HWND;

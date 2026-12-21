@@ -1,3 +1,4 @@
+//! 壳侧面板子进程管理：拉起/超时/退出宽限、stdin 行 JSON 写入线程、子进程消息回传。
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread;
@@ -127,9 +128,10 @@ impl PanelHost {
         self.send(ShellToChild::OpenConfig);
     }
 
-    pub(crate) fn start_ask(&mut self, selection: &str, question: &str) {
+    pub(crate) fn start_ask(&mut self, prompt: &str, answer: &str, question: &str) {
         self.send(ShellToChild::StartAsk {
-            selection: selection.to_string(),
+            prompt: prompt.to_string(),
+            answer: answer.to_string(),
             question: question.to_string(),
         });
     }

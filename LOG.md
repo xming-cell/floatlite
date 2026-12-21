@@ -441,3 +441,37 @@
   3. `Stop-Process` 后 guest 仍有其他 `msedgewebview2`（Widgets/SearchHost）；统计内存/确认退出需按 `--webview-exe-name=floatlite` 过滤。
   4. 生成中防重入在 VM 不易截 toast；用日志「有 `selection: ask dispatched`、无对应 `ipc: Ai(Ask ...)`、当前会话继续且历史不新增」联合证明前端 guard 生效。
 - 遗留：ISSUE-0001（open，面板内存）；ISSUE-0011/0012/0013/0017/0018/0019/0020/0021（deferred）；006b 已完成。已知小限制见 SPEC「偏差与未覆盖」。下一片候选 007。
+
+## 2026-12-21 · 006c · 划词助手返工：工具条、结果卡、底部追问与速度
+
+- 用时：2026-12-19 设计定稿（D029），2026-12-21 实现与 VM 验收。
+- 结果：完成，tag `slice-006c`；133 个单元测试（core selection + selection_cards 35 个），完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（release 44.45 s）。
+- 设计：`frontend/design/screens/selection-v2.html` SEL2-1…SEL2-11 与 `frontend/design/preview/screen-selection-v2.png`；视觉板 `docs/shots/006c-design-{top,mid,bot,board}.png`。
+- 交付：
+  - 工具条 4 按钮 `AI 搜索 / 翻译 / 总结` + 分隔条 + `复制`（删除「追问」入口与 `FloatLiteSelectionAsk` 窗口类；仅保留 `FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2`，`src/ui/selection.rs`）；无焦点、按 DPI 缩放。
+  - 结果卡 v2（420 宽、最大高 560）：header 站点标记 + 标题 + 复制 / 重转（生成中为停止）/ 关闭；骨架 +「正在思考… 已用时 Ns」与 ≥8 s 脚注；流式正文；停止保留已生成内容；失败 / 未配置卡内按钮（重试 / 去配置），未配置走 `OpenConfig` 落面板 AI 配置页；底部 footer 追问输入（1–2000 字，空输入禁用，生成中隐藏）。
+  - 翻译：词典卡（词头 / 英美妙音标 / 词性 / 释义 / 搭配 / 例句）与句段对照卡；语言为「自动检测 → 中文（简体）」（中文选区默认 English），菜单 4 项可切换并立即重译，不持久化目标语言；目标语言仅元数据。
+  - 总结 3–5 点 +「结论」takeaway；AI 搜索轻排版（段落 / 粗体 / 列表 / 行内代码，无原始 Markdown 标记）+「以上内容来自模型知识，未联网检索。」脚注。
+  - 上下文模式：`selection.json` 新增 `context_mode`（旧文件缺字段按 `smart`）；`smart` 用 UIA 前后文各 ≤500 字并标注「已带入上下文」，无前后文显示「严格选区」；chip 菜单切换立即重跑并持久化；`strict` 仅选区。
+  - 追问交接：`ShellToChild::StartAsk { prompt, answer, question }` 经 `window.__floatliteAsk` → `AiRequest::Ask`；`AiEngine::start_ask` 新建 `origin=selection_ask` 会话（标题「划词追问：…」，`src/ai/history.rs:399`），首次提示词 + 沿用卡片首次回答不重生成，再追加问题并流式回答；单次动作仍不写历史；面板 `selection_ask` 徽标与来源标记；面板忙时壳侧 `ai_busy` guard 拦下（输入保留 + 行内提示）。
+  - 速度与可观测：每动作日志 `click_ms / capture_ms / request_ms / headers_ms / first_reasoning_ms / first_content_ms / total_ms` 与 `thinking=off|none`（无正文）；翻译 / 总结 / 搜索请求带 `enable_thinking:false`，服务 422 拒绝时自动去掉该字段重试并进程内缓存；请求不新建线程。
+  - 交互修复：工具条 / 结果卡层窗口按扩展阴影边距定位与命中（`show_toolbar` / `show_result` 的 `screen_rect`、`hit_button(x-ml, y-mt)`、`Layout::hit` 菜单优先）；语言 / 上下文菜单打开时隐藏 footer EDIT 子窗口（`hide_edit_window`）；标题省略号宽度（`natural +16.0`）；header 复制图标绘制。
+  - 面板启动：`STARTUP_TIMEOUT` 10 s → 30 s（`src/app.rs:61`）；失败兜底态（`open && host.is_none()`）下 `open_panel` 重建子进程，`open_config_panel` / `begin_ask` 统一走该路径（修复失败兜底后底部追问 / 去配置静默丢失）。
+- 实测证据（2026-12-21，release，VM 2258×1360@96 DPI，真实配置 + Windows 凭据，D027）：
+  - 门禁：完整 `check.ps1` → `133 passed; 0 failed`、release 44.45 s、`CHECK OK`；`-SkipInstall -Fast` → `FAST OK`。
+  - 翻译 / 语言：`006c-translate-dict.png`、`006c-translate-zh-en.png`（中文选区→English）、`006c-translate-lang-menu.png`、`006c-translate-ja.png`（菜单切日本語重译；`selection.json` 不变）。日志真实 API `headers_ms` 449–689、`thinking=off`。
+  - 上下文：`allocate` 所在行1 Smart `captured chars=8 context_before=18 context_after=43`，chip「已带入上下文」；独立行2 为 0/0「严格选区」；chip 菜单 strict→smart 立即重跑并写 `{"context_mode":"smart","enabled":true,"version":1}`（`006c-toolbar.png`、`006c-toolbar-context.png`、`006c-translate-dict.png`）。
+  - 总结 / AI 搜索：`006c-summary.png`（4 条要点 + 结论框）、`006c-ai-search.png`（轻排版 + 未联网脚注）。
+  - Loading / 停止 / 失败 / 未配置（主机 mock `/slow/`、`/stream/`、`/fail/`，config 临时切换后恢复）：`006c-loading.png`（骨架 + 已用时 1.2 s）、`006c-loading-8s.png`（8.7 s + 首字等待较久脚注）、`006c-streaming.png`、`006c-stopped.png`（停止保留内容、composer 出现）、`006c-fail.png`（HTTP 500 + 重试）、`006c-unconfigured.png`（缺配置 + 去配置）→ `006c-config.png`（面板 AI 配置页）；`/thinkingreject/` 422 时日志 `enable_thinking rejected, retrying without flag`，二次动作直接无字段（`thinking=none`）。
+  - 追问进面板：开始新会话，history `1a296efd32152c0.json` 1937 B，`origin=selection_ask`，4 条（首次提示词 / 首次回答 / 追问 / 追问回答）；`006c-panel-ask.png`、`006c-history.png`（徽标与旧「追问：…」会话兼容）、`006c-panel-multiturn.png`（继续多轮至 6 条，`Ai(Send { session_id: Some("1a296f9661f52c1"), text_chars: 12 … })`）、`006c-panel-restore.png`（隐藏后点悬浮球恢复）、`006c-busy.png`（面板 mock 慢生成时卡片追问被拦，输入保留 +「正在生成中，请先停止当前回复」，history 不新增，无 `Ai(Ask)` 日志）。
+  - 复制：剪贴板哨兵 `SENTINEL-006C-3` 在拖选、总结、底部输入 / 发送前后不变；点工具条复制写入选中文字并显示 toast（`006c-copy-toast.jpg`，`COPY_RESTORE = 1500 ms`），header 复制图标得到完整结果并变绿勾。
+  - 焦点 / 关闭：卡片显示期间前台窗口仍为 Notepad；Esc / 点击外部关闭卡片与工具条；>8000 字显示「选区过长（上限 8000 字）」无按钮（`006c-toolong.png`）；日志检索选区 / 问题 / 正文关键词 0 命中。
+  - 内存（floatlite + msedgewebview2 子进程树）：空闲壳 1 进程 WS 11.15 / Private 1.68 MB；工具条（UIA 已加载）19.78 / 3.19 MB；结果卡 25.80 / 4.16 MB；面板 8 进程 323.24 / 94.55 MB（shell 26.43/4.34，panel child 23.03/3.78）。
+  - 证据截图：`docs/shots/006c-*.png`（工具条、翻译、语言菜单、总结、搜索、bottom composer、loading / 8 s、streaming / stopped、fail / unconfigured / config、copy toast、panel ask / restore / history / multiturn / busy、toolong）。
+- 排障与教训：
+  1. 分层窗口含透明阴影边距：`UpdateLayeredWindow` 必须用扩展后的窗口矩形定位，鼠标命中要把客户区坐标减去 margin；`Layout::hit` 中菜单命中要先于 chip / 语言行（否则菜单项被语言行截走）；EDIT 是独立子窗口，浮在结果窗之上，菜单打开时必须隐藏它。这些均记录于 TROUBLESHOOTING。
+  2. VM 经 Windows Update 升级 WebView2 152→159 后，`--panel` 冷启动 `child initialized` 7.7–19 s，原 10 s `STARTUP_TIMEOUT` 稳定超时；临时设 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 旧版与全新 `WEBVIEW2_USER_DATA_FOLDER` 均未能低于 10 s，排除 profile 损坏，判断为更新期 CPU / IO 与本机冷启动慢。决定放宽到 30 s 并记录 D030。
+  3. 面板启动失败兜底（Quick QW-3）保留 `open=true` 但 `host=None`，导致之后 `open_panel` / `open_config_panel` / `begin_ask` 静默 no-op（追问卡片关闭却无面板 / 无日志）；已统一为失败态可重建子进程。
+  4. guest 上用 PowerShell `SendKeys` 直接键入 ASCII 到 WebView2 composer 无效（placeholder 仍在）；点击输入框 + `Set-Clipboard` + `SendKeys "^v"` 再 `{ENTER}` 成功。记事本拖选用 `SetCursorPos` + `mouse_event(2/4)`（终点必须在文本区）比 Windows-MCP Move 可靠。
+  5. 真实模型响应 1–2 s 时在 300 ms 间隔连续截帧抓不到 Loading 帧，需用主机 mock 慢 SSE（`/slow/` 10 s、`/stream/` 0.6 s 后 40 片）配合日志 `headers_ms` / `first_content_ms` 验收。
+- 遗留：ISSUE-0001（open，面板内存）；ISSUE-0018（deferred，朗读与换声音已排为下一片 006d，设计 D029）；ISSUE-0019/0020 deferred；ISSUE-0021 部分解决（006c 工具条 / 结果卡 / 追问视觉重做完成，005 覆盖层与快窗视觉仍在台账 deferred）。已知偏差见 SPEC「偏差与未覆盖」：真实中文 IME 组合期回车未实测、发送按钮未单独点击、高 DPI 未复测、前端忙 toast 未截。下一片候选 006d。

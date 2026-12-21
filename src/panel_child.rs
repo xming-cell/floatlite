@@ -1,3 +1,4 @@
+//! `--panel` 子进程：独立窗口、WebView2 生命周期（挂起/销毁）、自定义协议加载嵌入前端、stdin 命令分发与 IPC 回传。
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
@@ -79,7 +80,7 @@ struct ChildState {
     frontend_ready: bool,
     pending_open_config: bool,
     /// 等待页面就绪后下发的划词追问（选区 + 问题，只留内存）。
-    pending_ask: Option<(String, String)>,
+    pending_ask: Option<(String, String, String)>,
     generation: u64,
     started: Instant,
 }
@@ -402,14 +403,15 @@ impl ChildState {
             ShellToChild::AiEvent(event) => self.deliver_ai_event(*event),
             ShellToChild::OpenConfig => self.request_open_config(),
             ShellToChild::StartAsk {
-                selection,
+                prompt,
+                answer,
                 question,
-            } => self.start_ask(&selection, &question),
+            } => self.start_ask(&prompt, &answer, &question),
         }
     }
 
-    fn start_ask(&mut self, selection: &str, question: &str) {
-        self.pending_ask = Some((selection.to_string(), question.to_string()));
+    fn start_ask(&mut self, prompt: &str, answer: &str, question: &str) {
+        self.pending_ask = Some((prompt.to_string(), answer.to_string(), question.to_string()));
         self.try_start_ask();
     }
 
@@ -417,12 +419,13 @@ impl ChildState {
         if !self.visible || !self.frontend_ready {
             return;
         }
-        let Some((selection, question)) = self.pending_ask.take() else {
+        let Some((prompt, answer, question)) = self.pending_ask.take() else {
             return;
         };
         let script = format!(
-            "window.__floatliteAsk && window.__floatliteAsk({}, {})",
-            serde_json::to_string(&selection).unwrap_or_else(|_| "\"\"".to_string()),
+            "window.__floatliteAsk && window.__floatliteAsk({}, {}, {})",
+            serde_json::to_string(&prompt).unwrap_or_else(|_| "\"\"".to_string()),
+            serde_json::to_string(&answer).unwrap_or_else(|_| "\"\"".to_string()),
             serde_json::to_string(&question).unwrap_or_else(|_| "\"\"".to_string())
         );
         if let Err(err) = self.webview.evaluate_script(&script) {

@@ -1,3 +1,4 @@
+//! AI 配置读写与字段校验（本地 `config.json`，不含密钥；密钥在 `credentials.rs`）。
 use std::fs;
 use std::path::{Path, PathBuf};
 

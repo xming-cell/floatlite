@@ -9,22 +9,24 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-    IUIAutomationTextRange, UIA_TextPatternId,
+    IUIAutomationTextRange, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+    TextUnit_Line, TextUnit_Paragraph, UIA_TextPatternId,
 };
 
 use crate::core::layout::Rect;
-use crate::core::selection::MAX_SELECTION_CHARS;
+use crate::core::selection::{ContextMode, ContextSnippet, MAX_SELECTION_CHARS};
+use crate::core::selection_cards::{clamp_after, clamp_before};
 use crate::events::{push_event_wake, Event};
 use crate::selection::{CaptureOutcome, SelectionSnapshot, SelectionWorkerEvent};
 
 const MAX_PARENTS: usize = 6;
 
 /// 在短命工作线程里读取选区；钩子回调和主线程都不做 UIA 重活。
-pub(crate) fn spawn_capture(seq: u64, point: POINT, main_thread: u32) {
+pub(crate) fn spawn_capture(seq: u64, point: POINT, mode: ContextMode, main_thread: u32) {
     let spawned = thread::Builder::new()
         .name("selection-uia".to_string())
         .spawn(move || {
-            let outcome = capture_at(point);
+            let outcome = capture_at(point, mode);
             log_capture(&outcome);
             push_event_wake(
                 Event::SelectionWorker(SelectionWorkerEvent::Captured { seq, outcome }),
@@ -47,8 +49,10 @@ fn log_capture(outcome: &CaptureOutcome) {
     match outcome {
         CaptureOutcome::Captured(snapshot) => {
             log::info!(
-                "selection: captured chars={}",
-                snapshot.text.chars().count()
+                "selection: captured chars={} context_before={} context_after={}",
+                snapshot.text.chars().count(),
+                snapshot.context.before.chars().count(),
+                snapshot.context.after.chars().count()
             );
         }
         CaptureOutcome::TooLong { chars, .. } => {
@@ -67,7 +71,7 @@ impl Drop for ComGuard {
     }
 }
 
-fn capture_at(point: POINT) -> CaptureOutcome {
+fn capture_at(point: POINT, mode: ContextMode) -> CaptureOutcome {
     let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     if init.is_err() {
         return CaptureOutcome::Failed("无法初始化 UI Automation".to_string());
@@ -100,7 +104,7 @@ fn capture_at(point: POINT) -> CaptureOutcome {
             if let Ok(pattern) = unsafe {
                 current.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
             } {
-                match read_pattern(&pattern, point) {
+                match read_pattern(&pattern, point, mode) {
                     ReadResult::Selection(outcome) => return outcome,
                     ReadResult::Empty => {}
                 }
@@ -118,7 +122,7 @@ enum ReadResult {
     Empty,
 }
 
-fn read_pattern(pattern: &IUIAutomationTextPattern, point: POINT) -> ReadResult {
+fn read_pattern(pattern: &IUIAutomationTextPattern, point: POINT, mode: ContextMode) -> ReadResult {
     let Ok(selection) = (unsafe { pattern.GetSelection() }) else {
         return ReadResult::Empty;
     };
@@ -127,6 +131,8 @@ fn read_pattern(pattern: &IUIAutomationTextPattern, point: POINT) -> ReadResult 
     };
     let mut text = String::new();
     let mut bounds: Option<Rect> = None;
+    let mut context = ContextSnippet::default();
+    let mut context_taken = false;
     for index in 0..count.max(0) {
         let Ok(range) = (unsafe { selection.GetElement(index) }) else {
             continue;
@@ -147,6 +153,10 @@ fn read_pattern(pattern: &IUIAutomationTextPattern, point: POINT) -> ReadResult 
                 None => range_bounds,
             });
         }
+        if mode == ContextMode::Smart && !context_taken && !piece.trim().is_empty() {
+            context = smart_context(&range);
+            context_taken = true;
+        }
     }
     if text.trim().is_empty() {
         return ReadResult::Empty;
@@ -157,7 +167,63 @@ fn read_pattern(pattern: &IUIAutomationTextPattern, point: POINT) -> ReadResult 
     if chars > MAX_SELECTION_CHARS {
         return ReadResult::Selection(CaptureOutcome::TooLong { chars, anchor });
     }
-    ReadResult::Selection(CaptureOutcome::Captured(SelectionSnapshot { text, anchor }))
+    ReadResult::Selection(CaptureOutcome::Captured(SelectionSnapshot {
+        text,
+        anchor,
+        context,
+    }))
+}
+
+/// 智能扩展：把选区范围扩到所在段落（失败退所在行），再用端点范围取选区前后文。
+/// 拿不到上下文（或段落里只有选区本身）时返回空片段，由调用方按严格选区展示。
+fn smart_context(range: &IUIAutomationTextRange) -> ContextSnippet {
+    let Ok(enclosing) = (unsafe { range.Clone() }) else {
+        return ContextSnippet::default();
+    };
+    let paragraph = unsafe { enclosing.ExpandToEnclosingUnit(TextUnit_Paragraph) }.is_ok();
+    let line = if paragraph {
+        true
+    } else {
+        unsafe { enclosing.ExpandToEnclosingUnit(TextUnit_Line) }.is_ok()
+    };
+    if !line {
+        return ContextSnippet::default();
+    }
+    let before = endpoint_text(&enclosing, range, true).unwrap_or_default();
+    let after = endpoint_text(&enclosing, range, false).unwrap_or_default();
+    ContextSnippet {
+        before: clamp_before(before.trim_end()),
+        after: clamp_after(after.trim_start()),
+    }
+}
+
+fn endpoint_text(
+    enclosing: &IUIAutomationTextRange,
+    selection: &IUIAutomationTextRange,
+    before: bool,
+) -> Option<String> {
+    let range = unsafe { enclosing.Clone() }.ok()?;
+    let result = if before {
+        unsafe {
+            range.MoveEndpointByRange(
+                TextPatternRangeEndpoint_End,
+                selection,
+                TextPatternRangeEndpoint_Start,
+            )
+        }
+    } else {
+        unsafe {
+            range.MoveEndpointByRange(
+                TextPatternRangeEndpoint_Start,
+                selection,
+                TextPatternRangeEndpoint_End,
+            )
+        }
+    };
+    result.ok()?;
+    let raw = unsafe { range.GetText(-1) }.ok()?;
+    let text = raw.display().to_string();
+    Some(text)
 }
 
 fn range_bounds(range: &IUIAutomationTextRange) -> Option<Rect> {

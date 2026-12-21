@@ -1,3 +1,4 @@
+//! 前端 ↔ Rust AI IPC 协议：`AiRequest` / `AiEvent` 编解码与字段/长度校验。
 use serde_json::{json, Value};
 
 use super::config::MAX_MODEL_CHARS;
@@ -5,7 +6,7 @@ use super::history::{
     valid_id, Session, SessionOrigin, SessionSummary, MAX_IMAGE_DIMENSION,
     MAX_IMAGE_THUMBNAIL_CHARS,
 };
-use crate::core::selection::{ask_prompt, MAX_QUESTION_CHARS, MAX_SELECTION_CHARS};
+use crate::core::selection_cards::ask_handoff;
 
 pub(crate) const MAX_PROMPT_CHARS: usize = 200_000;
 pub(crate) const MAX_MODEL_LIST_ITEMS: usize = 2000;
@@ -61,9 +62,10 @@ pub(crate) enum AiRequest {
         base_url: String,
     },
     NewChat,
-    /// 划词追问：以「选区 + 问题」新建普通会话（计入历史）。
+    /// 划词追问：以「首次任务 + 已有回答 + 追问」新建会话（计入历史）。
     Ask {
-        selection: String,
+        prompt: String,
+        answer: String,
         question: String,
     },
     KeyGet,
@@ -130,11 +132,13 @@ impl std::fmt::Debug for AiRequest {
                 .finish(),
             AiRequest::NewChat => f.write_str("NewChat"),
             AiRequest::Ask {
-                selection,
+                prompt,
+                answer,
                 question,
             } => f
                 .debug_struct("Ask")
-                .field("selection_chars", &selection.chars().count())
+                .field("prompt_chars", &prompt.chars().count())
+                .field("answer_chars", &answer.chars().count())
                 .field("question_chars", &question.chars().count())
                 .finish(),
             AiRequest::KeyGet => f.write_str("KeyGet"),
@@ -367,9 +371,15 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
         }
         AiRequest::NewChat => json!({ "op": "new_chat" }),
         AiRequest::Ask {
-            selection,
+            prompt,
+            answer,
             question,
-        } => json!({ "op": "ask", "selection": selection, "question": question }),
+        } => json!({
+            "op": "ask",
+            "prompt": prompt,
+            "answer": answer,
+            "question": question,
+        }),
         AiRequest::KeyGet => json!({ "op": "key_get" }),
         AiRequest::KeyClear => json!({ "op": "key_clear" }),
         AiRequest::AttachmentClear => json!({ "op": "attachment_clear" }),
@@ -483,17 +493,14 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
             Some(AiRequest::NewChat)
         }
         "ask" => {
-            exact_keys(value, &["op", "selection", "question"])?;
-            let selection = value.get("selection")?.as_str()?;
+            exact_keys(value, &["op", "prompt", "answer", "question"])?;
+            let prompt = value.get("prompt")?.as_str()?;
+            let answer = value.get("answer")?.as_str()?;
             let question = value.get("question")?.as_str()?;
-            if selection.chars().count() > MAX_SELECTION_CHARS
-                || question.chars().count() > MAX_QUESTION_CHARS + 64
-            {
-                return None;
-            }
-            ask_prompt(selection, question).ok()?;
+            ask_handoff(prompt, answer, question).ok()?;
             Some(AiRequest::Ask {
-                selection: selection.to_string(),
+                prompt: prompt.to_string(),
+                answer: answer.to_string(),
                 question: question.to_string(),
             })
         }
@@ -1093,7 +1100,8 @@ mod tests {
             },
             AiRequest::NewChat,
             AiRequest::Ask {
-                selection: "选中的文字".into(),
+                prompt: "【任务】\n翻译【选中文字】\n选中的文字".into(),
+                answer: "选中的文字".into(),
                 question: "这是什么意思？".into(),
             },
             AiRequest::KeyGet,
@@ -1127,12 +1135,14 @@ mod tests {
         assert!(text.contains("text_chars"));
 
         let ask = AiRequest::Ask {
-            selection: "私有选区".into(),
+            prompt: "私有选区".into(),
+            answer: "私有回答".into(),
             question: "私有问题".into(),
         };
         let text = format!("{ask:?}");
         assert!(!text.contains("私有"));
-        assert!(text.contains("selection_chars"));
+        assert!(text.contains("prompt_chars"));
+        assert!(text.contains("answer_chars"));
         assert!(text.contains("question_chars"));
     }
 
@@ -1233,10 +1243,12 @@ mod tests {
             json!({ "op": "model_list" }),
             json!({ "op": "model_list", "base_url": "https://a", "key": "x" }),
             json!({ "op": "new_chat", "extra": 1 }),
-            json!({ "op": "ask", "selection": "x" }),
-            json!({ "op": "ask", "selection": "", "question": "q" }),
-            json!({ "op": "ask", "selection": "x", "question": "   " }),
-            json!({ "op": "ask", "selection": "x", "question": "q", "extra": 1 }),
+            json!({ "op": "ask", "prompt": "x" }),
+            json!({ "op": "ask", "prompt": "x", "answer": "y" }),
+            json!({ "op": "ask", "prompt": "", "answer": "y", "question": "q" }),
+            json!({ "op": "ask", "prompt": "x", "answer": " ", "question": "q" }),
+            json!({ "op": "ask", "prompt": "x", "answer": "y", "question": "   " }),
+            json!({ "op": "ask", "prompt": "x", "answer": "y", "question": "q", "extra": 1 }),
         ] {
             assert_eq!(decode_request(&value), None, "{value}");
         }
@@ -1261,15 +1273,26 @@ mod tests {
     }
 
     #[test]
-    fn ask_request_rejects_too_long_selection_and_question() {
-        let long_selection = "字".repeat(MAX_SELECTION_CHARS + 1);
-        let long_question = "问".repeat(MAX_QUESTION_CHARS + 1);
+    fn ask_request_rejects_too_long_handoff_fields() {
+        let long_prompt = "字".repeat(MAX_PROMPT_CHARS + 1);
+        let long_answer = "答".repeat(crate::core::selection::MAX_RESULT_CHARS + 1);
+        let long_question = "问".repeat(crate::core::selection::MAX_QUESTION_CHARS + 1);
         assert_eq!(
-            decode_request(&json!({ "op": "ask", "selection": long_selection, "question": "q" })),
+            decode_request(
+                &json!({ "op": "ask", "prompt": long_prompt, "answer": "y", "question": "q" })
+            ),
             None
         );
         assert_eq!(
-            decode_request(&json!({ "op": "ask", "selection": "x", "question": long_question })),
+            decode_request(
+                &json!({ "op": "ask", "prompt": "x", "answer": long_answer, "question": "q" })
+            ),
+            None
+        );
+        assert_eq!(
+            decode_request(
+                &json!({ "op": "ask", "prompt": "x", "answer": "y", "question": long_question })
+            ),
             None
         );
     }

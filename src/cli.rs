@@ -1,3 +1,4 @@
+//! 命令行参数解析（`--dev-url` / `--devtools` / `--log-file` / `--panel` / `--panel-idle-seconds`）。
 use std::path::PathBuf;
 
 pub(crate) const DEFAULT_PANEL_IDLE_SECONDS: u64 = 180;

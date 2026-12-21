@@ -1,3 +1,4 @@
+//! 面板位置/尺寸持久化（`%LOCALAPPDATA%\FloatLite\panel.json`）。
 use std::fs;
 use std::path::{Path, PathBuf};
 

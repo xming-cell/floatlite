@@ -1,3 +1,4 @@
+//! 全局事件队列 `Event` 与唤醒通知（工作线程 → 消息循环）。
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -11,16 +12,18 @@ use crate::core::selection::ToolbarButton;
 use crate::platform::win;
 use crate::selection::{SelectionMouseEvent, SelectionResultClick, SelectionWorkerEvent};
 
-/// 用户在追问卡片里显式发送的选区与问题（只在内存中流转到面板）。
+/// 用户在结果卡底部显式追问时交接的数据：首次任务提示、首次回答与追问（只在内存中流转到面板）。
 pub(crate) struct SelectionAskRequest {
-    pub(crate) selection: String,
+    pub(crate) prompt: String,
+    pub(crate) answer: String,
     pub(crate) question: String,
 }
 
 impl std::fmt::Debug for SelectionAskRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SelectionAskRequest")
-            .field("selection_chars", &self.selection.chars().count())
+            .field("prompt_chars", &self.prompt.chars().count())
+            .field("answer_chars", &self.answer.chars().count())
             .field("question_chars", &self.question.chars().count())
             .finish()
     }

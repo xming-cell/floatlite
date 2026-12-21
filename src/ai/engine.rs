@@ -1,3 +1,4 @@
+//! AI 对话状态机：组装请求、WinHTTP 流式、停止/重试、测试连接、`start_ask` 与写入历史。
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -106,9 +107,10 @@ impl AiService {
             AiRequest::ModelList { base_url } => self.model_list(&base_url, main_thread),
             AiRequest::NewChat => self.new_chat(),
             AiRequest::Ask {
-                selection,
+                prompt,
+                answer,
                 question,
-            } => self.start_ask(&selection, &question, main_thread),
+            } => self.start_ask(&prompt, &answer, &question, main_thread),
             AiRequest::KeyGet => self.key_get(),
             AiRequest::KeyClear => self.key_clear(),
             AiRequest::AttachmentClear => self.clear_pending(),
@@ -374,13 +376,24 @@ impl AiService {
         self.begin_generation(session, config, key, main_thread)
     }
 
-    /// 划词追问：新建普通会话并复用同一套流式生成，单次动作不走这里。
-    fn start_ask(&mut self, selection: &str, question: &str, main_thread: u32) -> Vec<AiEvent> {
+    /// 当前是否正在生成回复（用于划词追问交接前拦截）。
+    pub(crate) fn is_busy(&self) -> bool {
+        self.active.is_some()
+    }
+
+    /// 划词追问：新建会话，保留首次任务与卡片已有回答，再把追问交给同一套流式生成。
+    fn start_ask(
+        &mut self,
+        prompt: &str,
+        answer: &str,
+        question: &str,
+        main_thread: u32,
+    ) -> Vec<AiEvent> {
         if self.active.is_some() {
             return self.error("send", "正在生成中，请先停止当前回复");
         }
-        let prompt = match crate::core::selection::ask_prompt(selection, question) {
-            Ok(prompt) => prompt,
+        let handoff = match crate::core::selection_cards::ask_handoff(prompt, answer, question) {
+            Ok(handoff) => handoff,
             Err(err) => return self.error("send", &err),
         };
         let (config, key) = match self.require_ready() {
@@ -388,10 +401,24 @@ impl AiService {
             Err(err) => return self.error("send", &err),
         };
         let now = history::now_millis();
-        let mut session = self.history.create_session_for_ask(question.trim());
+        let mut session = self.history.create_session_for_ask(&handoff.question);
         session.messages.push(Message {
             role: Role::User,
-            content: prompt,
+            content: handoff.prompt,
+            status: MessageStatus::Done,
+            created_at: now,
+            image: None,
+        });
+        session.messages.push(Message {
+            role: Role::Assistant,
+            content: handoff.answer,
+            status: MessageStatus::Done,
+            created_at: now,
+            image: None,
+        });
+        session.messages.push(Message {
+            role: Role::User,
+            content: handoff.question,
             status: MessageStatus::Done,
             created_at: now,
             image: None,
@@ -1231,6 +1258,21 @@ pub(crate) fn http_error_to_ui(error: &HttpError) -> UiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_ask_rejects_invalid_handoff_before_network() {
+        let mut service = AiService::new();
+        let events = service.start_ask("", "回答", "追问", 0);
+        assert!(matches!(
+            events.as_slice(),
+            [AiEvent::Error { op, message }] if op == "send" && message == "缺少首次提问内容"
+        ));
+        let events = service.start_ask("任务", "回答", "   ", 0);
+        assert!(matches!(
+            events.as_slice(),
+            [AiEvent::Error { op, message }] if op == "send" && message == "请输入问题"
+        ));
+    }
 
     #[test]
     fn builds_chat_body_from_visible_messages() {

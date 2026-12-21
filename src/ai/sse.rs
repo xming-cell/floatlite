@@ -1,3 +1,4 @@
+//! SSE（Server-Sent Events）解析：按字节流处理跨 chunk 的 UTF-8 与半行。
 /// 服务端发送事件（SSE）解析器：按字节接收，正确处理跨 chunk 的 UTF-8 与半行。
 #[derive(Debug, Default)]
 pub(crate) struct SseParser {

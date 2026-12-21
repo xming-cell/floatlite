@@ -629,9 +629,9 @@ export function sendMessage(text: string): void {
   sendAi(request)
 }
 
-export function startSelectionAsk(selection: string, question: string): void {
+export function startSelectionAsk(prompt: string, answer: string, question: string): void {
   const questionText = question.trim()
-  if (!selection || !questionText) return
+  if (!prompt || !answer || !questionText) return
   if (!hasIpc()) {
     showToast('danger', '面板通信不可用')
     return
@@ -662,7 +662,7 @@ export function startSelectionAsk(selection: string, question: string): void {
   state.draft = ''
   state.pendingOpenSessionId = null
   state.sessionOpenPending = false
-  sendAi({ op: 'ask', selection, question: questionText })
+  sendAi({ op: 'ask', prompt, answer, question: questionText })
 }
 
 export function sendExplainImage(): void {

@@ -331,3 +331,40 @@
 - 验收（2026-12-19，release，Windows 11 VM 2258×1360@96 DPI，真实配置 + Windows 凭据）：`scripts/check.ps1 -SkipInstall -Fast` → 108 tests FAST OK；完整 `scripts/check.ps1` 退出 0 → 108 passed / `CHECK OK`（release 43.59 s）。VM 实测：5 按钮工具条、追问卡（不抢焦点，前台仍 Notepad）、Ctrl+Enter 与发送按钮发送、面板流式回答、用户消息模板与 `origin=selection_ask` / 标题前缀、继续多轮（`messages=4`）、历史徽标与标题栏来源、隐藏/显示恢复会话、单次动作不入历史、剪贴板哨兵发送前后不变、未配置落 AI 配置屏且无 history、生成中发送被拦截不新建会话（日志仅 `selection: ask dispatched`，无 `ipc: Ai(Ask ...)`）、日志无选区/问题/结果文本；内存（guest）：空闲 12.09/1.90 MB、工具条 20.55/2.95、追问卡 20.88/2.87、面板 7 进程 323.57/95.62 MB；证据 `docs/shots/006b-*.png` 与 `SPEC.md` 验收记录。
 - 关联：D015（划词隐私/入口）、D020（AI 翻译与 006 方向）、D026（006 拆分与 006a 边界）、D027（VM 测试）、ISSUE-0018/0019/0020/0021（deferred）；下一片 007。
 - 重审触发：用户要求追问卡视觉重做 / 生成中排队 / 问题或选区上限调整；需要选择已有会话或编辑选区引用；UIA 兼容范围扩大（ISSUE-0019）。
+
+## D029 · 006c 划词助手返工与 006d 朗读拆分、划词 v2 设计
+
+- 日期：2026-12-19
+- 来源：用户 2026-12-19 要求先重做划词工具条与结果小卡（参考豆包翻译/总结/主面板截图），工具条 5 按钮最终包含「朗读」，把 006c/006d 拆分描述加入 SLICES/SPEC，先不动 007；同日用户核对「窗口固定键」是否漏掉/有处理记录。设计交付 `frontend/design/screens/selection-v2.html`（1452×3062）与 `docs/shots/006c-design-*.png`。
+- 决定：
+  1. **拆片顺序**：006c（当前下一片）= 工具条 v2 / 结果卡 v2 / 底部追问 / 严格↔智能上下文 / 翻译目标语言 / 首字延迟与计时；006d = 朗读与换声（Windows 本地 SAPI/OneCore）；再做 007、008。006c 不加 TTS，006d 在工具条末尾加第 5 按钮「朗读」。
+  2. **工具条 v2 与旧入口移除**：006c 工具条 `AI 搜索 / 翻译 / 总结` + 分隔条 + `复制`（4 按钮，约 301 逻辑 px；高 40、按钮 32、圆角 14/10、图标 16、标签 12px；距选区 8px、菱形 caret、不抢焦点）；删除工具条「追问」与 `FloatLiteSelectionAsk` 追问卡；006d 加「朗读」（5 按钮约 371px，朗读中同位置变等宽「停止」）。复制成功后图标变对勾 + 上方「已复制到剪贴板」toast 1.5s，工具条不撑宽。
+  3. **结果卡 v2**：替换旧结果窗为单张原生 GDI 结果卡（420 宽、最大高 560、圆角 18、header 48）；header 含动作标识/标题/上下文 chip/动作（006c 复制结果、重转、关闭；流式时停止/关闭；006d 加喇叭）；正文 16px 边距、13px/1.65。翻译卡含语言行（自动检测 → 目标语言下拉；中文简体/English/日本語/한국어；默认中文→English、其他→中文简体；切换目标重译）与词典/句段两种版式；总结卡 3–5 条要点 + 一句话 takeaway；AI 搜索卡轻量排版（段落/加粗/列表/行内代码）不显示原始 Markdown 标记；流式骨架 +「正在思考」+ 已用时，≥8s 提示可停止/重试；失败可重试/关闭，未配置可去 AI 配置页。**不做**豆包式推荐追问 chips。
+  4. **底部追问与面板会话**：卡片底部 composer（1–2000 字、Enter 发送、IME 组合期回车不算、生成中禁用）；用户发送后关闭卡片、打开面板并新建 `origin=selection_ask` 会话：首次动作提示词（含选区+上下文）+ 首次 assistant 回答（直接沿用，不重新生成）+ 用户追问作为下一条 user 消息，继续流式；标题「划词追问：<问题前 20 字>」，历史徽标「划词追问」；单次动作仍不写历史、不进面板；面板忙/生成中提示先停止不抢当前会话，未配置走 AI 配置页。
+  5. **严格 / 智能上下文**：`context_mode` 存 `selection.json`，默认 `smart`；智能模式用 UIA TextPattern 取选区所在段落（失败退到所在行），选区前/后各最多 500 字，选区本身保持完整；取不到上下文按严格选区发送并显示「严格选区」；chip 弹菜单切换「智能扩展（推荐）/ 严格选区」，切换后立即重跑当前动作并持久化；日志只记长度/耗时。
+  6. **速度与兼容**：006c 加无正文计时日志（click / capture / request / headers / first_reasoning / first_content / total）；一次性划词请求先尝试 `enable_thinking:false`，服务端以 400/422 等拒绝时回退为不带该字段重试，并按模型缓存不支持（仅内存，不写配置）；不新增专用划词模型配置；卡片先出骨架，不阻塞等首字。
+  7. **006d 朗读与换声**：本地 Windows SAPI/OneCore，Rust 内按需加载、读完释放；工具条「朗读」左键读当前选区、朗读中变「停止」、右键打开声音菜单；卡片喇叭（结果正文、词头/音标/译文）共用同一朗读会话；「自动选择」按文本语言挑中文/英文声音，手动选择持久化 `selection.json`；声音缺失回退自动并轻提示；不联网、不新增常驻进程、不写历史、不读剪贴板、日志只记 voice id/时长不记正文。
+  8. **窗口固定边界**：006c/006d 均不实现 pin/unpin；现状仍是面板始终置顶（`do_show` HWND_TOPMOST）；ISSUE-0020 继续 deferred，默认行为（是否默认固定/取消固定）与快捷键/按钮位置/图标均未决定，等用户显式确认后另立实现。
+  9. **设计与验收分离**：`frontend/design/screens/selection-v2.html` 为 006c/006d 静态视觉稿（图集/README/tokens 已登记，Chrome headless 1452×3062，无控制台错误），**不是运行时验收**；006c 实现后再按 SPEC 做 VM release 验收并留证据。
+- 为什么：用户反馈 006a/006b 的工具条与旧追问卡视觉粗糙、不像豆包；把一次性动作（结果卡）与继续聊（面板会话）合并到同一张卡片的底部追问，减掉独立追问卡的一整套窗口/焦点/文本传递；严格/智能上下文与翻译目标语言补齐语义；首字延迟用骨架 + 计时 + 可回退的 thinking 开关解决，不引入新模型配置；朗读独立为 006d，避免 006c 同时引入 TTS 适配面。窗口固定未被用户要求排期，保持 deferred。
+- 代价 / 约束：006c 要删/改旧 `FloatLiteSelectionAsk`、`StartAsk`/`Ask` 路径与相关单测；首次回答随追问进面板需保证不重生成、协议行大小与面板忙竞态要处理；GDI 轻排版需自写解析/换行；`enable_thinking` 只有部分服务支持，失败回退会增加一次请求；UIA 上下文在部分应用取不到只能回退严格；006d 依赖系统声音安装与运行环境；窗口固定仍无实现。
+- 关联：D015 / D020 / D026 / D028（006a/006b 旧边界）；SPEC（006c 当前一页纸，含 006d 预告）、SLICES；ISSUE-0018（TTS 排入 006d 设计，未实现）、ISSUE-0020（窗口固定 deferred）、ISSUE-0021（视觉问题；006c 覆盖工具条/结果卡/追问卡部分，005 框选覆盖层未动）；006c、006d、007、008。
+- 重审触发：用户对 selection-v2 视觉/交互提出修改；模型服务对 `enable_thinking:false` 或结构化输出兼容性差；UIA 上下文无法获得；窗口固定或 TTS 需要提前/改变范围；面板会话交接方案在实现中需改协议。
+
+## D030 · 006c 落地：追问交接协议、thinking 回退缓存、面板启动超时 30 s 与失败兜底重开
+
+- 日期：2026-12-21
+- 来源：SLICES 006c / SPEC 006c、D029 设计；2026-12-21 VM 实现与验收暴露的问题（面板 WebView2 冷启动 >10 s、失败兜底态下追问 / 去配置静默丢失）。
+- 决定：
+  1. **006c 实现落点**：`FloatLiteSelectionToolbar2` 4 按钮（AI 搜索 / 翻译 / 总结 + 分隔条 + 复制）与 `FloatLiteSelectionResult2` 结果卡（420 宽 / 最大高 560，header 复制 / 重转或停止 / 关闭，骨架 + 计时、失败 / 未配置卡内按钮，底部 composer）；旧 `FloatLiteSelectionAsk` 与工具条「追问」删除。纯逻辑集中在 `src/core/selection.rs` / `src/core/selection_cards.rs`（上下文 500 字截断、词典 / 摘要 / 搜索解析、追问交接校验、默认目标语言）。
+  2. **追问交接协议**：`ShellToChild::StartAsk { prompt, answer, question }`（替换原 `{ selection, question }`），经面板 `window.__floatliteAsk` → `AiRequest::Ask` → `AiEngine::start_ask`；首次动作提示词与卡片首次 assistant 回答一起转入新会话（不重生成），再追加用户追问并继续流式。会话 `origin=selection_ask`、标题 `划词追问：<问题前 20 字>`（`src/ai/history.rs:399`）；旧「追问：…」标题历史保持可读。
+  3. **上下文与语言**：`selection.json` 新增 `context_mode`（`smart` / `strict`，缺省 `smart`），切换立即重跑并持久化；目标语言不持久化；智能上下文取 UIA 前后文各 ≤500 字，取不到时按严格模式并显示「严格选区」。
+  4. **thinking 回退**：一次性划词请求带 `enable_thinking:false`，服务端 400 / 422 拒绝时去掉字段重试，并按模型在进程内存缓存不支持（不写配置）；日志 `thinking=off|none`。
+  5. **面板启动超时 10 s → 30 s**（`src/app.rs:61` `STARTUP_TIMEOUT`）：VM 经 Windows Update 升级 WebView2 159 后冷启动实测 7.7–19 s（shell 拉起可达 15–17 s），10 s 会把可成功加载的面板判为失败；30 s 仍保留超时兜底（超时进 QW-3 失败窗，可重试 / 查看日志 / 退出）。README / DEV / LOG 同步。
+  6. **失败兜底态重新打开面板**：`open_panel` 在 `open && host.is_none()` 时不再直接 return，而是记录 `panel: retrying child after failed state` 并重建子进程；`open_config_panel` 与 `begin_ask` 统一走 `open_panel` → 投递（`pending_open_config` / `pending_ask`），修复面板启动失败后底部追问或「去配置」静默丢失。
+  7. **层窗口几何与命中**：工具条 / 结果卡分层窗口包含阴影透明边距，`UpdateLayeredWindow` 用扩展后窗口矩形，鼠标命中先减 margin；`Layout::hit` 菜单优先于 chip / 语言行；菜单打开时隐藏 footer EDIT 子窗口。
+- 为什么：交接协议直接携带首次提示词与首次回答，保证面板沿用卡片结果不二次计费 / 不重生成；30 s 适配慢机 / WebView2 冷启动且不放弃超时兜底；失败兜底态原先保留 `open=true` 只为 Quick 窗重试，但阻断了所有重新打开路径，改为可重试更符合用户预期；thinking 回退缓存避免每次多一次 4xx 往返。
+- 代价 / 约束：`StartAsk` 协议行更长（首次提示词 + 完整回答，受现有行大小上限约束）；面板启动最坏等待从 10 s 增至 30 s；失败兜底态点追问会再试一次子进程（可能仍失败，Quick 窗仍在）；thinking 不支持缓存仅进程内，重启后首请求会再探测一次；真实中文 IME 组合期回车未在 VM 实测。
+- 验收（2026-12-21，release，Windows 11 VM 2258×1360@96 DPI，真实配置 + Windows 凭据，D027）：完整 `scripts/check.ps1` 退出 0 → 133 tests passed / `CHECK OK`（release 44.45 s）；VM 实测工具条 / 翻译（词典 / 句段 / 多语言）、总结、AI 搜索、Smart ↔ Strict 上下文、loading 骨架计时与 8 s 提示、停止 / 重试 / 失败 / 未配置、复制 toast、底部追问进面板（4 条历史、`origin=selection_ask`、标题「划词追问：…」）、面板多轮与重开恢复、面板忙拦截、TooLong、剪贴板哨兵与日志无正文；内存：空闲 11.15/1.68 MB、工具条 19.78/3.19、结果卡 25.80/4.16、面板 8 进程 323.24/94.55 MB；证据 `docs/shots/006c-*.png`、`SPEC.md` 验收记录。
+- 关联：D025 / D027（测试环境与真实配置）、D028（006b 旧实现）、D029（006c / 006d 设计）、SPEC 006c、SLICES、ISSUE-0021（006c 工具条 / 结果卡视觉已完成，005 覆盖层仍在 deferred）；下一片 006d。
+- 重审触发：慢机 / 新 WebView2 冷启动仍超过 30 s；用户要求更快失败或更长的启动等待；`StartAsk` 携带回答导致协议行过大；面板忙 / 失败兜底交互需要用户确认；真实 IME / 高 DPI 实测发现新的输入或布局问题。

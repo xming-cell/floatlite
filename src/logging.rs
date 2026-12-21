@@ -1,3 +1,4 @@
+//! 文件日志：追加写 `%LOCALAPPDATA%\FloatLite\logs\floatlite.log`，写失败静默忽略，不影响主流程。
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;

@@ -1,3 +1,4 @@
+//! 每会话 JSON 历史：会话/消息模型、图片元数据、读写与校验。
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -395,7 +396,7 @@ impl HistoryStore {
 
     pub(crate) fn create_session_for_ask(&self, question: &str) -> Session {
         let mut session = self.create_session(question);
-        session.title = format!("追问：{}", title_from_text(question));
+        session.title = format!("划词追问：{}", title_from_text(question));
         session.origin = Some(SessionOrigin::SelectionAsk);
         session
     }
@@ -689,7 +690,7 @@ mod tests {
     fn ask_session_has_origin_and_prefixed_title() {
         let store = temp_store("ask");
         let session = store.create_session_for_ask("  这段  文字是什么意思  ");
-        assert_eq!(session.title, "追问：这段 文字是什么意思");
+        assert_eq!(session.title, "划词追问：这段 文字是什么意思");
         assert_eq!(session.origin, Some(SessionOrigin::SelectionAsk));
         assert_eq!(session.summary().origin, Some(SessionOrigin::SelectionAsk));
         assert!(session.messages.is_empty());

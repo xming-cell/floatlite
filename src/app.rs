@@ -1,3 +1,4 @@
+//! 常驻壳主循环与 `State`：托盘菜单、全局热键、悬浮球、快窗/面板调度、单实例、失败兜底与退出。
 use std::path::PathBuf;
 use std::ptr;
 use std::time::{Duration, Instant};
@@ -57,7 +58,7 @@ const MENU_SELECTION: u32 = 3;
 const MUTEX_NAME: &str = "Local\\FloatLite.Shell";
 const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
 /// 子进程从启动到 WebView2 报 ready 的最长容忍时间；超过就按失败兜底处理，避免快窗无限转圈。
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 进程入口：解析参数、初始化日志，然后进入壳的主流程或 `--panel` 子进程流程。
 pub fn run_from_env() {
@@ -442,7 +443,8 @@ impl State {
             }
             Event::SelectionAskSubmit => {
                 if !self.capturing {
-                    if let Some(request) = self.selection.handle_ask_submit() {
+                    let ai_busy = self.ai.is_busy();
+                    if let Some(request) = self.selection.handle_ask_submit(ai_busy) {
                         self.begin_ask(request);
                     }
                 }
@@ -717,7 +719,11 @@ impl State {
     fn open_panel(&mut self) {
         self.selection.dismiss();
         if self.open {
-            return;
+            if self.host.is_some() {
+                return;
+            }
+            // 失败兜底后 Quick 错误窗仍在（open=true 但 host 已丢弃）：重新拉起子进程。
+            log::info!("panel: retrying child after failed state");
         }
         if self.quick.is_none() {
             match QuickWindow::create(self.hinstance) {
@@ -784,16 +790,12 @@ impl State {
     fn open_config_panel(&mut self) {
         self.selection.dismiss();
         self.pending_open_config = true;
-        if self.open {
-            self.try_deliver_open_config();
-        } else {
-            self.open_panel();
-            if !self.open {
-                self.pending_open_config = false;
-                return;
-            }
-            self.try_deliver_open_config();
+        self.open_panel();
+        if !self.open {
+            self.pending_open_config = false;
+            return;
         }
+        self.try_deliver_open_config();
     }
 
     fn try_deliver_open_config(&mut self) {
@@ -810,15 +812,11 @@ impl State {
         self.pending_open_config = false;
     }
 
-    /// 划词追问：把选区与问题交给面板，由前端新建“划词追问”会话并写入历史。
+    /// 划词追问：把首次任务、沿用回答与追问交给面板，由前端新建“划词追问”会话并写入历史。
     fn begin_ask(&mut self, request: SelectionAskRequest) {
         self.pending_ask = Some(request);
-        if self.open {
-            self.try_deliver_pending_ask();
-        } else {
-            self.open_panel();
-            self.try_deliver_pending_ask();
-        }
+        self.open_panel();
+        self.try_deliver_pending_ask();
     }
 
     fn try_deliver_pending_ask(&mut self) {
@@ -834,7 +832,7 @@ impl State {
         let Some(request) = self.pending_ask.take() else {
             return;
         };
-        host.start_ask(&request.selection, &request.question);
+        host.start_ask(&request.prompt, &request.answer, &request.question);
         log::info!("selection: ask dispatched");
     }
 

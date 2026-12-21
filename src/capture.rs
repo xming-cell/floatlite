@@ -1,3 +1,4 @@
+//! 截图抓屏：GDI BitBlt（保留 CAPTUREBLT）、DIB 转换、剪贴板写入与耗时日志。
 use std::ffi::c_void;
 use std::ptr;
 use std::time::Instant;

@@ -1,0 +1,89 @@
+# FILEMAP · FloatLite 文件地图（唯一来源）
+
+这是找代码的第一站。**新增 / 移动 / 删除源文件或改变模块职责时，只更新本表**；AGENTS / README 不再维护第二份目录。
+流程与规则看 `AGENTS.md`，不可逆决策看 `docs/decision-log.md`，历史记录看 `LOG.md`，踩过的坑看 `TROUBLESHOOTING.md`。
+
+## 架构与链路
+
+- 常驻壳（Rust + Win32）：`main` → `app::run_from_env` → 消息循环 `State` → 托盘 / 热键 / 悬浮球 → 原生快窗（`ui::quick`）或面板调度（`panel_host`）。
+- 面板：壳拉起 `floatlite.exe --panel` → `panel_child` 建窗口、WebView2、自定义协议加载内嵌前端 → 前端经 `window.chrome.webview.postMessage` 发 JSON → `panel_child` → `panel_host` → `app` 的 `State` → `ai::engine`（配合 `ai::protocol` / `history` / `http` / `sse` / `config` / `credentials`）→ `AiEvent` 原路返回前端。
+- 壳 ↔ `--panel` 子进程协议：`src/core/protocol.rs`（`ShellToChild` / `ChildToShell`）。
+- 前端 ↔ Rust AI IPC：`src/ai/protocol.rs`（`AiRequest` / `AiEvent`），入口校验在 `src/core/ipc.rs`（命令白名单，前端数据不可信）。
+- 划词：`selection/mod.rs`（LL 钩子 / 控制器 / 状态）→ `selection/capture.rs`（UI Automation 选区 + 上下文）→ `core/selection.rs` + `core/selection_cards.rs`（限制 / 布局 / 提示词 / 卡片解析 / 上下文）→ `selection/ai.rs`（一次性请求，不入历史）或 `ui/selection.rs`（工具条 / 结果卡）；底部追问经 `panel_host` → `panel_child` → 前端 `Ask` → `engine::start_ask` 写历史。
+- 截图：`capture.rs`（GDI BitBlt / 剪贴板）→ `ui/region.rs`（选区覆盖窗）→ `imaging.rs`（规范化 / 缩略图）→ 前端图片附件 → `ai/history.rs` 图片目录。
+
+## 文件表
+
+### 壳与生命周期
+- `src/main.rs` — 薄入口；`src/lib.rs` — 模块声明 + `run_from_env`
+- `src/app.rs` — 消息循环、`State`、托盘菜单、全局热键、快窗 / 面板调度、单实例、失败兜底与退出
+- `src/cli.rs` — 参数解析（`--dev-url` / `--devtools` / `--log-file` / `--panel` / `--panel-idle-seconds`）
+- `src/events.rs` — 全局 `Event` 队列与唤醒；`src/logging.rs` — 文件日志
+- `src/panel_host.rs` — 壳侧子进程管理、stdin 行 JSON、退出宽限；`start_ask` 等命令在此转发
+- `src/panel_child.rs` — `--panel` 子进程：独立窗口、WebView2 挂起/销毁、自定义协议、IPC 分发
+- `src/panel_state.rs` — 面板位置/尺寸持久化 `%LOCALAPPDATA%\FloatLite\panel.json`
+
+### 纯逻辑 `src/core/`（全部有单元测试）
+- `geometry.rs` — 悬浮球几何；`layout.rs` — 面板定位 / 最小尺寸 / 工作区夹紧
+- `ipc.rs` — 面板命令白名单与 `AiRequest` 入参校验；`protocol.rs` — 壳 ↔ 子进程协议
+- `selection.rs` — 划词限制 / 布局 / 提示词 / 请求体 / 设置；`selection_cards.rs` — 上下文截断、词典/摘要/搜索轻排版解析、追问交接校验、默认目标语言
+
+### AI `src/ai/`
+- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史
+- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验
+- `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验
+- `http.rs` — WinHTTP 流式与错误/超时；`sse.rs` — SSE 解析
+- `config.rs` — 配置读写/校验（不含密钥）；`credentials.rs` — Windows 凭据管理器（仅 Rust）
+
+### 划词 `src/selection/`
+- `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机、复制、底部追问交接进面板
+- `capture.rs` — UI Automation 选区捕获（不读剪贴板）；`ai.rs` — 一次性流式请求
+- `settings.rs` — 开关持久化 `selection.json`（默认关闭）
+
+### 原生 UI `src/ui/`
+- `orb.rs` — 分层悬浮球（`UpdateLayeredWindow` 自绘，双气泡，五态）
+- `quick.rs` — 原生快窗：QW-1 加载 / QW-3 失败兜底（GDI 自绘，20px 圆角）
+- `selection.rs` — 划词工具条 / 结果卡（`FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2`，GDI，无焦点；含底部追问输入）
+- `region.rs` — 005 截图选区覆盖窗（手动框选、8 把手、标签、工具条、缩放预览）
+
+### 截图与图片
+- `src/capture.rs` — GDI BitBlt 抓屏、DIB 转换、剪贴板写入；`src/imaging.rs` — 解码/缩放/PNG/缩略图、16MB 与最长边限制
+
+### 平台 `src/platform/`
+- `win.rs` — 宽字符串 / HINSTANCE / 窗口类注册 / 错误弹窗 / 图标；`tray.rs` — `Shell_NotifyIconW` 包装
+
+### 前端 `frontend/src/`（Vue 3 + Vite + TS，单文件产物）
+- `main.ts` — 入口；`App.vue` — 对话/历史/配置三屏切换与外壳
+- `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史；`lib/ai.ts` — WebView2 IPC 封装
+- `components/ChatView.vue` — 对话/输入/附件/错误；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
+- `components/MarkdownBody.vue` — Markdown 安全渲染；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
+- `lib/markdown.ts` / `format.ts` / `clipboard.ts` — 渲染/格式化/剪贴板；`env.d.ts` — 类型声明
+
+### 脚本与文档
+- `scripts/check.ps1` — 门禁（安装→构建→fmt/clippy→测试→build）；`mem.ps1` — 进程树内存；`latency.ps1` — 热键→快窗首帧；`test-launch.ps1` — 临时 LOCALAPPDATA 隔离启动；`gen_icon.py` — 生成图标
+- `docs/FILEMAP.md` — 本表；`docs/decision-log.md` — 不可逆决策；`docs/issues/` — 问题台账；`docs/shots/` — 验收截图
+- `README.md` — 用户向概览/实测；`SLICES.md` — 切片队列；`SPEC.md` — 仅当前切片；`LOG.md` — 各片记录；`TROUBLESHOOTING.md` — 实测坑；`DEV.md` — dev 模式速查；`frontend/design/` — 002 视觉基线
+
+## 症状 → 先看哪里
+
+| 症状 / 改动 | 首先读 |
+|---|---|
+| 悬浮球位置/外观、热键 | `core/geometry.rs`, `ui/orb.rs`, `app.rs` |
+| 面板不出现 / 大小位置错 / 残留进程 | `app.rs`, `panel_host.rs`, `panel_child.rs`, `core/layout.rs`, `panel_state.rs` |
+| 面板白屏 / 点击无响应 / 命令被拒 | `panel_child.rs`, `core/ipc.rs`, `frontend/src/store/ai.ts` |
+| AI 请求失败 / 流式断 / 停止重试 | `ai/http.rs`, `ai/sse.rs`, `ai/engine.rs`, `ai/protocol.rs` |
+| 历史/会话恢复/缺图 | `ai/history.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts` |
+| 配置 / 密钥 / 模型列表 | `ai/config.rs`, `ai/credentials.rs`, `frontend/src/components/ConfigView.vue` |
+| 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |
+| 追问进面板 / 写历史 / 多轮 | `selection/mod.rs`, `core/selection_cards.rs`, `core/protocol.rs`, `panel_host.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `ai/engine.rs` |
+| 结果卡解析 / 上下文 / 目标语言 / thinking 回退 | `core/selection_cards.rs`, `core/selection.rs`, `selection/capture.rs`, `selection/ai.rs` |
+| 截图选区 / 缩放预览 / 剪贴板 | `capture.rs`, `ui/region.rs`, `imaging.rs` |
+| 内存超标 / WebView2 残留 | `app.rs`, `panel_host.rs`, `panel_child.rs` + `scripts/mem.ps1` |
+| 日志缺信息 | `logging.rs` 与对应模块；隐私规则：不记文本/密钥 |
+
+## 定位步骤
+
+1. 找能稳定复现的症状；看 `%LOCALAPPDATA%\FloatLite\logs\floatlite.log`。
+2. 按上表只读 1–2 个相关文件（每个文件顶部 `//!` 一行说明职责）。
+3. 纯逻辑先补/跑单测（`cargo test`）；UI/交互按 `AGENTS.md` 去 Windows 11 VM 实测。
+4. 完成信号：`scripts/check.ps1` 退出 0 + `CHECK OK` + 实测记录。

@@ -1,3 +1,4 @@
+//! 图片规范化：解码/缩放/PNG 编码、160px 缩略图 data URL、16MB 与最长边限制。
 use base64::Engine as _;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder as _, ImageFormat, RgbaImage};

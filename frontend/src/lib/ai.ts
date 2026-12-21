@@ -72,7 +72,7 @@ export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
   | { op: 'send'; text: string; session_id?: string; attachment_id?: string }
-  | { op: 'ask'; selection: string; question: string }
+  | { op: 'ask'; prompt: string; answer: string; question: string }
   | { op: 'attachment_clear' }
   | { op: 'regenerate'; session_id: string }
   | { op: 'stop' }

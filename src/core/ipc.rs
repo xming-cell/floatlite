@@ -1,3 +1,4 @@
+//! 面板 IPC 校验：命令白名单、缩放边、`AiRequest` 入参校验（前端数据一律不可信）。
 use crate::ai::history::valid_id;
 use crate::ai::protocol::{decode_request, AiRequest};
 

@@ -1,3 +1,4 @@
+//! 全系统划词控制器：低层鼠标/键盘钩子、选区捕获与释放、工具条/结果卡状态机、复制与进面板。
 use std::fmt;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,9 +17,7 @@ use windows::Win32::System::DataExchange::{
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_RETURN,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, KillTimer, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
     KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
@@ -27,10 +26,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::core::layout::Rect;
 use crate::core::selection::{
-    ask_prompt, result_rect, toolbar_rect, SelectionAction, ToolbarButton, ASK_HEIGHT,
+    build_user_prompt, result_rect, toolbar_rect, ContextMode, ContextSnippet, SelectionAction,
+    SelectionRequest, ToolbarButton, TranslationTarget,
 };
+use crate::core::selection_cards::{ask_handoff, display_answer};
 use crate::events::{push_event, push_event_wake, Event, SelectionAskRequest};
-use crate::ui::selection::{ask_is_visible, ResultCard, SelectionUi, ToolbarMode};
+use crate::ui::selection::{
+    card_height_logical, CardStatus, CardView, ResultMenu, SelectionUi, ToolbarMode,
+};
 
 pub(crate) mod ai;
 pub(crate) mod capture;
@@ -50,12 +53,15 @@ const CF_UNICODETEXT: u32 = 13;
 pub(crate) struct SelectionSnapshot {
     pub(crate) text: String,
     pub(crate) anchor: Rect,
+    pub(crate) context: ContextSnippet,
 }
 
 impl fmt::Debug for SelectionSnapshot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SelectionSnapshot")
             .field("chars", &self.text.chars().count())
+            .field("context_before", &self.context.before.chars().count())
+            .field("context_after", &self.context.after.chars().count())
             .field("anchor", &self.anchor)
             .finish()
     }
@@ -154,11 +160,18 @@ pub(crate) enum SelectionMouseKind {
     OtherDown,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SelectionResultClick {
     Close,
     Retry,
     OpenConfig,
+    Copy,
+    Stop,
+    ToggleContextMenu,
+    ToggleLanguageMenu,
+    CloseMenu,
+    SetContext(ContextMode),
+    SetTarget(TranslationTarget),
 }
 
 pub(crate) fn timer_ui() -> usize {
@@ -201,12 +214,6 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
         if key_down && info.vkCode == VK_ESCAPE.0 as u32 {
             // 只把“Esc 按下”这个事实入队；其它按键一概不处理、不记录。
             push_event_wake(Event::SelectionEscape, unsafe { GetCurrentThreadId() });
-        } else if key_down
-            && info.vkCode == VK_RETURN.0 as u32
-            && ask_is_visible()
-            && (unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) } as u16 & 0x8000) != 0
-        {
-            push_event_wake(Event::SelectionAskSubmit, unsafe { GetCurrentThreadId() });
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
@@ -218,10 +225,15 @@ struct ActiveSelection {
     dpi: u32,
     toolbar: Rect,
     text: Option<String>,
+    context: ContextSnippet,
+    context_mode: ContextMode,
+    target: TranslationTarget,
     mode: Mode,
     result_text: String,
-    ask_open: bool,
+    menu: Option<ResultMenu>,
     ask_error: Option<String>,
+    action_started: Option<Instant>,
+    result_copy_until: Option<Instant>,
 }
 
 enum Mode {
@@ -259,23 +271,60 @@ impl Mode {
 }
 
 impl ActiveSelection {
-    fn card(&self) -> Option<ResultCard> {
+    fn effective_context(&self) -> ContextSnippet {
+        if self.context_mode == ContextMode::Smart && self.context.is_applied() {
+            self.context.clone()
+        } else {
+            ContextSnippet::default()
+        }
+    }
+
+    fn card(&self) -> Option<CardView> {
         match &self.mode {
             Mode::Normal | Mode::TooLong => None,
-            Mode::Busy { action } => Some(ResultCard::Loading(*action)),
-            Mode::Answer { action, streaming } => Some(ResultCard::Answer {
-                action: *action,
-                text: self.result_text.clone(),
-                streaming: *streaming,
-            }),
-            Mode::Error { action, message } => Some(ResultCard::Error {
-                action: *action,
-                message: message.clone(),
-            }),
-            Mode::Unconfigured { .. } => Some(ResultCard::Unconfigured),
-            Mode::CopyError { message } => Some(ResultCard::CopyError {
-                message: message.clone(),
-            }),
+            Mode::Busy { action } => Some(self.view(CardStatus::Loading, *action)),
+            Mode::Answer { action, streaming } => Some(self.view(
+                CardStatus::Answer {
+                    text: self.result_text.clone(),
+                    streaming: *streaming,
+                },
+                *action,
+            )),
+            Mode::Error { action, message } => Some(self.view(
+                CardStatus::Error {
+                    message: message.clone(),
+                },
+                *action,
+            )),
+            Mode::Unconfigured { action } => Some(self.view(CardStatus::Unconfigured, *action)),
+            Mode::CopyError { message } => Some(self.view(
+                CardStatus::CopyError {
+                    message: message.clone(),
+                },
+                SelectionAction::AiSearch,
+            )),
+        }
+    }
+
+    fn view(&self, status: CardStatus, action: SelectionAction) -> CardView {
+        CardView {
+            action,
+            context_mode: self.context_mode,
+            context_applied: self.context_mode == ContextMode::Smart && self.context.is_applied(),
+            target: self.target,
+            status,
+            menu: self.menu,
+            elapsed_ms: self
+                .action_started
+                .map(|started| started.elapsed().as_millis() as u64)
+                .unwrap_or(0),
+            ask_error: self.ask_error.clone(),
+            copied: self.result_copy_until.is_some(),
+            source: self
+                .text
+                .as_deref()
+                .map(|text| text.chars().take(160).collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -286,14 +335,18 @@ pub(crate) struct SelectionController {
     ctrl_hwnd: HWND,
     main_thread: u32,
     enabled: bool,
+    context_mode: ContextMode,
     hook: Option<HHOOK>,
     keyboard_hook: Option<HHOOK>,
     ui: Option<SelectionUi>,
     active: Option<ActiveSelection>,
     pending_point: Option<POINT>,
     capture_seq: u64,
+    context_refresh_seq: u64,
     ai_seq: u64,
     cancel: Option<Arc<AtomicBool>>,
+    flow_click: Option<Instant>,
+    capture_ms: Option<u64>,
     copy_until: Option<Instant>,
     pointer_down_in_ui: bool,
     ui_timer: bool,
@@ -315,19 +368,25 @@ impl SelectionController {
             ctrl_hwnd,
             main_thread,
             enabled: false,
+            context_mode: ContextMode::Smart,
             hook: None,
             keyboard_hook: None,
             ui,
             active: None,
             pending_point: None,
             capture_seq: 0,
+            context_refresh_seq: 0,
             ai_seq: 0,
             cancel: None,
+            flow_click: None,
+            capture_ms: None,
             copy_until: None,
             pointer_down_in_ui: false,
             ui_timer: false,
         };
-        if settings::load(&controller.settings_path) {
+        let saved = settings::load(&controller.settings_path);
+        controller.context_mode = saved.context_mode;
+        if saved.enabled {
             controller.set_enabled(true);
         }
         controller
@@ -373,8 +432,28 @@ impl SelectionController {
             }
             log::info!("selection: disabled");
         }
-        if let Err(err) = settings::save(&self.settings_path, self.enabled) {
-            log::warn!("selection: 保存开关失败：{err}");
+        self.save_settings();
+    }
+
+    fn save_settings(&self) {
+        let settings = settings::SelectionSettings {
+            enabled: self.enabled,
+            context_mode: self.context_mode,
+        };
+        if let Err(err) = settings::save(&self.settings_path, &settings) {
+            log::warn!("selection: 保存设置失败：{err}");
+        }
+    }
+
+    fn set_context_mode(&mut self, mode: ContextMode) {
+        if self.context_mode != mode {
+            self.context_mode = mode;
+            self.save_settings();
+        }
+        if let Some(active) = self.active.as_mut() {
+            active.context_mode = mode;
+            active.menu = None;
+            active.ask_error = None;
         }
     }
 
@@ -427,6 +506,8 @@ impl SelectionController {
                 if in_ui {
                     return;
                 }
+                self.flow_click = Some(Instant::now());
+                self.capture_ms = None;
                 self.schedule_capture(mouse.x, mouse.y);
             }
         }
@@ -440,7 +521,7 @@ impl SelectionController {
             return;
         };
         let seq = self.capture_seq;
-        capture::spawn_capture(seq, point, self.main_thread);
+        capture::spawn_capture(seq, point, self.context_mode, self.main_thread);
     }
 
     pub(crate) fn handle_worker(&mut self, event: SelectionWorkerEvent) {
@@ -457,45 +538,75 @@ impl SelectionController {
         }
         if let Some(action) = button.action() {
             self.start_action(action);
-        } else if matches!(button, ToolbarButton::Ask) {
-            self.open_ask();
         } else if matches!(button, ToolbarButton::Copy) {
             self.copy_selection();
         }
     }
 
-    pub(crate) fn handle_ask_submit(&mut self) -> Option<SelectionAskRequest> {
+    pub(crate) fn handle_ask_submit(&mut self, ai_busy: bool) -> Option<SelectionAskRequest> {
         if !self.enabled {
             return None;
         }
         let active = self.active.as_ref()?;
-        if !active.ask_open {
+        let action = match &active.mode {
+            Mode::Answer {
+                action,
+                streaming: false,
+            } => *action,
+            _ => return None,
+        };
+        let selection = active.text.clone()?;
+        if active.result_text.trim().is_empty() {
+            self.set_ask_error(Some("暂无可沿用的回答".to_string()));
             return None;
         }
-        let selection = active.text.clone()?;
         let question = self
             .ui
             .as_ref()
-            .and_then(|ui| ui.ask_text())
+            .and_then(|ui| ui.composer_text())
             .unwrap_or_default();
-        if let Err(message) = ask_prompt(&selection, &question) {
-            let message = match message.as_str() {
-                "问题过长" => "问题过长（上限 2000 字）".to_string(),
-                "选区过长" => "选区过长（上限 8000 字）".to_string(),
-                other => other.to_string(),
-            };
-            if let Some(active) = self.active.as_mut() {
-                active.ask_error = Some(message);
+        let request = SelectionRequest {
+            action,
+            selection,
+            context: active.effective_context(),
+            target: active.target,
+        };
+        let prompt = match build_user_prompt(&request) {
+            Ok(prompt) => prompt,
+            Err(message) => {
+                self.set_ask_error(Some(message));
+                return None;
             }
-            self.render();
+        };
+        let answer = display_answer(action, &active.result_text);
+        let handoff = match ask_handoff(&prompt, &answer, &question) {
+            Ok(handoff) => handoff,
+            Err(message) => {
+                self.set_ask_error(Some(message));
+                return None;
+            }
+        };
+        if ai_busy {
+            self.set_ask_error(Some("正在生成中，请先停止当前回复".to_string()));
             return None;
         }
         let request = SelectionAskRequest {
-            selection,
-            question: question.trim().to_string(),
+            prompt: handoff.prompt,
+            answer: handoff.answer,
+            question: handoff.question,
         };
+        self.set_ask_error(None);
         self.dismiss();
         Some(request)
+    }
+
+    fn set_ask_error(&mut self, message: Option<String>) {
+        if let Some(active) = self.active.as_mut() {
+            active.ask_error = message;
+        }
+        if self.active.is_some() {
+            self.render();
+        }
     }
 
     pub(crate) fn handle_result_click(&mut self, click: SelectionResultClick) {
@@ -505,16 +616,90 @@ impl SelectionController {
         match click {
             SelectionResultClick::Close => self.dismiss(),
             SelectionResultClick::Retry => {
-                if let Some(active) = self.active.as_ref() {
-                    if let Mode::Error { action, .. } = &active.mode {
-                        let action = *action;
-                        self.start_action(action);
+                if let Some(action) = self.active.as_ref().and_then(|active| {
+                    if matches!(active.mode, Mode::Error { .. } | Mode::Answer { .. }) {
+                        active.mode.action()
+                    } else {
+                        None
                     }
+                }) {
+                    self.start_action(action);
                 }
             }
             SelectionResultClick::OpenConfig => {
                 self.dismiss();
                 push_event(Event::OpenConfig);
+            }
+            SelectionResultClick::Copy => self.copy_result(),
+            SelectionResultClick::Stop => self.stop_result(),
+            SelectionResultClick::ToggleContextMenu => {
+                if let Some(active) = self.active.as_mut() {
+                    active.menu = if active.menu == Some(ResultMenu::Context) {
+                        None
+                    } else {
+                        Some(ResultMenu::Context)
+                    };
+                }
+                self.render();
+            }
+            SelectionResultClick::ToggleLanguageMenu => {
+                if let Some(active) = self.active.as_mut() {
+                    if active.mode.action() == Some(SelectionAction::Translate) {
+                        active.menu = if active.menu == Some(ResultMenu::Language) {
+                            None
+                        } else {
+                            Some(ResultMenu::Language)
+                        };
+                    }
+                }
+                self.render();
+            }
+            SelectionResultClick::CloseMenu => {
+                if let Some(active) = self.active.as_mut() {
+                    active.menu = None;
+                }
+                self.render();
+            }
+            SelectionResultClick::SetContext(mode) => {
+                self.set_context_mode(mode);
+                let refresh = mode == ContextMode::Smart
+                    && self
+                        .active
+                        .as_ref()
+                        .is_some_and(|active| !active.context.is_applied());
+                if refresh {
+                    let seq = self.capture_seq.wrapping_add(1);
+                    self.capture_seq = seq;
+                    self.context_refresh_seq = seq;
+                    if let Some(active) = self.active.as_mut() {
+                        if let Some(action) = active.mode.action() {
+                            active.mode = Mode::Busy { action };
+                            active.result_text.clear();
+                            active.menu = None;
+                            active.ask_error = None;
+                        }
+                        let point = POINT {
+                            x: (active.anchor.left + active.anchor.right) / 2,
+                            y: (active.anchor.top + active.anchor.bottom) / 2,
+                        };
+                        capture::spawn_capture(seq, point, ContextMode::Smart, self.main_thread);
+                    }
+                    self.render();
+                } else if let Some(action) =
+                    self.active.as_ref().and_then(|active| active.mode.action())
+                {
+                    self.start_action(action);
+                } else {
+                    self.render();
+                }
+            }
+            SelectionResultClick::SetTarget(target) => {
+                if let Some(active) = self.active.as_mut() {
+                    active.target = target;
+                    active.menu = None;
+                    active.ask_error = None;
+                }
+                self.start_action(SelectionAction::Translate);
             }
         }
     }
@@ -529,10 +714,23 @@ impl SelectionController {
             self.copy_until = None;
             restore_copy = true;
         }
+        if let Some(active) = self.active.as_mut() {
+            if active
+                .result_copy_until
+                .is_some_and(|until| Instant::now() >= until)
+            {
+                active.result_copy_until = None;
+                restore_copy = true;
+            }
+        }
+        let loading = self
+            .active
+            .as_ref()
+            .is_some_and(|active| matches!(active.mode, Mode::Busy { .. }));
         if let Some(ui) = self.ui.as_mut() {
             ui.tick();
         }
-        if restore_copy {
+        if restore_copy || loading {
             self.render();
         }
     }
@@ -591,26 +789,60 @@ impl SelectionController {
         if !self.enabled || seq != self.capture_seq {
             return;
         }
+        if self.context_refresh_seq == seq {
+            self.context_refresh_seq = 0;
+            let Some(active) = self.active.as_mut() else {
+                return;
+            };
+            if let CaptureOutcome::Captured(snapshot) = outcome {
+                if active.text.as_deref() == Some(snapshot.text.as_str()) {
+                    active.context = snapshot.context;
+                }
+            }
+            if let Some(action) = active.mode.action() {
+                self.start_action(action);
+            } else {
+                self.render();
+            }
+            return;
+        }
         match outcome {
             CaptureOutcome::Captured(snapshot) => {
-                self.begin_selection(Some(snapshot.text), snapshot.anchor, Mode::Normal);
+                self.capture_ms = self
+                    .flow_click
+                    .map(|clicked| clicked.elapsed().as_millis() as u64);
+                self.begin_selection(
+                    Some(snapshot.text),
+                    snapshot.anchor,
+                    snapshot.context,
+                    Mode::Normal,
+                );
             }
             CaptureOutcome::TooLong { anchor, .. } => {
-                self.begin_selection(None, anchor, Mode::TooLong);
+                self.begin_selection(None, anchor, ContextSnippet::default(), Mode::TooLong);
             }
             CaptureOutcome::Empty => {
+                self.flow_click = None;
                 log::debug!("selection: 未读取到选区文本");
             }
             CaptureOutcome::Failed(message) => {
+                self.flow_click = None;
                 log::warn!("selection: 读取选区失败：{message}");
             }
         }
     }
 
-    fn begin_selection(&mut self, text: Option<String>, anchor: Rect, mode: Mode) {
+    fn begin_selection(
+        &mut self,
+        text: Option<String>,
+        anchor: Rect,
+        context: ContextSnippet,
+        mode: Mode,
+    ) {
         self.cancel_ai();
         self.cancel_pending_capture();
         self.copy_until = None;
+        let target = TranslationTarget::default_for(text.as_deref().unwrap_or(""));
         let (work, dpi) = monitor_metrics(anchor);
         let toolbar = toolbar_rect(anchor, work, dpi);
         self.active = Some(ActiveSelection {
@@ -619,26 +851,43 @@ impl SelectionController {
             dpi,
             toolbar,
             text,
+            context,
+            context_mode: self.context_mode,
+            target,
             mode,
             result_text: String::new(),
-            ask_open: false,
+            menu: None,
             ask_error: None,
+            action_started: None,
+            result_copy_until: None,
         });
         self.ensure_ui_timer();
         self.render();
     }
 
     fn start_action(&mut self, action: SelectionAction) {
+        let click_ms = self
+            .flow_click
+            .map(|clicked| clicked.elapsed().as_millis() as u64);
+        let capture_ms = self.capture_ms;
         let Some(active) = self.active.as_mut() else {
             return;
         };
         let Some(text) = active.text.clone() else {
             return;
         };
+        let request = SelectionRequest {
+            action,
+            selection: text,
+            context: active.effective_context(),
+            target: active.target,
+        };
         active.mode = Mode::Busy { action };
         active.result_text.clear();
-        active.ask_open = false;
+        active.menu = None;
         active.ask_error = None;
+        active.action_started = Some(Instant::now());
+        active.result_copy_until = None;
         self.cancel_ai();
         self.copy_until = None;
         let seq = self.ai_seq;
@@ -646,7 +895,69 @@ impl SelectionController {
         self.cancel = Some(Arc::clone(&cancel));
         self.ensure_ui_timer();
         self.render();
-        ai::spawn(action, text, seq, cancel, self.main_thread);
+        ai::spawn(request, seq, cancel, click_ms, capture_ms, self.main_thread);
+    }
+
+    fn copy_result(&mut self) {
+        let Some(active) = self.active.as_ref() else {
+            return;
+        };
+        let Some(action) = active.mode.action() else {
+            return;
+        };
+        if active.result_text.trim().is_empty() {
+            return;
+        }
+        let text = display_answer(action, &active.result_text);
+        if text.is_empty() {
+            return;
+        }
+        match set_clipboard_text(self.ctrl_hwnd, &text) {
+            Ok(()) => {
+                if let Some(active) = self.active.as_mut() {
+                    active.result_copy_until = Some(Instant::now() + COPY_RESTORE);
+                    active.ask_error = None;
+                }
+                self.ensure_ui_timer();
+                self.render();
+            }
+            Err(message) => self.set_ask_error(Some(message)),
+        }
+    }
+
+    fn stop_result(&mut self) {
+        let Some(active) = self.active.as_ref() else {
+            return;
+        };
+        let streaming = matches!(
+            active.mode,
+            Mode::Busy { .. }
+                | Mode::Answer {
+                    streaming: true,
+                    ..
+                }
+        );
+        if !streaming {
+            return;
+        }
+        let action = active.mode.action().unwrap_or(SelectionAction::AiSearch);
+        self.cancel_ai();
+        self.cancel = None;
+        if let Some(active) = self.active.as_mut() {
+            active.menu = None;
+            if active.result_text.is_empty() {
+                active.mode = Mode::Error {
+                    action,
+                    message: "已停止生成".to_string(),
+                };
+            } else {
+                active.mode = Mode::Answer {
+                    action,
+                    streaming: false,
+                };
+            }
+        }
+        self.render();
     }
 
     fn copy_selection(&mut self) {
@@ -663,31 +974,14 @@ impl SelectionController {
                 self.cancel_ai();
                 if let Some(active) = self.active.as_mut() {
                     active.result_text.clear();
+                    active.menu = None;
+                    active.ask_error = None;
                     active.mode = Mode::CopyError { message };
                 }
                 self.copy_until = None;
                 self.render();
             }
         }
-    }
-
-    fn open_ask(&mut self) {
-        let Some(active) = self.active.as_mut() else {
-            return;
-        };
-        if active.text.is_none() {
-            return;
-        }
-        self.cancel_ai();
-        self.copy_until = None;
-        if let Some(active) = self.active.as_mut() {
-            active.ask_open = true;
-            active.ask_error = None;
-            active.mode = Mode::Normal;
-            active.result_text.clear();
-        }
-        self.ensure_ui_timer();
-        self.render();
     }
 
     fn on_delta(&mut self, seq: u64, delta: &str) {
@@ -703,6 +997,7 @@ impl SelectionController {
                 action,
                 streaming: true,
             };
+            active.ask_error = None;
         }
         if let Mode::Answer { streaming, .. } = &active.mode {
             if *streaming {
@@ -725,6 +1020,9 @@ impl SelectionController {
             return;
         };
         let action = active.mode.action().unwrap_or(SelectionAction::AiSearch);
+        active.menu = None;
+        active.ask_error = None;
+        active.action_started = None;
         match outcome {
             SelectionAiOutcome::Done => {
                 if active.result_text.is_empty() {
@@ -761,6 +1059,9 @@ impl SelectionController {
         self.cancel_pending_capture();
         self.stop_ui_timer();
         self.copy_until = None;
+        self.flow_click = None;
+        self.capture_ms = None;
+        self.context_refresh_seq = 0;
         self.active = None;
         if let Some(ui) = self.ui.as_mut() {
             ui.hide_all();
@@ -794,24 +1095,6 @@ impl SelectionController {
             }
             return;
         };
-        if active.ask_open {
-            let card_rect = result_rect(
-                active.anchor,
-                active.toolbar,
-                active.work,
-                active.dpi,
-                ASK_HEIGHT,
-            );
-            let dpi = active.dpi;
-            let preview = active.text.as_deref().map(preview_text).unwrap_or_default();
-            let error = active.ask_error.clone();
-            if let Some(ui) = self.ui.as_mut() {
-                ui.hide_toolbar();
-                ui.hide_result();
-                ui.show_ask(card_rect, dpi, &preview, error.as_deref());
-            }
-            return;
-        }
         let toolbar_mode = if self.copy_until.is_some() && active.text.is_some() {
             ToolbarMode::CopyDone
         } else {
@@ -828,7 +1111,7 @@ impl SelectionController {
                 active.toolbar,
                 active.work,
                 active.dpi,
-                card.height_logical(),
+                card_height_logical(card, active.dpi),
             )
         });
         let toolbar_rect = active.toolbar;
@@ -836,21 +1119,12 @@ impl SelectionController {
         let Some(ui) = self.ui.as_mut() else {
             return;
         };
-        ui.hide_ask();
         ui.show_toolbar(toolbar_rect, dpi, toolbar_mode);
         match (result_position, card) {
             (Some(rect), Some(card)) => ui.show_result(rect, dpi, card),
             _ => ui.hide_result(),
         }
     }
-}
-
-fn preview_text(text: &str) -> String {
-    let mut preview: String = text.chars().take(200).collect();
-    if text.chars().count() > 200 {
-        preview.push('…');
-    }
-    preview
 }
 
 impl Drop for SelectionController {
@@ -938,6 +1212,7 @@ mod tests {
                 right: 10,
                 bottom: 10,
             },
+            context: ContextSnippet::default(),
         };
         let capture = CaptureOutcome::Captured(snapshot);
         let event = SelectionWorkerEvent::Captured {

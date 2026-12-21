@@ -1,3 +1,4 @@
+//! Win32 基础封装：宽字符串、HINSTANCE、窗口类注册、错误弹窗与图标加载。
 use std::ptr;
 
 use windows::core::{Error, PCWSTR};

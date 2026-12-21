@@ -1,3 +1,4 @@
+//! 005 截图选区覆盖窗（GDI 自绘、离屏双缓冲）：手动框选、8 把手、标签、工具条与缩放预览。
 use std::cell::RefCell;
 
 use windows::core::PCWSTR;

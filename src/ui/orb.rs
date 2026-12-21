@@ -1,3 +1,4 @@
+//! 分层悬浮球（`UpdateLayeredWindow` 自绘，双气泡，64 逻辑 px，五态）。
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr;

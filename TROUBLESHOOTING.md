@@ -237,3 +237,15 @@
 - **验证追问卡不抢焦点**：在 guest 用 `powershell.exe`（或同一 MCP 会话）取 `GetForegroundWindow` + `GetWindowText` / `GetClassName`，实测打开卡片后仍为 `fg_class=Notepad`、`fg_title=*FloatLite jumps over the lazy dsele - Notepad`；不要只凭截图判断焦点。
 - **生成中发送 guard 的验证方式**：VM 上 toast 画面不易截到；用日志联合证明——先让面板流式生成长回复，再从记事本追问并发送，应只出现 `selection: ask dispatched` 而没有 `ipc: Ai(Ask ...)`，原会话继续流式、`history` 目录无新增 ask 会话（另有第三个文件是原会话续写，不是新会话）。日志关键词检索选用选区/问题短串（如 `这句话|请再简短|选中的这段`），确认命中 0。
 - **guest 进程与内存过滤**：`Stop-Process` 后 guest 仍可见其他 `msedgewebview2` 进程，属于 Windows Widgets / SearchHost；统计/确认退出时按命令行 `--webview-exe-name=floatlite` 过滤，不能只看进程名。面板首次打开在 VM 约 8 s（release，含子进程启动/WebView2 初始化），后续会快一些。
+
+## 2026-12-21 · 006c VM 验收排障记录（层窗口几何 / 菜单与 EDIT / 启动超时 / 输入与截帧）
+
+- **分层窗口阴影边距导致工具条错位 / 点击无响应**：`FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2` 的 ULW 位图包含透明阴影边距（`TOOLBAR_SHADOW_MARGIN=(24,54,24,36)`、`RESULT_SHADOW_MARGIN=(40,32,40,52)`，96 DPI 不缩放）。窗口客户区坐标 = 可见 body 坐标 + margin；`UpdateLayeredWindow` 必须用扩展后的外层矩形定位，鼠标命中须用 `hit_button(x-ml, y-mt)` / 布局内 `Layout::hit` 换算。定位或命中少了 margin 会出现内容压字、点按钮无反应。
+- **chip / 语言菜单被 footer 输入框遮住或命中被截**：footer 的 EDIT 是独立子窗口，画在分层窗口之上，`draw_menu` 画在分层表面也盖不住它；菜单打开时必须在 `sync_edit` 里 `hide_edit_window()`，关闭后恢复。`Layout::hit` 中菜单项 / 菜单空白必须先于 chip / 语言行检查，否则与语言行重叠的菜单项会命中 `Lang` 而打不开 / 选不中。
+- **标题被省略号截断**：结果卡 header 的标题绘制宽度原先按估算宽精确相等，中文两字即变「翻…」；`compute_layout` 给标题 natural 宽留余量（+16）。
+- **VM 升级 WebView2 152 → 159 后面板稳定 10 s 启动超时**：Windows Update 期间及其后 `--panel` 冷启动 `child initialized` 7.7–19 s（shell 拉起可达 15–17 s），原 `STARTUP_TIMEOUT=10 s` 会把已加载到 9.8 s 的面板判失败。设 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指旧版或 `WEBVIEW2_USER_DATA_FOLDER` 指新目录仍慢，排除 profile 损坏；`Add-MpPreference -ExclusionPath C:\FloatLiteTest` 只偶有改善。已放宽为 30 s（D030）；不要只因单次慢启动再改更短。
+- **失败兜底态下追问 / 去配置静默丢失**：面板启动超时或 child 退出后 `fail_open` 保留 `open=true`、`host=None`；原先 `open_panel` 开头 `if self.open { return; }` 挡住重开，`begin_ask` / `open_config_panel` 无 host 便直接返回，卡片关闭却无面板 / 无日志。修复见 D030（`open && host.is_none()` 时重建子进程）。复现：杀掉 panel child 或让启动超时，再触发底部追问。
+- **`SendKeys` 直接键入 WebView2 输入框无效**：guest PowerShell 的 `[System.Windows.Forms.SendKeys]::SendWait("text")` 对 WebView2 composer 不生效（placeholder 仍在）；改为点击输入框 → `Set-Clipboard` → `SendWait("^v")` → `SendWait("{ENTER}")` 成功。原生 footer EDIT 子窗口可直接用 `SendKeys` 粘贴 / 回车（需先点击聚焦）。
+- **记事本拖选**：新版记事本的 Windows-MCP `Move({drag:true})` 拖选无效（状态栏仍行1列1）；guest 用 `SetCursorPos` + `mouse_event(2/4)` 拖选可靠，终点必须落在文本区（多行长文要落在文本区中间，如 y=1100）。双击选词用两次 `mouse_event(2/4)` 短间隔。
+- **Loading / 流式截帧**：真实模型 1–2 s 返回，300 ms 间隔的 `CopyFromScreen` 连续截帧通常只抓到流式末帧或完成帧；用主机慢 SSE mock（`/slow/` 10 s 后发片、`/stream/` 0.6 s 后 40 片 × 0.45 s）配日志 `headers_ms` / `first_content_ms` 验证骨架、「正在思考… 已用时 Ns」、≥8 s 脚注和停止。`CopyFromScreen` 存本地再 `Invoke-WebRequest -Method Post -InFile` 上传不会阻塞 UI 线程，但 Python 上传请求本身有延迟，需单独处理。
+- **VM 慢机时 WU 占 CPU**：`TiWorker.exe` 安装累积更新时持续占单核、WebView2 初始化等 IO/CPU 更慢；验收面板启动前先看 guest CPU / TiWorker 是否结束，不要把这个波动当产品回归。

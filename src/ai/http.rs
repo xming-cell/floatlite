@@ -1,3 +1,4 @@
+//! WinHTTP 流式请求：响应头/错误分类/超时；SSE 解码交给 `ai::sse`。
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
