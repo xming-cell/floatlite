@@ -489,4 +489,9 @@
   - 实机截图：`docs/shots/006c-0022-toolbar-fixed.png`（3×）、`006c-0022-result-fixed.png`（1.5×）、`006c-0022-header-fixed.png`（2.2×）；正文不裁切、灰阶 AA、图标平滑、caret 融合；窗口/命中区尺寸不变。
 - 门禁：完整 `scripts/check.ps1 -SkipInstall` → 134 tests passed，release 23.96 s，`CHECK OK`；临时插桩与临时 bench 已删除。
 - 环境：VM 桥接经 guest 第二地址 `192.168.196.220/24` 恢复（主机 WLAN `192.168.196.103/24`，旧 `10.169.*` 不可达）；guest 防火墙放行 FL196/FLicmp196；`DEV.md` §7 与 `C:\Users\31484\.dsh\profiles\desktop\cordis.patch.yml` windows-vm-mcp 已同步新地址。VM Windows Update 弹窗「我们为你准备了一个更新」曾抢焦点，已点「别的时间」推迟。
-- 遗留：ISSUE-0022/0023 待用户复测确认；下一片 006d（朗读与换声音，开工重写 `SPEC.md`）。
+- 遗留：下一片 006d（朗读与换声音，开工重写 `SPEC.md`）。
+
+## 2026-12-21 · ISSUE-0022 / ISSUE-0023 关闭与结果卡换行反馈
+
+- 结果：用户自行复测确认 ISSUE-0022（工具条/结果卡视觉）与 ISSUE-0023（结果卡重绘卡顿）已解决；按约定删除两个 issue 文件、从 `docs/issues/README.md` 索引移除，并同步 `AGENTS.md` 台账与测试数（134）。
+- 新反馈：用户发来结果卡截图，指出小卡片中文字分行/右侧截断仍有问题；已与用户确认现象为“长句右侧被裁切、换行断点错”，新建 `ISSUE-0024`（open，证据 `docs/shots/006c-0024-wrap-clipped.png`）。用户要求本轮不修代码，留待后续处理（对话已较长）。

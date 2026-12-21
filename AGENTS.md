@@ -57,7 +57,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–006c（tag `slice-001` … `slice-006c`），133 个单元测试，完整 `check.ps1` → `CHECK OK`。
+- 已完成切片 001–006c（tag `slice-001` … `slice-006c`），134 个单元测试，完整 `check.ps1` → `CHECK OK`。
 - 下一片：006d（朗读与换声音），范围见 `SLICES.md`；开工时先把 `SPEC.md` 重写为 006d 一页纸（当前仍是 006c 已完成记录）。`SPEC.md` 末尾的 006c 验收记录与 `LOG.md` 保留为历史。
-- 问题台账：open：`ISSUE-0001`（打开面板内存以 WebView2 为主）、`ISSUE-0022`（006c 工具条视觉不自然：已修复，VM release 截图见 `docs/shots/006c-0022-*-fixed.png`，待用户确认）、`ISSUE-0023`（006c 结果卡重绘卡顿：已修复，VM 复测鼠标 stream p95 36 ms / 主线程 p95 8.45 ms，待用户复测）；其余 deferred 见 `docs/issues/`（ISSUE-0018 待 006d；ISSUE-0021 中 006c 工具条 / 结果卡视觉以 0022 跟进，005 框选覆盖层与原生快窗仍 deferred）。
+- 问题台账：open：`ISSUE-0001`（打开面板内存以 WebView2 为主）、`ISSUE-0024`（006c 结果卡正文/结论框长句右侧被裁切、换行错位；用户要求暂不修，证据 `docs/shots/006c-0024-wrap-clipped.png`）；其余 deferred 见 `docs/issues/`（ISSUE-0018 待 006d；ISSUE-0021 保留 005 框选覆盖层与原生快窗）。ISSUE-0022/0023 已修复并经用户 2026-12-21 复测通过，已关闭删除（记录见 `LOG.md`、`docs/shots/006c-0022-*-fixed.png`）。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。
