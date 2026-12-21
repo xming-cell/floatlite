@@ -38,3 +38,4 @@
 - 2026-12-19：006b 追问卡按同一套 GDI 视觉实现，未做视觉打磨，归入本项。
 - 2026-12-19：用户要求按豆包重做划词工具条与结果小卡；D029 拆为 006c（工具条 v2 / 结果卡 v2，移除旧追问卡）与 006d（朗读按钮/声音菜单）；设计稿 `frontend/design/screens/selection-v2.html`。本项中 006a/006b 的工具条、结果窗、追问卡部分将在 006c 按新视觉验收；005 框选覆盖层与原生快窗视觉仍未动，继续 deferred。
 - 2026-12-21：006c 完成（tag `slice-006c`，D030）：工具条 4 按钮 + 结果卡 v2（含底部追问）已按 `selection-v2.html` 实现并在 VM release 验收，证据 `docs/shots/006c-{toolbar,toolbar-context,translate-dict,summary,ai-search,loading,streaming,fail,unconfigured,panel-ask,busy,...}.png`；旧 `FloatLiteSelectionAsk` 追问卡已删除。用户确认新视觉后本项中 006a/006b 部分可视为关闭；005 框选覆盖层与原生快窗视觉仍未改，继续保持 deferred（006d 只加朗读按钮/声音菜单，不另做视觉重做）。
+  - 2026-12-21：用户复测 006c 后反馈工具条“还是看起来不自然”（m02864 图1）；具体渲染问题（文字 ClearType 彩边、图标/GDI 线锯齿、箭头接缝等）另建 `ISSUE-0022`（open）。本项继续保留 005 框选覆盖层与原生快窗的 deferred；006c 工具条/结果卡视觉以 0022 为准跟进。

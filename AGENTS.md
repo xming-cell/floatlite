@@ -59,5 +59,5 @@ cargo run -- --devtools
 
 - 已完成切片 001–006c（tag `slice-001` … `slice-006c`），133 个单元测试，完整 `check.ps1` → `CHECK OK`。
 - 下一片：006d（朗读与换声音），范围见 `SLICES.md`；开工时先把 `SPEC.md` 重写为 006d 一页纸（当前仍是 006c 已完成记录）。`SPEC.md` 末尾的 006c 验收记录与 `LOG.md` 保留为历史。
-- 问题台账：`ISSUE-0001` open（打开面板内存以 WebView2 为主）；其余 deferred 见 `docs/issues/`（ISSUE-0018 待 006d；ISSUE-0021 中 006c 工具条 / 结果卡已完成，005 框选覆盖层与原生快窗仍 deferred）。
+- 问题台账：open：`ISSUE-0001`（打开面板内存以 WebView2 为主）、`ISSUE-0022`（006c 工具条视觉仍不自然，用户 2026-12-21 反馈）、`ISSUE-0023`（006c 结果卡重绘卡顿：流式生成/悬停 header 图标）；其余 deferred 见 `docs/issues/`（ISSUE-0018 待 006d；ISSUE-0021 中 006c 工具条 / 结果卡视觉以 0022 跟进，005 框选覆盖层与原生快窗仍 deferred）。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。
