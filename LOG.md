@@ -503,7 +503,7 @@
 - 门禁：完整 `scripts/check.ps1` 退出 0 → 136 passed、release 52.85 s、`CHECK OK`。
 - VM release 实测（2026-12-21，2258×1360@96 DPI，真实配置）：记事本 3 行 210 字选区（含 `25–40 ms`、`86%`、`Windows 11 VM`、`CPU / UI / CF / VM`）→ 总结结果卡 5 条要点 + 结论框，全部在内容宽内换行、右侧无裁切；截图 `docs/shots/006c-0024-wrap-fixed.png`（全屏）与 `006c-0024-wrap-fixed-card.png`（卡片裁剪）。
 - 排障：① Windows-MCP `Click` 点工具条按钮未触发（坐标落在按钮右缘 / 间隙），用 guest 端 `SetProcessDPIAware` + `SetCursorPos` + `mouse_event(2/4)`（`C:\FloatLiteTest\vmclick.ps1`）在总结按钮中心 (745,241) 成功；② 主机 WLAN 地址从 `192.168.196.103` 变为 `10.169.146.124`，guest 系统代理仍指向旧地址导致 AI 请求超时，更新 guest `HKCU\...\Internet Settings` 的 `ProxyServer` / `ProxyOverride` 后重试成功（真实 API headers 1228 ms / total 约 2.2 s）；③ guest 截图用 `vmctl.ps1 shot -Local` 取全分辨率（Windows-MCP Screenshot 预览为 1693×1020）。
-- 遗留：等待用户复测确认后删除 `docs/issues/0024-selection-result-text-wrap.md` 与索引项；下一片 006d。
+- 关闭：2026-12-21 用户指示删除已完成问题后删除 `docs/issues/0024-selection-result-text-wrap.md` 与索引项；下一片 006d。
 ## 2026-12-21 · 006d · 朗读与换声音
 
 - 用时：2026-12-21（同日完成，跨多轮会话；含 VM HDAudio 声卡修复、guest 本地 mock 卡实测与清理）。
@@ -531,4 +531,4 @@
   3. guest 上 `Get-Process msedgewebview2` 会看到系统 Widgets/SearchHost 的进程；以 `mem.ps1` 的进程树/`--webview-exe-name=floatlite` 为准。
   4. 无系统声音（NoVoices）在 VM 有声环境无法自然构造，用单测 + 空列表代码路径覆盖；不为验收卸载宿主声音驱动。
   5. `tts: start` 对自动/手动有效声音统一写 `mode=selected`，仅回退写 `mode=fallback`（与 SPEC 早期“可带 auto/fallback”字面略有差异，行为一致）。
-- 遗留：ISSUE-0018 已删除；ISSUE-0024 仍待用户复测确认；007 联网搜索、008 工具调用待开；高 DPI 与无系统声音硬件移除未实测。
+- 遗留：ISSUE-0018 已删除；ISSUE-0024 已按用户 2026-12-21 指示删除；007 联网搜索、008 工具调用待开；高 DPI 与无系统声音硬件移除未实测。
