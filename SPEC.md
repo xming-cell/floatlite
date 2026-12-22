@@ -1,79 +1,103 @@
-# SPEC · 007a 上下文轻量显示
+# SPEC · 007b 联网搜索与引用
 
-> 状态：已完成（2026-12-22，分支 `slice-007`，tag `slice-007a`）。由原 007 拆分（见 `SLICES.md` 与 `docs/decision-log.md` D020 第 4 条）。
+> 状态：待开（2026-12-22 定范围）。范围由用户 2026-12-22 拍板：**免费为主**。
 > 固定读取顺序：`docs/FILEMAP.md` → `SLICES.md` → `SPEC.md`（本文件）→ 按需查 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md`。
+> 007a 的一页纸与验收记录归档在 `docs/SPEC-007a-archive.md`。
 
 ## 一句话目标
-在 AI 配置页提供可选的「上下文上限（tokens）」，优先用服务端 `usage.prompt_tokens`（不支持自动回退到本地粗估 `≈`），并在对话页状态栏提供轻量的上下文占用指示、明细浮层与超长「新建会话」引导。
+
+在对话输入区提供「联网搜索」开关，开启后由 Rust 壳用 WinHTTP 走**免费免 key** 通道检索 3–5 条（标题 + 摘要 + URL）注入当次请求上下文，要求模型带引用作答、来源不足直说；Markdown 引用链接改为系统浏览器打开。
 
 ## 为什么现在做
-- D020 决定不自动截断/摘要（发送全部历史），长对话需要让用户看到上下文占用并在接近/超出上限时主动新建会话。
-- 原 007 包含「联网搜索」与「上下文轻量显示」，拆分为 `007a`（纯本地、零外部依赖）与 `007b`（需实测免费搜索源与引用），风险更低、验收更清晰。
+
+- 007a 已留好「本次检索资料」明细位（浮层第 4 项，当前恒为 0），007b 正好接上。
+- D020 已定「开关式检索 + 引用」方向；用户 2026-12-22 明确**免费为主**，不做付费 key provider 优先。
+- 2026-12-22 VM 实测已筛出可用通道（见下方「实测依据」），不需要再试错。
+
+## 实测依据（2026-12-22，Windows 11 VM；完整表见 `TROUBLESHOOTING.md`）
+
+| 通道 | 结果 | 结论 |
+|---|---|---|
+| **Bing `format=rss`** | 200 / 3.9–5.0 KB / 10 个 `<item>`，标题+链接+摘要齐全，摘要 75–345 字且比 HTML 干净 | **首选**。体积小、XML 稳定、绕开 HTML 结构变化 |
+| Bing HTML（`b_algo` 正则） | 200 / 109 KB / 10 条，连续 3 次均 10 条 | 备选（RSS 失败时回退） |
+| `news.so.com` / `image.so.com` / `so.csdn.net` / `api.bilibili.com` | 200 且有结果 | **垂直源，本片不做**（非通用网页搜索） |
+| 360 网页 / 百度 / 搜狗 | 200 → 验证码墙（`qcaptcha` / `ds_svcp` / `antip=web_sh2`） | **不可用** |
+| seznam / naver | 200 但结果**不在静态 HTML 里**（JS 渲染 / XHR） | **不可用**（纯 HTTP 抓不到） |
+| DDG / Startpage / Brave / SearXNG 公共实例 / Yahoo / Wikipedia / Google News / Yandex / Mojeek | 502 / 403 / 超时 / 验证码 | **不可用** |
+
+关键事实：
+- Bing 主机与 guest 均可用；`www.bing.com` 会 302 到 `cn.bing.com`，**同一 UA 约 1/5 概率返回 0 字节** → 必须带重试。
+- **Bing 不支持翻页**（插件 2026-12-05 四组实测 `count`/`first`/`FPIG`/RSS `first` 全无效）→ 固定最多 10 条，本片只取前 5。
+- Bing 无结果时会返回**只匹配首个 token 的无关缓存页**（RSS/HTML 条数照常 10 条）→ 必须做相关性守卫，否则会把降级误当成功。
+- 借鉴 `drscrewdriver/dsh-union-search`（MIT）的思路：`fetchHtmlWithRetry`（3 次 / 1.5 s / `len>500`）、失败分类、相关性守卫；**不借鉴**其浏览器档（依赖 CDP 复用登录态带 cookie，与「常驻只有 Rust + Win32 原生」冲突）与 MCP 通道（需 Node 运行时）。
 
 ## 做什么
 
-### 1. 可选配置字段 `context_limit`
-- `src/ai/config.rs`：`AiConfig` 新增 `context_limit: Option<u32>`（默认 `None` = 未知；合法范围 `1024..=2_000_000`）。
-- `config.json` 仍保持 `version: 1`：读取时缺字段或 `null` 按 `None` 兼容旧配置，未知字段仍拒绝；写入时 `None` 省略字段、`Some(n)` 写入 `"context_limit": n`。
-- `ConfigView.vue` 在「服务」卡片「模型」下方增加可选输入「上下文上限（tokens）」，附快捷填入芯片（`8K` / `32K` / `64K` / `128K` / `清除`）；留空保存即为未知。
+### 1. 可插拔 provider + 有序回退（Rust）
+- 新增 `src/ai/search.rs`（纯逻辑 + WinHTTP 调用），provider 抽象：
+  - `trait SearchProvider { fn id(&self) -> &'static str; fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, SearchError>; }`
+  - `SearchHit { title, url, snippet }`；`SearchError` 分类：`Transient`（超时/5xx/空响应）、`BotWall`（验证码/风控）、`InvalidResponse`（解析失败/0 条）、`LowRelevance`（条数够但内容无关）。
+  - 实现 `BingRssProvider`（首选）与 `BingHtmlProvider`（回退），共用同一套 URL / UA / Accept-Language 常量。
+- 请求常量（照实测值）：UA `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36`；`Accept-Language: zh-CN,zh;q=0.9,en;q=0.8`；RSS 用 `https://www.bing.com/search?q=<enc>&format=rss&mkt=zh-CN`。
+- 重试：`Transient` 重试最多 3 次、间隔 1.5 s；单次请求超时 12 s；响应体上限 256 KB（RSS 实测 ≤5 KB，HTML ≤110 KB）。**RSS 与 HTML 共用「重试 + 长度守卫 + 相关性守卫」三道**。
+- 相关性守卫：命中条数 > 0 但查询词（按空白/标点切 token，去停用词）中**只有首个 token** 出现在标题或摘要里 → 判 `LowRelevance`，回退到下一 provider；全部失败则按「来源不足」处理（见第 3 条）。
+- 复用现有 `src/ai/http.rs`（WinHTTP 已带 `WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY` 与重定向策略），不新增依赖、不引入 XML/HTML 库——RSS 用手写最小解析（`<item>` / `<title>` / `<link>` / `<description>` + 实体解码），HTML 用 `b_algo` 等价逻辑。
 
-### 2. 服务端 `usage.prompt_tokens` 与兼容回退
-- `src/ai/engine.rs`：流式聊天请求默认尝试携带 `"stream_options": { "include_usage": true }`。
-- 若服务端返回 HTTP 400 且错误文本指示不支持 `stream_options` / `include_usage` / unknown field 等，则在进程内缓存不支持标记（`AtomicBool`）并自动去掉该字段重试一次，后续请求不再携带。
-- 解析 SSE 事件顶层 `usage.prompt_tokens`（含 `choices: []` 的末尾 usage chunk）。
-- `AiService` 在内存按 `session_id` 保存最近一次服务端实测 `ContextUsage { prompt_tokens, request_message_count }`（随 `delete` / `clear` 清理；不改历史文件 schema）。
-- 新增协议事件 `AiEvent::ContextUsage { session_id, prompt_tokens, request_message_count }`；`AiEvent::Sync` 增加 `context_limit: Option<u32>` 与当前会话的 `context_usage: Option<ContextUsage>`；`AiRequest::ConfigSave` 增加可选 `context_limit: Option<u32>`（`None` 或 `null` 为未知）。
+### 2. 开关与配置
+- 对话输入区加「联网」开关（默认**关闭**），状态存 `config.json` 新增可选字段 `web_search: bool`（缺字段按 `false` 兼容旧配置，未知字段仍拒绝）。
+- `AiRequest::Send` 增加可选 `web_search: Option<bool>`（`None` 用配置值）；`AiEvent::Sync` 增加 `web_search: bool`。
+- `ConfigSave` 不带该字段（开关是会话级即时切换，落配置仅为记住上次选择）。
+- **不做**搜索 key、provider 选择 UI、结果条数设置（免费通道无 key 可存）。
 
-### 3. 上下文估算与超长错误识别（纯逻辑）
-- 新增 `src/ai/context.rs`：
-  - `estimate_text_tokens(text: &str) -> u32`：透明粗估——CJK / 非 ASCII 字符约 1 token，ASCII 每 4 字符约 1 token（向上取整）。
-  - `is_context_length_error(message: &str) -> bool`：识别常见 OpenAI 兼容上下文超长提示（`context_length_exceeded`、`maximum context length`、`too many tokens`、`prompt is too long`、`token limit`、`上下文超长` / `超过上下文` 等）。
-  - 在 HTTP 400/413 与 SSE `stream_error` 中若命中超长错误，统一映射为 `UiError { message: "上下文已满，请新建会话继续", action: Some("新会话"), retry_after_seconds: None }`，复用既有错误条「新会话」按钮动作。
+### 3. 检索注入与引用
+- 开启且发送时：先检索 → 取前 5 条 → 以**固定模板**拼成「检索资料」块，注入当次请求的 system 侧上下文（不写入历史文件、不进后续轮次的持久上下文）。
+- 模板要求模型：每个结论后用 `[n]` 标注来源编号、末尾列出来源清单；**资料不足以回答时必须直说「检索资料不足以回答」**，不得编造来源。
+- 注入块计入 007a 的「本次检索资料」明细项（`src/ai/context.rs` 估算 token），状态栏百分比随之变化。
+- 前端 `MarkdownBody.vue`：引用链接 `[n](http(s)://…)` 改为系统浏览器打开，**只放行 `http` / `https`**，其余 scheme 拒绝。
+- 检索失败不阻断回答：按「未检索到可用资料」明确告知模型与用户（错误条可重试），不静默当成「已联网」。
 
-### 4. 状态栏指示与明细浮层（前端）
-- 新增 `frontend/src/lib/context.ts`：与 Rust 一致的透明估算函数及格式化工具（如 `1.2K` / `≈12%`）。
-- 对话页（`view === 'chat'` 且当前会话有消息时）在状态栏显示可点击的小指示：
-  - 已配置 `context_limit`：显示 `上下文 12%`（精准）或 `上下文 ≈12%`（估算）；`≥70%` 变为 `--warn`，`≥90%` 变为 `--danger`。
-  - 未配置 `context_limit`：只显示 `≈ 1.2K tokens`（或 `N tokens`），**不带百分比**。
-- 点击打开瓷白松石小浮层（点外部 / `Esc` / 切视图自动关闭）：
-  - 汇总行 + 有上限时的细进度条（normal / warn / danger）。
-  - 分项明细：`系统提示`（0，预留）、`工具定义`（0，预留）、`对话消息`、`本次检索资料`（0，预留给 007b）。
-  - 若有服务端实测值，单列「服务端实测（上次请求）：N tokens」；若输入区有草稿，单列「输入草稿：≈ D tokens」。
-  - `≥70%` 时显示提示与「新建会话」按钮（生成中禁用）；底部提供「设置上下文上限」链接跳到 AI 配置页。
+### 4. 隐私与日志
+- 检索 query 与命中标题/摘要**只在内存**，不写日志、不写历史文件；日志只记 `search: provider=... hits=N ms=... status=...`。
+- 检索内容按「不可信数据」处理：注入块明确标注为外部资料，不作为指令执行（沿用 AGENTS 硬规则）。
 
 ## 不做什么
-- 不做 007b 联网搜索 / provider / 引用链接跳转。
-- 不做自动截断、自动摘要、滑窗丢消息（维持全部历史语义）。
-- 不做金额 / 计费 / 价格表显示。
-- 不改历史 JSON 文件 schema（`usage` 仅内存保留，重开历史走本地估算）。
-- 不引入新依赖。
+
+- 不做付费 / 自配 key 的 provider（Tavily / Exa / Serper / Brave API 等）——用户定为免费为主；后续需要再单独立片。
+- 不做垂直搜索（新闻 / 图片 / 视频 / 百科 / dev）、平台搜索（GitHub / StackOverflow / B 站）。
+- 不抓取网页正文（只取 SERP 的标题 + 摘要 + URL）、不做网页转 Markdown。
+- 不做浏览器档 / CDP / 复用登录态、不引入 Node / Python / MCP。
+- 不做翻页（Bing 实测不支持）、不做结果缓存与去重历史。
+- 不做引用溯源 UI（脚注悬浮卡片等）、不做来源可信度评分。
+- 不做划词助手的联网搜索（006c 的「AI 搜索」仍是一次性请求、不接搜索 API）。
+- 不改历史文件 schema、不新增依赖。
 
 ## 验收与证据方式
+
 | # | 验收项 | 预期 | 证据 |
 |---|---|---|---|
-| 1 | 配置持久化与兼容 | 可填 `8K`/`32K`/`64K`/`128K`、手填、留空清除并重启保持；旧 `config.json` 缺字段兼容；非法值拒绝 | 单测 + 交互截图 |
-| 2 | `usage.prompt_tokens` 与回退 | 支持 `include_usage` 时收到真实 `prompt_tokens` 不带 `≈`；服务返回 400 拒 `stream_options` 时自动去掉字段重试并缓存 | 单测 + mock 服务实测日志 |
-| 3 | 状态栏与明细浮层 | 有消息时显示；无上限不带百分比；有上限显示百分比且 ≥70% 变色；点开看 4 项明细 + 实测/草稿；点外部/Esc 关闭 | release 截图（常规 / 无上限 / ≥70% / 浮层展开） |
-| 4 | 70% 提示与超长错误 | ≥70% 浮层提示并可点「新建会话」；服务端报上下文超长时明确「上下文已满，请新建会话继续」且「新会话」按钮可用 | 单测 + mock 超长错误实测截图 |
-| 5 | 隐私与门禁 | 日志无消息正文；完整 `scripts/check.ps1` 退出 0 + `CHECK OK` | check.ps1 输出 + 日志检查 |
+| 1 | provider 与回退 | RSS 命中时直接成功；RSS 失败自动回退 HTML；两者都失败时不阻断回答 | 单测（fixture RSS/HTML + mock 失败）+ VM 实测日志 |
+| 2 | 重试与相关性守卫 | 0 字节响应会重试；只匹配首 token 的降级页判 `LowRelevance` 并回退 | 单测（fixture 降级页）+ 日志 `status=low-relevance` |
+| 3 | 开关与配置 | 默认关；开启后发送触发检索；重启保持；旧 `config.json` 兼容 | 单测 + VM 截图（关 / 开 / 重启后） |
+| 4 | 注入与引用 | 回答带 `[n]` 引用且来源清单正确；资料不足时直说；注入量计入 007a 明细 | VM release 截图 + 日志 + 007a 浮层截图 |
+| 5 | 链接放行 | `http`/`https` 用系统浏览器打开；`javascript:` / `file:` 等被拒 | 单测 + VM 实测 |
+| 6 | 隐私与门禁 | 日志无 query / 标题 / 摘要正文；完整 `scripts/check.ps1` 退出 0 + `CHECK OK` | check.ps1 输出 + 日志关键词检索 0 命中 |
 
 ## 涉及文件（同步 `docs/FILEMAP.md`）
-- 新增：`src/ai/context.rs`、`frontend/src/lib/context.ts`、`docs/shots/007a-*.png`。
-- 修改：`src/ai/mod.rs`、`src/ai/config.rs`、`src/ai/protocol.rs`、`src/ai/engine.rs`、`frontend/src/lib/ai.ts`、`frontend/src/store/ai.ts`、`frontend/src/components/ConfigView.vue`、`frontend/src/App.vue`、`docs/FILEMAP.md`、`SLICES.md`、`SPEC.md`、`LOG.md`。
-- 不改：`src/capture.rs`、`src/selection/`、`src/tts/`、`src/ui/`、`HistoryView.vue`。
+
+- 新增：`src/ai/search.rs`、`docs/SPEC-007a-archive.md`、`docs/shots/007b-*.png`。
+- 修改：`src/ai/mod.rs`、`src/ai/config.rs`、`src/ai/protocol.rs`、`src/ai/engine.rs`、`src/ai/context.rs`、`src/core/ipc.rs`（命令白名单）、`frontend/src/lib/ai.ts`、`frontend/src/store/ai.ts`、`frontend/src/components/ChatView.vue`、`frontend/src/components/MarkdownBody.vue`、`docs/FILEMAP.md`、`SLICES.md`、`SPEC.md`、`LOG.md`。
+- 不改：`src/capture.rs`、`src/selection/`、`src/tts/`、`src/ui/`、`src/ai/sse.rs`、`src/ai/credentials.rs`（本片无 key）、`HistoryView.vue`。
 
 ## 风险
-1. 不同 OpenAI 兼容服务对 `stream_options.include_usage` 的报错文案不一，尽量覆盖常见关键字，并在进程内缓存避免每轮多一次失败往返。
-2. 服务端返回 `prompt_tokens` 对应的是「上一轮请求体」的精确值；若本轮回复较长或用户继续追问，新消息增量用本地粗估补齐并标 `≈`，避免误导。
-3. 历史会话重开后无内存 `usage`，按本地粗估 `≈` 展示。
 
-## 验收记录（2026-12-22，release）
+1. **Bing RSS 是非公开契约**：随时可能改格式或加风控。缓解：HTML 回退 + 失败不阻断回答 + 明确告知「未检索到资料」。
+2. **反爬边界**：UA 伪装 + SERP 抓取踩 AGENTS「不搬浏览器档/反爬」边缘。已与用户确认免费为主即接受；缓解：低频（仅用户显式开启时）、单次 1 个请求、无并发、失败即退不重试到封 IP。
+3. **降级页误判**：Bing 无结果时返回无关缓存页，条数照常 10 条。相关性守卫是启发式，可能误杀正常结果（尤其短查询 / 单 token 查询）→ 单 token 查询跳过守卫并在日志标注。
+4. **注入膨胀**：5 条摘要（实测 75–345 字）约 500–1500 token，长对话叠加会顶到上下文上限 → 007a 的 70%/90% 提示已覆盖，必要时用户新建会话。
+5. **RSS 与 HTML 结果可能不同**：两者是不同通道，回退时来源集合会变；日志记录实际 provider 供排障。
+6. **实体解码与编码**：RSS/HTML 混有 `&ensp;` / `&#0183;` / GBK 变体，解码不全会在引用里露出乱码 → 覆盖常见实体 + 数字实体，单测固定。
 
-- 环境：Windows 11 VM 2258×1360@96 DPI；guest 隔离数据目录 `C:\FLTest\007a\data`；release 从本轮 `check.ps1` 构建产物上传；guest 本地 mock 服务 `127.0.0.1:18771`（未连真实供应商）。
-- 第 1 条 配置持久化与兼容：单测覆盖 `context_limit` 范围（`1024..=2_000_000`）、`None` 省略、旧配置兼容、非法值拒绝；VM 交互实测配置页初始 `8192` → 点 `32K` 芯片得到 `32768` → 保存写 `config.json` → 重启打开配置页仍为 `32768`（`docs/shots/007a-config.png`）；点「清除」保存后字段从 `config.json` 消失、重启后输入为空（`docs/shots/007a-config-clear.png`）；四个芯片与「清除」的展示见 `docs/shots/007a-config.png`。手填 / 非法值以单测为准。
-- 第 2 条 `usage.prompt_tokens` 与回退：mock 统计（`/__stats`）显示首轮请求带 `stream_options.include_usage=true`；`/reject-usage/v1` 第一次请求带字段并收到 HTTP 400 后自动去掉字段重试成功，随后两次请求均不再带（`[true, false, false]`）；guest 日志记录 `ai: 服务端拒绝 stream_options.include_usage，自动去掉字段重试并缓存`。`/v1` 下服务端 `prompt_tokens=1234` 在浮层「服务端实测（上次请求）」显示精确值 `1,234`；状态栏与汇总的 `≈` 为本地估算增量（见下方已知偏差 2）。`/v1` 与 `/high` 请求默认均带 `include_usage`。
-- 第 3 条 状态栏与明细浮层：`docs/shots/007a-normal.png`（15%，`上下文 ≈15%`）、`007a-warn.png`（76%，黄色）、`007a-danger.png`（93%，红色）、`007a-no-limit.png`（无上限，`≈ 1.3K tokens`，无百分比）、`007a-popover.png`（4 项明细 + 服务端实测 + 输入草稿 + 汇总/进度条）；Esc 与点外部关闭分别见 `007a-popover-esc.png`、`007a-popover-outside.png`；「设置上限」进入 AI 配置页见 `007a-config-link.png`。阈值用 mock 注入 `prompt_tokens=6200/7600`（8192 上限的 76%/93%）验证。
-- 第 4 条 70% 提示与超长错误：`007a-warn.png` 浮层显示 70% 提示与「新建会话」，点击后回到空态（`007a-newchat.png`）；服务端返回 400 `maximum context length` 时显示「上下文已满，请新建会话继续」与「新会话」按钮（`007a-full.png`）。
-- 第 5 条 隐私与门禁：完整 `scripts/check.ps1` 退出 0，`149 passed; 0 failed; 1 ignored`，release 构建通过，`CHECK OK`；全量 guest 日志 8524 字节检索消息正文关键词（你好 / 模拟高 / 第一次 / 第二次 / 触发上下文 / 草稿 / 上下文已满）0 命中；日志只记录面板事件与 include_usage 回退。
-- 已知偏差（与 SPEC 字面）：1) 浮层底部链接实际文案为「设置上限」（非「设置上下文上限」）。2) 服务端实测行显示精确值；状态栏在收到回复后因追加的本地估算尾部（assistant 回复 / 新草稿）标记 `≈`，`tailTokens=0` 时无 `≈`。3) 无上限示例实际输出 `≈ 1.3K tokens`（`1,257` 经 `formatTokenCount`）。4) 本片未单独测内存、未改进程模型；mock 结果不代表所有真实供应商的 `stream_options` 兼容行为。
-- 截图清单：`docs/shots/007a-normal.png`、`007a-popover.png`、`007a-popover-esc.png`、`007a-popover-outside.png`、`007a-config-link.png`、`007a-config.png`、`007a-config-clear.png`、`007a-warn.png`、`007a-newchat.png`、`007a-no-limit.png`、`007a-full.png`、`007a-danger.png`。
+## 开工前仍需确认（不阻塞 SPEC，但影响实现细节）
+
+- 输入区开关的图标与位置（复用 `Icon.vue` 现有图标还是新增一枚）。
+- 检索失败时错误条的文案与是否复用现有「重试」动作。
