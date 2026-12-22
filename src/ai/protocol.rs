@@ -34,6 +34,8 @@ pub(crate) enum AiRequest {
         session_id: Option<String>,
         text: String,
         attachment_id: Option<String>,
+        /// 本次是否联网搜索；`None` 用配置里的开关值。
+        web_search: Option<bool>,
     },
     Regenerate {
         session_id: String,
@@ -73,6 +75,10 @@ pub(crate) enum AiRequest {
     KeyGet,
     KeyClear,
     AttachmentClear,
+    /// 只切换联网搜索开关（写入配置以便重启保持），不动接口地址与密钥。
+    WebSearchSet {
+        enabled: bool,
+    },
 }
 
 impl std::fmt::Debug for AiRequest {
@@ -84,11 +90,13 @@ impl std::fmt::Debug for AiRequest {
                 session_id,
                 text,
                 attachment_id,
+                web_search,
             } => f
                 .debug_struct("Send")
                 .field("session_id", session_id)
                 .field("text_chars", &text.chars().count())
                 .field("has_attachment", &attachment_id.is_some())
+                .field("web_search", web_search)
                 .finish(),
             AiRequest::Regenerate { session_id } => f
                 .debug_struct("Regenerate")
@@ -148,6 +156,10 @@ impl std::fmt::Debug for AiRequest {
             AiRequest::KeyGet => f.write_str("KeyGet"),
             AiRequest::KeyClear => f.write_str("KeyClear"),
             AiRequest::AttachmentClear => f.write_str("AttachmentClear"),
+            AiRequest::WebSearchSet { enabled } => f
+                .debug_struct("WebSearchSet")
+                .field("enabled", enabled)
+                .finish(),
         }
     }
 }
@@ -201,6 +213,18 @@ pub(crate) enum AiEvent {
         active_session: Option<Session>,
         active_state: String,
         pending_attachment: Option<ImageAttachment>,
+        /// 联网搜索开关当前值。
+        web_search: bool,
+    },
+    /// 联网检索状态（只含 provider / 条数 / 耗时 / 是否成功 / 注入 token 粗估，不含查询与结果正文）。
+    SearchStatus {
+        session_id: String,
+        ok: bool,
+        provider: String,
+        hits: usize,
+        elapsed_ms: u64,
+        /// 本次注入块的 token 粗估（与前端 `context.ts` 同口径），用于 007a「本次检索资料」明细。
+        injection_tokens: u32,
     },
     ContextUsage {
         session_id: String,
@@ -254,6 +278,7 @@ impl std::fmt::Debug for AiEvent {
                 active_session,
                 active_state,
                 pending_attachment,
+                web_search,
             } => f
                 .debug_struct("Sync")
                 .field("configured", configured)
@@ -265,6 +290,23 @@ impl std::fmt::Debug for AiEvent {
                 .field("active_session", &active_session.as_ref().map(|s| &s.id))
                 .field("active_state", active_state)
                 .field("has_attachment", &pending_attachment.is_some())
+                .field("web_search", web_search)
+                .finish(),
+            AiEvent::SearchStatus {
+                session_id,
+                ok,
+                provider,
+                hits,
+                elapsed_ms,
+                injection_tokens,
+            } => f
+                .debug_struct("SearchStatus")
+                .field("session_id", session_id)
+                .field("ok", ok)
+                .field("provider", provider)
+                .field("hits", hits)
+                .field("elapsed_ms", elapsed_ms)
+                .field("injection_tokens", injection_tokens)
                 .finish(),
             AiEvent::ContextUsage { session_id, usage } => f
                 .debug_struct("ContextUsage")
@@ -339,6 +381,7 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
             session_id,
             text,
             attachment_id,
+            web_search,
         } => {
             let mut value = json!({ "op": "send", "text": text });
             if let Some(id) = session_id {
@@ -346,6 +389,9 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
             }
             if let Some(id) = attachment_id {
                 value["attachment_id"] = json!(id);
+            }
+            if let Some(enabled) = web_search {
+                value["web_search"] = json!(enabled);
             }
             value
         }
@@ -407,6 +453,9 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
         AiRequest::KeyGet => json!({ "op": "key_get" }),
         AiRequest::KeyClear => json!({ "op": "key_clear" }),
         AiRequest::AttachmentClear => json!({ "op": "attachment_clear" }),
+        AiRequest::WebSearchSet { enabled } => {
+            json!({ "op": "web_search_set", "enabled": enabled })
+        }
     }
 }
 
@@ -422,13 +471,21 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
             Some(AiRequest::Sync)
         }
         "send" => {
-            allowed_keys(value, &["op", "text"], &["session_id", "attachment_id"])?;
+            allowed_keys(
+                value,
+                &["op", "text"],
+                &["session_id", "attachment_id", "web_search"],
+            )?;
             let text = value.get("text")?.as_str()?;
             if text.chars().count() > MAX_PROMPT_CHARS {
                 return None;
             }
             let session_id = optional_id(value)?;
             let attachment_id = optional_field_id(value, "attachment_id")?;
+            let web_search = match value.get("web_search") {
+                None => None,
+                Some(raw) => Some(raw.as_bool()?),
+            };
             if text.is_empty() && attachment_id.is_none() {
                 return None;
             }
@@ -436,6 +493,7 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
                 session_id,
                 text: text.to_string(),
                 attachment_id,
+                web_search,
             })
         }
         "regenerate" | "history_get" | "history_delete" => {
@@ -550,6 +608,12 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
             exact_keys(value, &["op"])?;
             Some(AiRequest::AttachmentClear)
         }
+        "web_search_set" => {
+            exact_keys(value, &["op", "enabled"])?;
+            Some(AiRequest::WebSearchSet {
+                enabled: value.get("enabled")?.as_bool()?,
+            })
+        }
         _ => None,
     }
 }
@@ -647,6 +711,7 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             active_session,
             active_state,
             pending_attachment,
+            web_search,
         } => json!({
             "type": "sync",
             "configured": configured,
@@ -658,6 +723,23 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "active_session": active_session.as_ref().map(Session::to_value),
             "active_state": active_state,
             "pending_attachment": pending_attachment.as_ref().map(attachment_to_value),
+            "web_search": web_search,
+        }),
+        AiEvent::SearchStatus {
+            session_id,
+            ok,
+            provider,
+            hits,
+            elapsed_ms,
+            injection_tokens,
+        } => json!({
+            "type": "search_status",
+            "session_id": session_id,
+            "ok": ok,
+            "provider": provider,
+            "hits": hits,
+            "elapsed_ms": elapsed_ms,
+            "injection_tokens": injection_tokens,
         }),
         AiEvent::ContextUsage { session_id, usage } => json!({
             "type": "context_usage",
@@ -749,6 +831,7 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                     "active_session",
                     "active_state",
                     "pending_attachment",
+                    "web_search",
                 ],
             )?;
             let configured = value.get("configured")?.as_bool()?;
@@ -788,6 +871,44 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 active_session,
                 active_state: active_state.to_string(),
                 pending_attachment,
+                web_search: value.get("web_search")?.as_bool()?,
+            })
+        }
+        "search_status" => {
+            exact_keys(
+                value,
+                &[
+                    "type",
+                    "session_id",
+                    "ok",
+                    "provider",
+                    "hits",
+                    "elapsed_ms",
+                    "injection_tokens",
+                ],
+            )?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            let provider = value.get("provider")?.as_str()?;
+            if provider.chars().count() > 40 {
+                return None;
+            }
+            let hits = value.get("hits")?.as_u64()?;
+            let elapsed_ms = value.get("elapsed_ms")?.as_u64()?;
+            let injection_tokens = value.get("injection_tokens")?.as_u64()?;
+            // 注入块上限约 5 条摘要（256 KB 响应体封顶），远超此值必是脏数据。
+            if hits > 100 || elapsed_ms > 3_600_000 || injection_tokens > 200_000 {
+                return None;
+            }
+            Some(AiEvent::SearchStatus {
+                session_id: session_id.to_string(),
+                ok: value.get("ok")?.as_bool()?,
+                provider: provider.to_string(),
+                hits: hits as usize,
+                elapsed_ms,
+                injection_tokens: injection_tokens as u32,
             })
         }
         "context_usage" => {
@@ -1148,16 +1269,19 @@ mod tests {
                 session_id: None,
                 text: "hi".into(),
                 attachment_id: None,
+                web_search: None,
             },
             AiRequest::Send {
                 session_id: Some("s1".into()),
                 text: "hi".into(),
                 attachment_id: None,
+                web_search: Some(true),
             },
             AiRequest::Send {
                 session_id: None,
                 text: "".into(),
                 attachment_id: Some("att-1".into()),
+                web_search: None,
             },
             AiRequest::Regenerate {
                 session_id: "s1".into(),
@@ -1226,6 +1350,7 @@ mod tests {
             session_id: None,
             text: "private prompt body".into(),
             attachment_id: None,
+            web_search: None,
         };
         let text = format!("{send:?}");
         assert!(!text.contains("private prompt body"));
@@ -1260,6 +1385,7 @@ mod tests {
                 active_session: Some(session.clone()),
                 active_state: "streaming".into(),
                 pending_attachment: Some(sample_attachment()),
+                web_search: true,
             },
             AiEvent::Sync {
                 configured: false,
@@ -1271,6 +1397,7 @@ mod tests {
                 active_session: None,
                 active_state: "idle".into(),
                 pending_attachment: None,
+                web_search: false,
             },
             AiEvent::ContextUsage {
                 session_id: "s1".into(),
@@ -1335,6 +1462,70 @@ mod tests {
         for event in events {
             let encoded = encode_event(&event);
             assert_eq!(decode_event(&encoded), Some(event));
+        }
+    }
+
+    #[test]
+    fn web_search_request_and_status_round_trip() {
+        // 开关请求往返。
+        let set = AiRequest::WebSearchSet { enabled: true };
+        assert_eq!(decode_request(&encode_request(&set)), Some(set));
+        let off = AiRequest::WebSearchSet { enabled: false };
+        assert_eq!(decode_request(&encode_request(&off)), Some(off));
+
+        // send 的可选 web_search：缺字段为 None，显式布尔保留。
+        let plain = json!({ "op": "send", "text": "hi" });
+        assert_eq!(
+            decode_request(&plain),
+            Some(AiRequest::Send {
+                session_id: None,
+                text: "hi".into(),
+                attachment_id: None,
+                web_search: None,
+            })
+        );
+        let explicit = json!({ "op": "send", "text": "hi", "web_search": true });
+        assert_eq!(
+            decode_request(&explicit),
+            Some(AiRequest::Send {
+                session_id: None,
+                text: "hi".into(),
+                attachment_id: None,
+                web_search: Some(true),
+            })
+        );
+
+        // 检索状态事件往返。
+        let status = AiEvent::SearchStatus {
+            session_id: "s1".into(),
+            ok: true,
+            provider: "bing-rss".into(),
+            hits: 5,
+            elapsed_ms: 1400,
+            injection_tokens: 812,
+        };
+        assert_eq!(decode_event(&encode_event(&status)), Some(status));
+    }
+
+    #[test]
+    fn rejects_malformed_web_search_payloads() {
+        for value in [
+            json!({ "op": "web_search_set" }),
+            json!({ "op": "web_search_set", "enabled": "yes" }),
+            json!({ "op": "web_search_set", "enabled": true, "extra": 1 }),
+            json!({ "op": "send", "text": "hi", "web_search": "true" }),
+            json!({ "op": "send", "text": "hi", "web_search": 1 }),
+        ] {
+            assert_eq!(decode_request(&value), None, "{value}");
+        }
+        for value in [
+            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p" }),
+            json!({ "type": "search_status", "session_id": "../x", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0 }),
+            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 999, "elapsed_ms": 1, "injection_tokens": 0 }),
+            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 999_999 }),
+            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": -1 }),
+        ] {
+            assert_eq!(decode_event(&value), None, "{value}");
         }
     }
 

@@ -139,6 +139,7 @@ fn run_request(
             &headers,
             Some(body.as_bytes()),
             HttpTimeouts::default(),
+            http::RedirectPolicy::Never,
             cancel,
             |head, chunk| {
                 if timing.headers_ms.is_none() {

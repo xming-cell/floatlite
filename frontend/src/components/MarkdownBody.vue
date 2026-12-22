@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { renderMarkdown } from '../lib/markdown'
 import { copyText } from '../lib/clipboard'
+import { sendCommand } from '../lib/ai'
 import { showToast } from '../store/ai'
 
 const props = defineProps<{ content: string; streaming?: boolean }>()
@@ -16,6 +17,19 @@ async function copyCode(button: HTMLElement): Promise<void> {
   if (!text) return
   if (await copyText(text)) showToast('success', '已复制到剪贴板')
   else showToast('danger', '复制失败，请手动选择文本')
+}
+
+/** 打开链接：Rust 侧只放行 http/https，其余 scheme 已被渲染层标为 is-blocked。 */
+function openLink(link: HTMLElement): void {
+  if (link.classList.contains('is-blocked')) {
+    showToast('warn', '不支持的链接类型，未打开')
+    return
+  }
+  const url = link.getAttribute('data-url') ?? ''
+  if (!url) return
+  if (!sendCommand({ cmd: 'open_url', url })) {
+    showToast('danger', '无法打开链接，请手动复制')
+  }
 }
 
 async function copyLink(link: HTMLElement): Promise<void> {
@@ -45,7 +59,9 @@ function onClick(event: MouseEvent): void {
   const link = findLink(target)
   if (link) {
     event.preventDefault()
-    void copyLink(link)
+    // 左键用系统浏览器打开；按住 Shift 或右键菜单仍可复制。
+    if (event.shiftKey) void copyLink(link)
+    else openLink(link)
   }
 }
 
@@ -56,7 +72,8 @@ function onKeydown(event: KeyboardEvent): void {
   const link = findLink(target)
   if (!link) return
   event.preventDefault()
-  void copyLink(link)
+  if (event.key === ' ') void copyLink(link)
+  else openLink(link)
 }
 </script>
 

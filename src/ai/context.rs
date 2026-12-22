@@ -38,8 +38,8 @@ impl ContextUsage {
 }
 
 /// 粗估单段文本的 token 数：非 ASCII（含中文）按 1 字符 ≈ 1 token，ASCII 每 4 字符 ≈ 1 token。
-/// 运行时粗估目前在前端 `frontend/src/lib/context.ts` 计算；此处保留同口径公式供单测对照。
-#[cfg(test)]
+/// 运行时粗估目前在前端 `frontend/src/lib/context.ts` 计算；此处保留同口径公式，
+/// 供联网检索注入块回传 token 数与单测对照。
 pub(crate) fn estimate_text_tokens(text: &str) -> u32 {
     if text.is_empty() {
         return 0;

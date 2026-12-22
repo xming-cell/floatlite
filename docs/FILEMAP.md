@@ -20,20 +20,21 @@
 - `src/cli.rs` — 参数解析（`--dev-url` / `--devtools` / `--log-file` / `--panel` / `--panel-idle-seconds`）
 - `src/events.rs` — 全局 `Event` 队列与唤醒；`src/logging.rs` — 文件日志
 - `src/panel_host.rs` — 壳侧子进程管理、stdin 行 JSON、退出宽限；`start_ask` 等命令在此转发
-- `src/panel_child.rs` — `--panel` 子进程：独立窗口、WebView2 挂起/销毁、自定义协议、IPC 分发
+- `src/panel_child.rs` — `--panel` 子进程：独立窗口、WebView2 挂起/销毁、自定义协议、IPC 分发（含 `open_url` 用系统浏览器打开）
 - `src/panel_state.rs` — 面板位置/尺寸持久化 `%LOCALAPPDATA%\FloatLite\panel.json`
 
 ### 纯逻辑 `src/core/`（全部有单元测试）
 - `geometry.rs` — 悬浮球几何；`layout.rs` — 面板定位 / 最小尺寸 / 工作区夹紧
-- `ipc.rs` — 面板命令白名单与 `AiRequest` 入参校验；`protocol.rs` — 壳 ↔ 子进程协议
+- `ipc.rs` — 面板命令白名单与 `AiRequest` 入参校验（`open_url` 只放行 http/https）；`protocol.rs` — 壳 ↔ 子进程协议
 - `selection.rs` — 划词限制 / 布局 / 提示词 / 请求体 / 设置；`selection_cards.rs` — 上下文截断、词典/摘要/搜索轻排版解析、追问交接校验、默认目标语言
 
 ### AI `src/ai/`
-- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史
-- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验
+- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史；联网检索在 worker 线程先检索再注入（失败不阻断回答）
+- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验（含 `web_search` 开关与 `search_status` 事件）
 - `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验
-- `http.rs` — WinHTTP 流式与错误/超时；`sse.rs` — SSE 解析
-- `config.rs` — 配置读写/校验（含可选 `context_limit`，不含密钥）；`context.rs` — token 粗估、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
+- `http.rs` — WinHTTP 流式与错误/超时；`RedirectPolicy` 决定是否跟随 3xx（AI 请求恒 `Never`，搜索用 `Follow`）；`sse.rs` — SSE 解析
+- `search.rs` — 联网搜索：Bing RSS 首选 + Bing HTML 回退、重试、长度与相关性守卫、注入块 / 失败块模板（查询与命中正文只在内存）
+- `config.rs` — 配置读写/校验（含可选 `context_limit` / `web_search`，不含密钥）；`context.rs` — token 粗估（运行时供检索注入块计数）、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
 ### 划词 `src/selection/`
 - `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机、复制、TTS 朗读状态/声音菜单/回退提示、底部追问交接进面板
@@ -57,9 +58,9 @@
 
 ### 前端 `frontend/src/`（Vue 3 + Vite + TS，单文件产物）
 - `main.ts` — 入口；`App.vue` — 对话/历史/配置三屏切换与外壳
-- `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史；`lib/ai.ts` — WebView2 IPC 封装
-- `components/ChatView.vue` — 对话/输入/附件/错误；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
-- `components/MarkdownBody.vue` — Markdown 安全渲染；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
+- `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史（含联网开关与检索状态）；`lib/ai.ts` — WebView2 IPC 封装
+- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
+- `components/MarkdownBody.vue` — Markdown 安全渲染（引用链接交系统浏览器打开）；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
 - `lib/markdown.ts` / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
 
 ### 脚本与文档
@@ -76,6 +77,7 @@
 | 面板白屏 / 点击无响应 / 命令被拒 | `panel_child.rs`, `core/ipc.rs`, `frontend/src/store/ai.ts` |
 | AI 请求失败 / 流式断 / 停止重试 | `ai/http.rs`, `ai/sse.rs`, `ai/engine.rs`, `ai/protocol.rs` |
 | 历史/会话恢复/缺图 | `ai/history.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts` |
+| 联网搜索不触发 / 检索失败 / 引用链接打不开 / 检索资料明细为 0 | `ai/search.rs`, `ai/engine.rs`, `ai/http.rs`, `core/ipc.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/lib/context.ts` |
 | 配置 / 密钥 / 模型列表 | `ai/config.rs`, `ai/credentials.rs`, `frontend/src/components/ConfigView.vue` |
 | 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |
 | 追问进面板 / 写历史 / 多轮 | `selection/mod.rs`, `core/selection_cards.rs`, `core/protocol.rs`, `panel_host.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `ai/engine.rs` |

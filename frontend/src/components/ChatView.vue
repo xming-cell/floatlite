@@ -13,6 +13,7 @@ import {
   clearAttachment,
   sendExplainImage,
   saveMessageImage,
+  toggleWebSearch,
 } from '../store/ai'
 import type { Message } from '../lib/ai'
 import { copyText } from '../lib/clipboard'
@@ -392,6 +393,19 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
+          <button
+            class="web-btn"
+            :class="{ 'is-on': state.webSearch }"
+            type="button"
+            :disabled="composerBusy"
+            :aria-pressed="state.webSearch"
+            :title="state.webSearch ? '联网搜索已开启，点击关闭' : '联网搜索已关闭，点击开启'"
+            :aria-label="state.webSearch ? '联网搜索已开启' : '联网搜索已关闭'"
+            @click="toggleWebSearch"
+          >
+            <Icon name="globe" />
+            <span class="web-label">联网</span>
+          </button>
         </div>
         <button
           v-if="canStop"

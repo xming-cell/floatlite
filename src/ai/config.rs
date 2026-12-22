@@ -10,14 +10,16 @@ pub(crate) const MAX_MODEL_CHARS: usize = 200;
 pub(crate) const MIN_CONTEXT_LIMIT: u32 = 1024;
 pub(crate) const MAX_CONTEXT_LIMIT: u32 = 2_000_000;
 const REQUIRED_KEYS: [&str; 3] = ["version", "base_url", "model"];
-const OPTIONAL_KEYS: [&str; 1] = ["context_limit"];
+const OPTIONAL_KEYS: [&str; 2] = ["context_limit", "web_search"];
 
-/// 用户配置；只包含接口地址、模型名与可选上下文上限，永不包含密钥。
+/// 用户配置；只包含接口地址、模型名、可选上下文上限与联网搜索开关，永不包含密钥。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AiConfig {
     pub(crate) base_url: String,
     pub(crate) model: String,
     pub(crate) context_limit: Option<u32>,
+    /// 联网搜索开关（默认关闭；仅记住上次选择，真正检索只在用户开启时发生）。
+    pub(crate) web_search: bool,
 }
 
 impl AiConfig {
@@ -103,6 +105,16 @@ pub(crate) fn validate_config_with_limit(
     model: &str,
     context_limit: Option<u32>,
 ) -> Result<AiConfig, String> {
+    validate_config_full(base_url, model, context_limit, false)
+}
+
+/// 完整校验：含联网搜索开关（`ConfigSave` 不传该字段，保持原值由调用方处理）。
+pub(crate) fn validate_config_full(
+    base_url: &str,
+    model: &str,
+    context_limit: Option<u32>,
+    web_search: bool,
+) -> Result<AiConfig, String> {
     let normalized = validate_base_url(base_url)?;
 
     let trimmed_model = model.trim();
@@ -120,6 +132,7 @@ pub(crate) fn validate_config_with_limit(
         base_url: normalized,
         model: trimmed_model.to_string(),
         context_limit,
+        web_search,
     })
 }
 
@@ -252,6 +265,10 @@ pub(crate) fn encode(config: &AiConfig) -> String {
     if let Some(limit) = config.context_limit {
         value["context_limit"] = json!(limit);
     }
+    // 默认关闭不写字段，保持旧配置与新配置同一形状。
+    if config.web_search {
+        value["web_search"] = json!(true);
+    }
     value.to_string()
 }
 
@@ -282,7 +299,12 @@ pub(crate) fn decode(text: &str) -> Option<AiConfig> {
             Some(n as u32)
         }
     };
-    validate_config_with_limit(base_url, model, context_limit).ok()
+    // 缺字段或 null 按关闭兼容旧配置；非布尔值视为损坏。
+    let web_search = match value.get("web_search") {
+        None | Some(Value::Null) => false,
+        Some(raw) => raw.as_bool()?,
+    };
+    validate_config_full(base_url, model, context_limit, web_search).ok()
 }
 
 pub(crate) fn load(path: &Path) -> Option<AiConfig> {
@@ -419,6 +441,30 @@ mod tests {
 
         assert!(validate_config_with_limit("https://a", "m", Some(100)).is_err());
         assert!(validate_config_with_limit("https://a", "m", Some(9_000_000)).is_err());
+    }
+
+    #[test]
+    fn round_trips_web_search_and_keeps_legacy_compatible() {
+        // 旧配置缺字段按关闭兼容，且写回时不产生新字段。
+        let legacy = r#"{"version":1,"base_url":"https://api.example.com/v1","model":"m"}"#;
+        let decoded = decode(legacy).unwrap();
+        assert!(!decoded.web_search);
+        assert!(!encode(&decoded).contains("web_search"));
+
+        let enabled = validate_config_full("https://api.example.com/v1", "m", None, true).unwrap();
+        assert!(enabled.web_search);
+        assert!(encode(&enabled).contains("\"web_search\":true"));
+        assert_eq!(decode(&encode(&enabled)), Some(enabled));
+
+        // null 与关闭都按关闭处理。
+        let null = r#"{"version":1,"base_url":"https://a","model":"m","web_search":null}"#;
+        assert!(!decode(null).unwrap().web_search);
+        let off = r#"{"version":1,"base_url":"https://a","model":"m","web_search":false}"#;
+        assert!(!decode(off).unwrap().web_search);
+
+        // 非布尔值视为损坏配置。
+        let bad = r#"{"version":1,"base_url":"https://a","model":"m","web_search":"yes"}"#;
+        assert_eq!(decode(bad), None);
     }
 
     #[test]

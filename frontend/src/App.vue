@@ -105,7 +105,11 @@ const contextStats = computed(() => {
   const messages = state.session?.messages ?? []
   const usage =
     state.session && state.contextUsageSessionId === state.session.id ? state.contextUsage : null
-  return computeContextStats(messages, state.draft, state.contextLimit, usage)
+  const searchTokens =
+    state.session && state.searchStatus?.sessionId === state.session.id
+      ? state.searchStatus.injectionTokens
+      : 0
+  return computeContextStats(messages, state.draft, state.contextLimit, usage, searchTokens)
 })
 const contextLabel = computed(() => {
   const stats = contextStats.value
@@ -351,7 +355,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="ctx-row">
               <dt>本次检索资料</dt>
-              <dd>{{ contextStats.searchTokens.toLocaleString('en-US') }}</dd>
+              <dd>{{ contextStats.searchTokens > 0 ? '≈ ' : '' }}{{ contextStats.searchTokens.toLocaleString('en-US') }}</dd>
             </div>
             <div v-if="contextStats.serverPromptTokens !== null" class="ctx-row is-meta">
               <dt>服务端实测（上次请求）</dt>

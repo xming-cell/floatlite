@@ -48,6 +48,15 @@ export interface AiState {
   historyClearing: boolean
   draft: string
   pendingImage: ImageAttachment | null
+  webSearch: boolean
+  searchStatus: {
+    sessionId: string
+    ok: boolean
+    provider: string
+    hits: number
+    elapsed_ms: number
+    injectionTokens: number
+  } | null
   pendingSendText: string | null
   failedSendText: string | null
   sendPending: boolean
@@ -111,6 +120,8 @@ export const state = reactive<AiState>({
   historyClearing: false,
   draft: '',
   pendingImage: null,
+  webSearch: false,
+  searchStatus: null,
   pendingSendText: null,
   failedSendText: null,
   sendPending: false,
@@ -215,6 +226,7 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
   state.model = event.model
   state.contextLimit = event.context_limit ?? null
   state.pendingImage = event.pending_attachment ?? null
+  state.webSearch = event.web_search
   if (!state.configDirty || wasSaving || wasKeySaving) {
     state.configBase = event.base_url
     state.configModel = event.model
@@ -274,6 +286,7 @@ function applySession(event: Extract<import('../lib/ai').AiEvent, { type: 'sessi
   if (changedSession) {
     state.contextUsage = null
     state.contextUsageSessionId = null
+    state.searchStatus = null
   }
   setChatError(null, null)
   state.sendPending = false
@@ -463,6 +476,19 @@ export function handleAiMessage(value: unknown): boolean {
     case 'sync':
       applySync(value)
       break
+    case 'search_status':
+      // 只认当前会话的检索状态，切会话后旧注入量不跟着显示。
+      if (state.session && value.session_id === state.session.id) {
+        state.searchStatus = {
+          sessionId: value.session_id,
+          ok: value.ok,
+          provider: value.provider,
+          hits: value.hits,
+          elapsed_ms: value.elapsed_ms,
+          injectionTokens: value.injection_tokens,
+        }
+      }
+      break
     case 'context_usage':
       if (state.session && value.session_id === state.session.id) {
         state.contextUsage = {
@@ -551,6 +577,15 @@ export function requestSync(): void {
   sendAi({ op: 'sync' })
 }
 
+/** 切换联网搜索开关：本地立即生效，并通知 Rust 落配置以便重启保持。 */
+export function toggleWebSearch(): void {
+  const next = !state.webSearch
+  state.webSearch = next
+  state.searchStatus = null
+  if (!hasIpc()) return
+  sendAi({ op: 'web_search_set', enabled: next })
+}
+
 function focusInput(): void {
   state.focusSeq += 1
 }
@@ -633,6 +668,7 @@ export function newChat(): void {
   state.session = null
   state.contextUsage = null
   state.contextUsageSessionId = null
+  state.searchStatus = null
   state.chatState = 'idle'
   setChatError(null, null)
   state.pendingSendText = null
@@ -665,12 +701,15 @@ export function sendMessage(text: string): void {
   state.failedSendText = null
   state.sendPending = true
   state.draft = ''
+  // 上一次的检索注入量属于上一次请求，发新消息前清掉，等 Rust 回本次状态。
+  state.searchStatus = null
   setChatError(null, null)
   const request: AiRequest = {
     op: 'send',
     text: messageText,
     ...(state.session ? { session_id: state.session.id } : {}),
     ...(attachment ? { attachment_id: attachment.id } : {}),
+    ...(state.webSearch ? { web_search: true } : {}),
   }
   sendAi(request)
 }
@@ -702,6 +741,7 @@ export function startSelectionAsk(prompt: string, answer: string, question: stri
   state.session = null
   state.contextUsage = null
   state.contextUsageSessionId = null
+  state.searchStatus = null
   state.chatState = 'idle'
   setChatError(null, null)
   state.pendingSendText = null
@@ -775,6 +815,8 @@ export function regenerate(): void {
     return
   }
   state.regeneratePending = true
+  // 重生成会按当前开关重新检索，旧注入量先清掉。
+  state.searchStatus = null
   setChatError(null, null)
   sendAi({ op: 'regenerate', session_id: state.session.id })
 }

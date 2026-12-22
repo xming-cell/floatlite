@@ -29,14 +29,15 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetWindowRect,
     PostThreadMessageW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
     TranslateMessage, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP,
     HTTOPLEFT, HTTOPRIGHT, HWND_TOPMOST, MINMAXINFO, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
-    WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_SIZE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP, WS_THICKFRAME,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE, WM_EXITSIZEMOVE,
+    WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WM_SIZE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
 };
 use windows_core::Interface;
 use wry::http::{Response, StatusCode};
@@ -618,6 +619,35 @@ impl ChildState {
             Command::ShareScreen => emit(ChildToShell::ShareScreen),
             Command::Upload => self.upload_image(),
             Command::SaveImage { session_id, index } => self.save_message_image(&session_id, index),
+            Command::OpenUrl { url } => self.open_url(&url),
+        }
+    }
+
+    /// 用系统浏览器打开引用链接。URL 已由 `core::ipc::validate_open_url` 限制为
+    /// `http` / `https`；这里只记 scheme 与主机，不记完整地址。
+    fn open_url(&self, url: &str) {
+        let op = crate::platform::win::wide("open");
+        let target = crate::platform::win::wide(url);
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(op.as_ptr()),
+                PCWSTR(target.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        let ok = result.0 as isize > 32;
+        if ok {
+            let host = url
+                .split_once("://")
+                .map(|(_, rest)| rest.split('/').next().unwrap_or(""))
+                .unwrap_or("");
+            log::info!("panel: open url host={host} ok=true");
+        } else {
+            log::warn!("panel: open url failed code={}", result.0 as isize);
+            self.notice("error", "无法打开链接，请手动复制".to_string());
         }
     }
 

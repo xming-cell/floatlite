@@ -8,4 +8,5 @@ pub(crate) mod engine;
 pub(crate) mod history;
 pub(crate) mod http;
 pub(crate) mod protocol;
+pub(crate) mod search;
 pub(crate) mod sse;

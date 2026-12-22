@@ -361,7 +361,6 @@ impl HistoryStore {
         Self { dir }
     }
 
-    #[cfg(test)]
     pub(crate) fn dir(&self) -> &std::path::Path {
         &self.dir
     }

@@ -45,18 +45,19 @@ export function computeContextStats(
   draft: string,
   limit: number | null,
   usage: ContextUsage | null,
+  searchTokens = 0,
 ): ContextStats {
   const messageTokens = messages.reduce((sum, msg) => sum + estimateMessageTokens(msg), 0)
   const draftTokens = estimateTextTokens(draft.trim())
   const systemTokens = 0
   const toolTokens = 0
-  const searchTokens = 0
 
   let totalTokens = systemTokens + toolTokens + messageTokens + searchTokens
   let estimated = true
   let serverPromptTokens: number | null = null
 
   if (usage && usage.prompt_tokens > 0 && usage.request_message_count <= messages.length) {
+    // 服务端实测已包含当次注入块，这里不再叠加 searchTokens，只在明细里单列。
     serverPromptTokens = usage.prompt_tokens
     const tail = messages.slice(usage.request_message_count)
     const tailTokens = tail.reduce((sum, msg) => sum + estimateMessageTokens(msg), 0)

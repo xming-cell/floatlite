@@ -94,6 +94,10 @@ defineProps<{ name: string }>()
       <circle cx="11" cy="11" r="5.5" />
       <path d="M20 20l-3.6-3.6" />
     </template>
+    <template v-else-if="name === 'globe'">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M4 12h16M12 4c2.4 2.2 3.6 5 3.6 8s-1.2 5.8-3.6 8c-2.4-2.2-3.6-5-3.6-8s1.2-5.8 3.6-8z" />
+    </template>
     <template v-else-if="name === 'bubble'">
       <path d="M4 5.5h16v11H9.5L5 20v-3.5H4z" />
     </template>

@@ -327,6 +327,27 @@ kbd {
 .plus-btn:hover, .plus-menu[open] .plus-btn { background: var(--surface-3); color: var(--accent); }
 .plus-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .plus-btn svg { width: 16px; height: 16px; }
+
+/* 联网搜索开关（007b）：与 plus-btn 同规格，多一个文字标签 */
+.web-btn {
+  height: 32px;
+  padding: 0 var(--sp-10) 0 var(--sp-8);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  cursor: pointer;
+  flex: none;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.web-btn:hover { background: var(--surface-3); color: var(--accent); }
+.web-btn.is-on { background: var(--accent-soft, var(--surface-3)); color: var(--accent); }
+.web-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.web-btn svg { width: 16px; height: 16px; }
+.web-label { font-size: var(--fs-xs); letter-spacing: var(--ls-normal); }
 .plus-pop {
   position: absolute;
   left: 0;

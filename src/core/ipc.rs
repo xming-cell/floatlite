@@ -35,6 +35,32 @@ pub(crate) enum Command {
         session_id: String,
         index: usize,
     },
+    /// 用系统浏览器打开引用链接；只放行 `http` / `https`。
+    OpenUrl {
+        url: String,
+    },
+}
+
+/// 校验待打开的链接：只允许 `http` / `https`，拒绝控制字符、空白与超长地址。
+pub(crate) fn validate_open_url(url: &str) -> Option<String> {
+    const MAX_URL_CHARS: usize = 2048;
+    let trimmed = url.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > MAX_URL_CHARS {
+        return None;
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return None;
+    }
+    // 必须有主机名，避免 `https://` 这种空地址。
+    let rest = trimmed.split_once("://")?.1;
+    if rest.is_empty() || rest.starts_with('/') {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 /// 解析 IPC 载荷并映射到白名单命令；未知、非法或非字符串 cmd 一律忽略。
@@ -76,6 +102,12 @@ pub(crate) fn parse_command(body: &str) -> Option<Command> {
                 _ => return None,
             };
             Some(Command::Resize(edge))
+        }
+        "open_url" => {
+            let url = payload.get("url")?.as_str()?;
+            Some(Command::OpenUrl {
+                url: validate_open_url(url)?,
+            })
         }
         _ => None,
     }
@@ -164,6 +196,43 @@ mod tests {
     }
 
     #[test]
+    fn parses_open_url_and_rejects_unsafe_schemes() {
+        assert_eq!(
+            parse_command(r#"{"cmd":"open_url","url":"https://example.com/a?b=1"}"#),
+            Some(Command::OpenUrl {
+                url: "https://example.com/a?b=1".into()
+            })
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"open_url","url":"http://example.com"}"#),
+            Some(Command::OpenUrl {
+                url: "http://example.com".into()
+            })
+        );
+        // 只放行 http/https；javascript:、file:、data: 与空地址一律拒绝。
+        for body in [
+            r#"{"cmd":"open_url","url":"javascript:alert(1)"}"#,
+            r#"{"cmd":"open_url","url":"file:///C:/Windows/System32"}"#,
+            r#"{"cmd":"open_url","url":"data:text/html,<script>"}"#,
+            r#"{"cmd":"open_url","url":"https://"}"#,
+            r#"{"cmd":"open_url","url":"https:///path"}"#,
+            r#"{"cmd":"open_url","url":""}"#,
+            r#"{"cmd":"open_url","url":"https://a b"}"#,
+            r#"{"cmd":"open_url","url":"https://a\nb"}"#,
+            r#"{"cmd":"open_url"}"#,
+            r#"{"cmd":"open_url","url":1}"#,
+        ] {
+            assert_eq!(parse_command(body), None, "{body}");
+        }
+        // 超长地址拒绝。
+        let long = format!(
+            r#"{{"cmd":"open_url","url":"https://a/{}"}}"#,
+            "x".repeat(2100)
+        );
+        assert_eq!(parse_command(&long), None);
+    }
+
+    #[test]
     fn parses_ai_requests_only_with_nested_request() {
         assert_eq!(
             parse_command(r#"{"cmd":"ai","request":{"op":"status"}}"#),
@@ -175,6 +244,7 @@ mod tests {
                 session_id: None,
                 text: "hi".into(),
                 attachment_id: None,
+                web_search: None,
             }))
         );
         for body in [

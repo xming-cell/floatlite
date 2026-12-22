@@ -12,8 +12,8 @@ use windows::Win32::Networking::WinHttp::{
     ERROR_WINHTTP_NAME_NOT_RESOLVED, ERROR_WINHTTP_OPERATION_CANCELLED,
     ERROR_WINHTTP_SECURE_FAILURE, ERROR_WINHTTP_TIMEOUT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
     WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
-    WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RETRY_AFTER,
-    WINHTTP_QUERY_STATUS_CODE,
+    WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_QUERY_STATUS_CODE,
 };
 
 use super::config::HttpUrl;
@@ -112,6 +112,16 @@ pub(crate) struct ResponseHead {
     pub(crate) https: bool,
 }
 
+/// 响应头重定向策略。
+///
+/// AI 对话请求带 `Authorization`，必须保持 `Never` 以免凭据被转发到其它主机；
+/// 联网搜索不带凭据，且 Bing 会 302 到 `cn.bing.com`，需要 `Follow`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RedirectPolicy {
+    Never,
+    Follow,
+}
+
 struct Handle(*mut c_void);
 
 impl Drop for Handle {
@@ -130,15 +140,20 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// 发送一个 HTTP(S) 请求，并在读取响应体时逐块回调。
 ///
-/// - 禁止重定向，避免 Authorization 头被转发到其它主机。
+/// - `redirect` 决定是否跟随 3xx；带 `Authorization` 的 AI 请求必须传
+///   [`RedirectPolicy::Never`]，以免凭据被转发到其它主机。
 /// - 使用系统自动代理（IE/系统设置）。
 /// - `cancel` 在每个网络读取边界检查；Windows 阻塞调用最多等待接收超时。
+// 8 个参数都是一次请求的独立维度（方法 / 地址 / 头 / 体 / 超时 / 重定向 / 取消 / 流式回调），
+// 合成结构体只会把同样的字段换个地方写，故显式放行 clippy 的参数数量上限。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn request(
     method: &str,
     url: &HttpUrl,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
     timeouts: HttpTimeouts,
+    redirect: RedirectPolicy,
     cancel: &AtomicBool,
     mut on_chunk: impl FnMut(&ResponseHead, &[u8]) -> Result<(), HttpError>,
 ) -> Result<ResponseHead, HttpError> {
@@ -204,7 +219,10 @@ pub(crate) fn request(
     }
     let request = Handle(request);
 
-    let redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes();
+    let redirect = match redirect {
+        RedirectPolicy::Never => WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes(),
+        RedirectPolicy::Follow => WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS.to_ne_bytes(),
+    };
     unsafe {
         WinHttpSetOption(
             Some(request.0 as *const c_void),
@@ -439,6 +457,7 @@ mod tests {
             ],
             Some(br#"{"stream":true}"#),
             HttpTimeouts::default(),
+            RedirectPolicy::Never,
             &cancel,
             |head, chunk| {
                 assert_eq!(head.status, 200);
@@ -481,6 +500,7 @@ mod tests {
             &[("Authorization", "Bearer k")],
             None,
             HttpTimeouts::default(),
+            RedirectPolicy::Never,
             &cancel,
             |_, chunk| {
                 body.extend_from_slice(chunk);
@@ -519,6 +539,7 @@ mod tests {
                 send_ms: 1000,
                 receive_ms: 1000,
             },
+            RedirectPolicy::Never,
             &cancel,
             |_, _| Ok(()),
         )
@@ -547,6 +568,7 @@ mod tests {
             &[],
             None,
             HttpTimeouts::default(),
+            RedirectPolicy::Never,
             &cancel,
             |_, _| Ok(()),
         )

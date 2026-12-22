@@ -76,7 +76,7 @@ export interface ContextUsage {
 export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
-  | { op: 'send'; text: string; session_id?: string; attachment_id?: string }
+  | { op: 'send'; text: string; session_id?: string; attachment_id?: string; web_search?: boolean }
   | { op: 'ask'; prompt: string; answer: string; question: string }
   | { op: 'attachment_clear' }
   | { op: 'regenerate'; session_id: string }
@@ -91,6 +91,7 @@ export type AiRequest =
   | { op: 'new_chat' }
   | { op: 'key_get' }
   | { op: 'key_clear' }
+  | { op: 'web_search_set'; enabled: boolean }
 
 export type AiEvent =
   | {
@@ -104,8 +105,18 @@ export type AiEvent =
       active_session: Session | null
       active_state: ChatStatus
       pending_attachment: ImageAttachment | null
+      web_search: boolean
     }
   | ({ type: 'context_usage'; session_id: string } & ContextUsage)
+  | {
+      type: 'search_status'
+      session_id: string
+      ok: boolean
+      provider: string
+      hits: number
+      elapsed_ms: number
+      injection_tokens: number
+    }
   | { type: 'session'; session: Session; state: ChatStatus }
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'delta'; session_id: string; index: number; delta: string }
@@ -120,6 +131,7 @@ export type AiEvent =
 const EVENT_TYPES = [
   'sync',
   'context_usage',
+  'search_status',
   'session',
   'sessions',
   'delta',

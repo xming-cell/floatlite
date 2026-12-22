@@ -17,6 +17,7 @@ use super::protocol::{
     AiEvent, AiRequest, ImageAttachment, ModelListResult, TestResult, UiError,
     MAX_MODEL_LIST_ITEMS, MAX_PROMPT_CHARS,
 };
+use super::search;
 use super::sse::SseParser;
 use crate::events::{push_event_wake, Event};
 
@@ -43,6 +44,15 @@ pub(crate) enum WorkerEvent {
     },
     TestResult(TestResult),
     ModelListResult(ModelListResult),
+    /// 联网检索状态（不含查询与结果正文）。
+    SearchStatus {
+        session_id: String,
+        ok: bool,
+        provider: String,
+        hits: usize,
+        elapsed_ms: u64,
+        injection_tokens: u32,
+    },
 }
 
 struct ActiveChat {
@@ -94,7 +104,14 @@ impl AiService {
                 session_id,
                 text,
                 attachment_id,
-            } => self.start_send(session_id, &text, attachment_id.as_deref(), main_thread),
+                web_search,
+            } => self.start_send(
+                session_id,
+                &text,
+                attachment_id.as_deref(),
+                web_search,
+                main_thread,
+            ),
             AiRequest::Regenerate { session_id } => self.regenerate(&session_id, main_thread),
             AiRequest::Stop => self.stop(),
             AiRequest::HistoryList { query } => self.history_list(query.as_deref()),
@@ -122,6 +139,7 @@ impl AiService {
             AiRequest::KeyGet => self.key_get(),
             AiRequest::KeyClear => self.key_clear(),
             AiRequest::AttachmentClear => self.clear_pending(),
+            AiRequest::WebSearchSet { enabled } => self.web_search_set(enabled),
         }
     }
 
@@ -235,6 +253,21 @@ impl AiService {
                 self.models_running = false;
                 vec![AiEvent::ModelListResult(result)]
             }
+            WorkerEvent::SearchStatus {
+                session_id,
+                ok,
+                provider,
+                hits,
+                elapsed_ms,
+                injection_tokens,
+            } => vec![AiEvent::SearchStatus {
+                session_id,
+                ok,
+                provider,
+                hits,
+                elapsed_ms,
+                injection_tokens,
+            }],
         }
     }
 
@@ -265,8 +298,15 @@ impl AiService {
             }
         };
         let configured = config.is_some() && has_key;
-        let (base_url, model, context_limit) = config
-            .map(|config| (config.base_url, config.model, config.context_limit))
+        let (base_url, model, context_limit, web_search) = config
+            .map(|config| {
+                (
+                    config.base_url,
+                    config.model,
+                    config.context_limit,
+                    config.web_search,
+                )
+            })
             .unwrap_or_default();
         let (active_session, active_state) = if let Some(active) = &self.active {
             (Some(active.session.clone()), active.state.to_string())
@@ -293,6 +333,7 @@ impl AiService {
             active_session,
             active_state,
             pending_attachment: self.pending.as_ref().map(|p| p.attachment.clone()),
+            web_search,
         }
     }
 
@@ -308,6 +349,7 @@ impl AiService {
         session_id: Option<String>,
         text: &str,
         attachment_id: Option<&str>,
+        web_search: Option<bool>,
         main_thread: u32,
     ) -> Vec<AiEvent> {
         if self.active.is_some() {
@@ -367,7 +409,14 @@ impl AiService {
             image: image_meta,
         });
         session.updated_at = now;
-        let mut events = self.begin_generation(session, config, key, main_thread);
+        // 联网搜索开关：请求显式值优先，否则用配置值。
+        let search_enabled = web_search.unwrap_or(config.web_search);
+        let search_query = if search_enabled {
+            Some(text.to_string())
+        } else {
+            None
+        };
+        let mut events = self.begin_generation(session, config, key, search_query, main_thread);
         if selected.is_some() {
             if matches!(events.first(), Some(AiEvent::Error { .. })) {
                 if let Some((session_id, file)) = saved_image {
@@ -402,7 +451,16 @@ impl AiService {
             return self.error("regenerate", "没有可重新生成的用户消息");
         }
         session.updated_at = history::now_millis();
-        self.begin_generation(session, config, key, main_thread)
+        // 重新生成沿用配置里的开关，用最后一条用户消息作检索词。
+        let search_query = if config.web_search {
+            session
+                .messages
+                .last()
+                .map(|message| message.content.clone())
+        } else {
+            None
+        };
+        self.begin_generation(session, config, key, search_query, main_thread)
     }
 
     /// 当前是否正在生成回复（用于划词追问交接前拦截）。
@@ -453,7 +511,8 @@ impl AiService {
             image: None,
         });
         session.updated_at = now;
-        self.begin_generation(session, config, key, main_thread)
+        // 划词追问不接联网搜索（006c 的「AI 搜索」仍是一次性请求、不接搜索 API）。
+        self.begin_generation(session, config, key, None, main_thread)
     }
 
     fn begin_generation(
@@ -461,22 +520,11 @@ impl AiService {
         mut session: Session,
         config: AiConfig,
         key: String,
+        search_query: Option<String>,
         main_thread: u32,
     ) -> Vec<AiEvent> {
         let url = match config.chat_url() {
             Ok(url) => url,
-            Err(err) => return self.error("send", &err),
-        };
-        let body_with_usage = match self.build_chat_body(
-            &config,
-            &session,
-            !INCLUDE_USAGE_UNSUPPORTED.load(Ordering::Relaxed),
-        ) {
-            Ok(body) => body,
-            Err(err) => return self.error("send", &err),
-        };
-        let body_fallback = match self.build_chat_body(&config, &session, false) {
-            Ok(body) => body,
             Err(err) => return self.error("send", &err),
         };
         let request_message_count = session.messages.len();
@@ -497,6 +545,9 @@ impl AiService {
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let worker_session = session_id.clone();
+        let worker_config = config.clone();
+        let worker_messages = session.messages.clone();
+        let history_dir = self.history.dir().to_path_buf();
         self.active = Some(ActiveChat {
             session: session.clone(),
             assistant_index,
@@ -509,8 +560,10 @@ impl AiService {
             .spawn(move || {
                 run_chat_worker(
                     url,
-                    body_with_usage,
-                    body_fallback,
+                    worker_config,
+                    worker_messages,
+                    history_dir,
+                    search_query,
                     request_message_count,
                     &key,
                     worker_session,
@@ -619,7 +672,12 @@ impl AiService {
         key: Option<String>,
         context_limit: Option<u32>,
     ) -> Vec<AiEvent> {
-        let config = match config::validate_config_with_limit(base_url, model, context_limit) {
+        // 保存配置不动联网搜索开关：它由输入区开关单独维护。
+        let web_search = config::load(&self.config_path)
+            .map(|existing| existing.web_search)
+            .unwrap_or(false);
+        let config = match config::validate_config_full(base_url, model, context_limit, web_search)
+        {
             Ok(config) => config,
             Err(err) => return self.error("config_save", &err),
         };
@@ -636,6 +694,22 @@ impl AiService {
                 return self.error("config_save", &err);
             }
         }
+        vec![self.sync_event()]
+    }
+
+    fn web_search_set(&mut self, enabled: bool) -> Vec<AiEvent> {
+        // 只改开关：接口地址、模型、上下文上限与密钥保持原样。
+        let Some(existing) = config::load(&self.config_path) else {
+            return self.error("web_search_set", "尚未配置 AI 接口");
+        };
+        let updated = AiConfig {
+            web_search: enabled,
+            ..existing
+        };
+        if let Err(err) = config::save(&self.config_path, &updated) {
+            return self.error("web_search_set", &err);
+        }
+        log::info!("search: 联网搜索开关已设为 {enabled}");
         vec![self.sync_event()]
     }
 
@@ -750,64 +824,69 @@ impl AiService {
             message: message.to_string(),
         }]
     }
+}
 
-    /// 构造 OpenAI 兼容请求体：带图用户消息从会话目录读取 PNG，以 data URL 发送；
-    /// 图片字节不进入会话 JSON 与日志；读图失败时明确报错，不静默降级为纯文本。
-    fn build_chat_body(
-        &self,
-        config: &AiConfig,
-        session: &Session,
-        include_usage: bool,
-    ) -> Result<String, String> {
-        let mut messages = Vec::new();
-        for message in &session.messages {
-            match message.role {
-                Role::User => match &message.image {
-                    Some(image) => match self.history.load_image(&session.id, &image.file) {
-                        Some(bytes) => {
-                            let mut parts = Vec::new();
-                            if !message.content.is_empty() {
-                                parts.push(json!({ "type": "text", "text": message.content }));
-                            }
-                            parts.push(json!({
-                                "type": "image_url",
-                                "image_url": { "url": crate::imaging::data_url(&bytes) }
-                            }));
-                            messages.push(json!({
-                                "role": "user",
-                                "content": parts,
-                            }));
+/// 组装聊天请求体：带图用户消息从会话目录读取 PNG，以 data URL 发送；图片字节不进入
+/// 会话 JSON 与日志；读图失败时明确报错，不静默降级为纯文本。
+/// `injection` 是联网检索资料块，作为 system 消息插在历史之前，只进当次请求、不写入历史文件。
+fn build_chat_body(
+    history: &HistoryStore,
+    config: &AiConfig,
+    session: &Session,
+    include_usage: bool,
+    injection: Option<&str>,
+) -> Result<String, String> {
+    let mut messages = Vec::new();
+    if let Some(block) = injection.filter(|block| !block.trim().is_empty()) {
+        messages.push(json!({ "role": "system", "content": block }));
+    }
+    for message in &session.messages {
+        match message.role {
+            Role::User => match &message.image {
+                Some(image) => match history.load_image(&session.id, &image.file) {
+                    Some(bytes) => {
+                        let mut parts = Vec::new();
+                        if !message.content.is_empty() {
+                            parts.push(json!({ "type": "text", "text": message.content }));
                         }
-                        None => {
-                            log::warn!("ai: 会话图片缺失：{}", image.file);
-                            return Err(format!("会话图片缺失，无法带图发送：{}", image.file));
-                        }
-                    },
-                    None => messages.push(json!({
-                        "role": "user",
-                        "content": message.content,
-                    })),
-                },
-                Role::Assistant => {
-                    if !message.content.is_empty() {
+                        parts.push(json!({
+                            "type": "image_url",
+                            "image_url": { "url": crate::imaging::data_url(&bytes) }
+                        }));
                         messages.push(json!({
-                            "role": "assistant",
-                            "content": message.content,
+                            "role": "user",
+                            "content": parts,
                         }));
                     }
+                    None => {
+                        log::warn!("ai: 会话图片缺失：{}", image.file);
+                        return Err(format!("会话图片缺失，无法带图发送：{}", image.file));
+                    }
+                },
+                None => messages.push(json!({
+                    "role": "user",
+                    "content": message.content,
+                })),
+            },
+            Role::Assistant => {
+                if !message.content.is_empty() {
+                    messages.push(json!({
+                        "role": "assistant",
+                        "content": message.content,
+                    }));
                 }
             }
         }
-        let mut payload = json!({
-            "model": config.model,
-            "messages": messages,
-            "stream": true,
-        });
-        if include_usage {
-            payload["stream_options"] = json!({ "include_usage": true });
-        }
-        Ok(payload.to_string())
     }
+    let mut payload = json!({
+        "model": config.model,
+        "messages": messages,
+        "stream": true,
+    });
+    if include_usage {
+        payload["stream_options"] = json!({ "include_usage": true });
+    }
+    Ok(payload.to_string())
 }
 
 pub(crate) fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
@@ -824,8 +903,10 @@ pub(crate) fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
 #[allow(clippy::too_many_arguments)]
 fn run_chat_worker(
     url: super::config::HttpUrl,
-    body_with_usage: String,
-    body_fallback: String,
+    config: AiConfig,
+    messages: Vec<Message>,
+    history_dir: PathBuf,
+    search_query: Option<String>,
     request_message_count: usize,
     key: &str,
     session_id: String,
@@ -837,6 +918,110 @@ fn run_chat_worker(
     for (name, value) in &extra_headers {
         headers.push((name, value.as_str()));
     }
+
+    // 联网检索：失败不阻断回答，改为注入「未检索到资料」说明。
+    let injection = search_query.as_deref().map(|query| {
+        let started = Instant::now();
+        let (block, ok, provider, hits, elapsed_ms) = match search::search(query, &cancel) {
+            Ok(outcome) => {
+                let block = search::build_injection_block(&outcome.hits);
+                (
+                    block,
+                    true,
+                    outcome.provider.to_string(),
+                    outcome.hits.len(),
+                    outcome.elapsed_ms,
+                )
+            }
+            Err(error) => {
+                log::warn!(
+                    "search: 检索失败 kind={:?} reason={}，按未检索到资料继续回答",
+                    error.kind,
+                    error.reason
+                );
+                (
+                    search::build_failure_block(error.reason),
+                    false,
+                    "none".to_string(),
+                    0,
+                    started.elapsed().as_millis() as u64,
+                )
+            }
+        };
+        // 注入块 token 粗估回传前端，用于 007a「本次检索资料」明细；正文不出壳。
+        let injection_tokens = context::estimate_text_tokens(&block);
+        push_event_wake(
+            Event::AiWorker(WorkerEvent::SearchStatus {
+                session_id: session_id.clone(),
+                ok,
+                provider,
+                hits,
+                elapsed_ms,
+                injection_tokens,
+            }),
+            main_thread,
+        );
+        block
+    });
+
+    // 检索内容只在内存里拼进本次请求，不写历史文件。
+    let session = Session {
+        id: session_id.clone(),
+        title: String::new(),
+        created_at: 0,
+        updated_at: 0,
+        messages,
+        origin: None,
+    };
+    let history = HistoryStore::new(history_dir);
+    let build = |include_usage: bool| {
+        build_chat_body(
+            &history,
+            &config,
+            &session,
+            include_usage,
+            injection.as_deref(),
+        )
+    };
+    let body_with_usage = match build(!INCLUDE_USAGE_UNSUPPORTED.load(Ordering::Relaxed)) {
+        Ok(body) => body,
+        Err(err) => {
+            push_event_wake(
+                Event::AiWorker(WorkerEvent::Finished {
+                    session_id,
+                    state: "error".to_string(),
+                    error: Some(UiError {
+                        message: err,
+                        action: Some("重试".to_string()),
+                        retry_after_seconds: None,
+                    }),
+                    usage: None,
+                }),
+                main_thread,
+            );
+            return;
+        }
+    };
+    let body_fallback = match build(false) {
+        Ok(body) => body,
+        Err(err) => {
+            push_event_wake(
+                Event::AiWorker(WorkerEvent::Finished {
+                    session_id,
+                    state: "error".to_string(),
+                    error: Some(UiError {
+                        message: err,
+                        action: Some("重试".to_string()),
+                        retry_after_seconds: None,
+                    }),
+                    usage: None,
+                }),
+                main_thread,
+            );
+            return;
+        }
+    };
+
     let attempted_usage = body_with_usage != body_fallback;
     let (mut result, mut stream_state) = execute_chat_request(
         &url,
@@ -933,6 +1118,7 @@ fn execute_chat_request(
         headers,
         Some(body.as_bytes()),
         HttpTimeouts::default(),
+        http::RedirectPolicy::Never,
         cancel,
         |head, chunk| {
             if cancel.load(Ordering::Relaxed) {
@@ -1055,6 +1241,7 @@ fn fetch_model_list(base_url: &str, key: &str) -> ModelListResult {
         &headers,
         None,
         HttpTimeouts::default(),
+        http::RedirectPolicy::Never,
         &cancel,
         |head, chunk| {
             if head.status == 200 {
@@ -1117,6 +1304,7 @@ fn test_connection(config: &AiConfig, key: &str) -> TestResult {
         &headers,
         None,
         HttpTimeouts::default(),
+        http::RedirectPolicy::Never,
         &cancel,
         |head, chunk| {
             if (200..300).contains(&head.status) {
@@ -1174,6 +1362,7 @@ fn test_fallback_chat(config: &AiConfig, key: &str, https: bool, started: Instan
         &headers,
         Some(body.as_bytes()),
         HttpTimeouts::default(),
+        http::RedirectPolicy::Never,
         &cancel,
         |head, chunk| {
             if (200..300).contains(&head.status) {
@@ -1418,6 +1607,7 @@ mod tests {
             base_url: "https://api.example.com/v1".into(),
             model: "m".into(),
             context_limit: None,
+            web_search: false,
         };
         let session = Session {
             id: "s".into(),
@@ -1449,16 +1639,13 @@ mod tests {
             ],
             origin: None,
         };
-        let raw = AiService::new()
-            .build_chat_body(&config, &session, true)
-            .unwrap();
+        let history = HistoryStore::new(std::env::temp_dir());
+        let raw = build_chat_body(&history, &config, &session, true, None).unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(body["model"], "m");
         assert_eq!(body["stream"], true);
         assert_eq!(body["stream_options"]["include_usage"], true);
-        let raw_no_usage = AiService::new()
-            .build_chat_body(&config, &session, false)
-            .unwrap();
+        let raw_no_usage = build_chat_body(&history, &config, &session, false, None).unwrap();
         let body_no_usage: Value = serde_json::from_str(&raw_no_usage).unwrap();
         assert!(body_no_usage.get("stream_options").is_none());
         let messages = body["messages"].as_array().unwrap();
@@ -1488,6 +1675,7 @@ mod tests {
             base_url: "https://api.example.com/v1".into(),
             model: "m".into(),
             context_limit: None,
+            web_search: false,
         };
         let mut session = service.history.create_session("解释图片");
         let file = "msg-0.png".to_string();
@@ -1507,7 +1695,7 @@ mod tests {
                 thumbnail: "data:image/png;base64,AA==".into(),
             }),
         });
-        let raw = service.build_chat_body(&config, &session, false).unwrap();
+        let raw = build_chat_body(&service.history, &config, &session, false, None).unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.len(), 2);
@@ -1518,9 +1706,7 @@ mod tests {
             .unwrap()
             .starts_with("data:image/png;base64,"));
         service.history.delete_image(&session.id, "msg-0.png");
-        let err = service
-            .build_chat_body(&config, &session, false)
-            .unwrap_err();
+        let err = build_chat_body(&service.history, &config, &session, false, None).unwrap_err();
         assert!(err.contains("会话图片缺失"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }

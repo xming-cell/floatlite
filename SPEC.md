@@ -101,3 +101,37 @@
 
 - 输入区开关的图标与位置（复用 `Icon.vue` 现有图标还是新增一枚）。
 - 检索失败时错误条的文案与是否复用现有「重试」动作。
+
+## 实现结果（2026-12-22 收工）
+
+- 开关：输入区新增 `globe` 图标 + 「联网」文字按钮（`ChatView.vue` + `kit.css .web-btn`），默认关；状态存 `config.json` 的 `web_search`（缺字段 / `null` / 非布尔一律拒绝或按 `false`）。
+- 检索：`src/ai/search.rs`（Bing RSS → Bing HTML 有序回退、Transient 重试 3 次 / 1.5 s、长度守卫、相关性守卫、实体解码、注入块与失败块模板）；`http.rs` 新增 `RedirectPolicy`（AI 请求恒 `Never`，搜索 `Follow`）。
+- 注入：worker 线程先检索再发请求；注入块作为 **system 消息插在历史之前**，只进当次请求，不写历史文件；失败不阻断回答，改为注入「未检索到可用资料」说明。
+- 引用链接：`MarkdownBody.vue` 左键 → `open_url` IPC → `panel_child` 用 `ShellExecuteW` 打开；Shift+点击 / 空格键仍复制；`core/ipc.rs` 只放行 `http` / `https`。
+- 007a 明细：`search_status` 事件新增 `injection_tokens`（Rust 用 `context::estimate_text_tokens` 粗估注入块），前端 `context.ts` 的 `searchTokens` 不再恒为 0；有服务端 usage 时不重复计入总量，只在明细单列。
+- 日志：只记 `search: provider=… hits=… ms=… status=…` 与 `panel: open url host=…`，无查询、无标题、无摘要、无完整 URL。
+
+## 验收记录（2026-12-22）
+
+环境：Windows 11 VM（guest 隔离目录 `C:\FLTest\007b\data`，release 构建），本地 mock `127.0.0.1:18772` 记录每次请求体并回放带引用的 SSE 回答；Bing 走 guest 系统代理（`169.254.156.119:8888`）。门禁：完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（168 通过 / 1 ignored）。
+
+| # | 验收项 | 结果 | 证据 |
+|---|---|---|---|
+| 1 | provider 与回退 | RSS 首选实测成功；HTML 回退与「两者都失败不阻断」**仅单测覆盖，未做 VM 失败注入** | 日志 `search: provider=bing-rss hits=5 ms=772 status=ok`；`src/ai/search.rs` 15 项单测 |
+| 2 | 重试与相关性守卫 | 单测覆盖（0 字节重试、降级页判 `LowRelevance` 并回退）；VM 未构造失败 | `low_relevance_guard_flags_degraded_serp`、`honours_limit_and_rejects_empty_parses` 等 |
+| 3 | 开关与配置 | 通过 | `docs/shots/007b-a-toggle-off.png`（默认关，请求体无注入、无 search 日志）、`007b-b-toggle-on.png`（点击后 `config.json` 写入 `web_search:true`）、`007b-c-restart-toggle-on.png`（重启后仍为开） |
+| 4 | 注入与引用 | 通过 | mock 抓包：请求首条为 `system` 且含检索资料块（1120 字符）；历史文件 488 字节且不含注入标记；`007b-c-answer.png`（回答带 `[n]` 与来源清单）；`007b-c2-popover.png`（明细「本次检索资料 ≈ 798」） |
+| 5 | 链接放行 | 通过 | 两个 http 链接各记一条 `panel: open url host=www.rust-lang.org / doc.rust-lang.org ok=true` 并拉起 Edge；`mailto:` 弹「不支持的链接类型，未打开」且无 IPC（`007b-blocked-link.png`）；`javascript:` 被 markdown-it 默认 `validateLink` 拦成纯文本、不可点；`core/ipc.rs` 单测拒绝 `javascript:` / `file:` / `data:` / 空主机 / 超长地址 |
+| 6 | 隐私与门禁 | 通过 | guest 日志检索 `教程` / `检索资料` / `不可信数据` / `bing.com` / `摘要:` 均 0 命中；`CHECK OK` |
+
+补充实测：
+
+- 内存（面板打开、检索一轮后）：`floatlite` 壳 18.1 MB + 面板子进程 22.6 MB（WS），WebView2 12 进程合计约 650 MB（与 ISSUE-0001 一致，本片未新增常驻进程）；经托盘菜单「退出」后 `floatlite` 进程 0、属于 FloatLite 的 `msedgewebview2` 0（残留的 6 个属系统 `SearchHost.exe`）。
+- Shift+点击引用链接仍复制并提示「已复制链接」（`007b-toast-copy.png`）。
+
+已知偏差 / 说明：
+
+1. `javascript:` 链接不会变成链接（markdown-it 拒绝），所以渲染层的 `is-blocked` 分支实际覆盖的是 `ftp:` / `mailto:` / 相对地址等；两层防线（前端不发送 + Rust 白名单）都在。
+2. `http::request` 因此变成 8 个参数，加了 `#[allow(clippy::too_many_arguments)]` 并注明理由，未改成参数结构体（避免再动 5 个调用点）。
+3. 检索失败路径（网络不可用 / Bing 风控）**没有 VM 实测**，只有单测 + 失败块模板；真实供应商的引用质量也未验证（mock 回放固定文本）。
+4. 注入块 token 为粗估，与 007a 同口径，不等于供应商实际计费。

@@ -588,3 +588,30 @@
   2. guest 代理改设 `169.254.156.119:8888`（主机 VMnet1 IP，不是 WLAN IP）；`vm-proxy.py` 白名单补 `169.254.156.220`（否则静默丢包，表现为全部超时、与源不可达无法区分）。
   3. VNC（`rfb.py` → `127.0.0.1:5901`）只能截屏；逐字符往 PowerShell 打字会被 PSReadLine 预测打散，`Win+R` 会被已开窗口吃掉。`vmrun` 报凭据错误。**当前唯一可靠执行通道是 `vmctl.ps1`（agent HTTP `8111`）**。
 - 遗留 / 待用户决策：007b 通道范围（免费免 key SERP 为主 vs 用户自配 key provider 为主 + 免费回退）；Bing HTML 抓取与 AGENTS「不搬浏览器档/反爬」边界的取舍；seznam / naver 的解析规则未验证（本轮只确认 HTTP 200 与页面结构）；GitHub / StackExchange 等结构化 API 是否纳入通用搜索（它们是垂直源，不是通用网页搜索）。
+
+## 2026-12-22 · 007b · 联网搜索与引用
+
+- 用时：2026-12-22（同日；前半段由上一会话写到「前端构建通过、准备跑门禁」时中断，本会话接手）。
+- 结果：完成，tag `slice-007b`；168 个单元测试通过（1 ignored），完整 `scripts/check.ps1` 退出 0 → `CHECK OK`。
+- 接手时状态：代码已写完但未过门禁——`cargo fmt --check` 报 9 处格式差异，`cargo clippy -D warnings` 报 `http::request` 参数 8 > 7。修法：`cargo fmt`；`http::request` 加 `#[allow(clippy::too_many_arguments)]` 并写明理由（8 个参数各是一次请求的独立维度，合成结构体只会把字段换个地方写，还要再动 5 个调用点）。
+- 本会话补的缺口（SPEC 验收 #4）：`frontend/src/lib/context.ts` 的 `searchTokens` 原本恒为 0，注入量没进 007a 明细。补法：`AiEvent::SearchStatus` 新增 `injection_tokens`（Rust 用 `context::estimate_text_tokens` 粗估注入块，`context.rs` 的该函数从 `#[cfg(test)]` 放开为运行时可用）；前端按会话匹配后传入 `computeContextStats`，有服务端 usage 时不重复计入总量、只在明细单列；发送 / 重生成 / 切会话 / 新建会话时清空旧值。
+- 交付：
+  - `src/ai/search.rs`（新增）：`SearchProvider` trait + `BingRssProvider` / `BingHtmlProvider`、`SearchError` 四分类、Transient 重试 3 次 / 1.5 s、长度守卫、相关性守卫、实体解码、注入块与失败块模板；15 项单测。
+  - `src/ai/http.rs`：`RedirectPolicy::{Never, Follow}`（AI 请求恒 `Never`，搜索 `Follow` 以跟 Bing 的 302）。
+  - `src/ai/engine.rs` / `protocol.rs` / `config.rs` / `mod.rs` / `context.rs`：`web_search` 开关、`WebSearchSet`、`search_status` 事件、worker 内先检索再注入、注入块只进当次请求。
+  - `src/core/ipc.rs` / `src/panel_child.rs`：`open_url` 白名单（只放行 http/https）与 `ShellExecuteW` 打开。
+  - 前端：`ChatView.vue` 联网开关、`Icon.vue` globe、`kit.css .web-btn`、`MarkdownBody.vue` 左键开浏览器 / Shift+点击复制、`store/ai.ts` 开关与检索状态、`lib/ai.ts` 事件类型。
+  - 文档：`docs/FILEMAP.md`（search.rs、RedirectPolicy、open_url、症状表新增一行）、`SPEC.md` 实现结果与验收记录、本条 `LOG.md`、`SLICES.md`。
+- 实测证据（2026-12-22，Windows 11 VM，release，guest 隔离目录 `C:\FLTest\007b\data`，mock `127.0.0.1:18772`，驱动脚本 `C:\FLTest\007b\drive_007b.py`）：
+  - 开关：默认关时请求体无注入、无 search 日志（`007b-a-toggle-off.png`）；点击后 `config.json` 写入 `web_search:true`、日志 `search: 联网搜索开关已设为 true`（`007b-b-toggle-on.png`）；重启后按钮仍为开启态（`007b-c-restart-toggle-on.png`）。
+  - 检索与注入：日志 `search: provider=bing-rss hits=5 ms=772 status=ok`；mock 抓包确认首条消息为 `system` 且含检索资料块（1120 字符）；历史文件 488 字节、不含注入标记与命中 URL。
+  - 引用与明细：回答带 `[n]` 与来源清单（`007b-c-answer.png`）；上下文浮层「本次检索资料 ≈ 798」（`007b-c2-popover.png`）。
+  - 链接：两个 http 链接各记一条 `panel: open url host=… ok=true` 并拉起 Edge；`mailto:` 弹「不支持的链接类型，未打开」且无 IPC（`007b-blocked-link.png`）；Shift+点击复制仍可用（`007b-toast-copy.png`）。
+  - 隐私：guest 日志检索 `教程` / `检索资料` / `不可信数据` / `bing.com` / `摘要:` 均 0 命中。
+  - 内存与残留：面板打开并检索一轮后 `floatlite` 18.1 MB + 22.6 MB（WS），WebView2 12 进程约 650 MB（本片未新增常驻进程）；经托盘菜单「退出」后 FloatLite 自身进程与 WebView2 均为 0（残留 6 个属系统 `SearchHost.exe`）。
+- 教训 / 新坑：
+  1. 上一会话在「跑门禁」前中断，门禁两道（fmt、clippy）都没过——收工前必须真的跑完 `check.ps1`，不能凭「编译通过、测试通过」推断。
+  2. VM 里点击 WebView2 内的元素有两坑：浏览器被拉起后会盖住面板并抢焦点（要先 `taskkill msedge` 再点）；命中坐标必须按截图像素量（截图含 12px 边距），凭目测会差 10px 左右而静默点空——「点了没反应」先怀疑坐标，不要先怀疑功能。
+  3. `javascript:` 链接根本不会变成链接：markdown-it 默认 `validateLink` 直接拒绝，渲染成纯文本。截图里看着像删除线其实是小字号 CJK 笔画，差点误判成「被拒样式」；用 `node` 跑一遍 `md.render` 才确认。渲染层 `is-blocked` 实际覆盖 `ftp:` / `mailto:` / 相对地址。
+  4. `taskkill /IM floatlite.exe`（不带 `/F`）不会让壳退出——退出只走托盘菜单 `MENU_QUIT`。验证「退出无残留」的做法：向 `FloatLiteControl` 窗口发 `0x8001`（`lParam=0x0205`）弹出菜单，再对 `#32768` 菜单窗口发 3 次 `VK_DOWN` + `VK_RETURN` 选中「退出」。
+- 遗留：检索失败 / HTML 回退未做 VM 实测（仅单测）；真实供应商的引用质量未验证；`docs/shots/007b-*.png` 为 mock 回放证据；ISSUE-0001（面板打开内存以 WebView2 为主）仍 open。

@@ -18,7 +18,7 @@ md.renderer.rules.link_open = (tokens, idx) => {
     return (
       '<span class="md-link" role="link" tabindex="0" data-url="' +
       escaped +
-      '" title="点击复制链接">'
+      '" title="点击用浏览器打开，Shift+点击复制链接">'
     )
   }
   return '<span class="md-link is-blocked" title="不支持的链接类型">'
