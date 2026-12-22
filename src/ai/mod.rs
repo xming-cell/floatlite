@@ -2,6 +2,7 @@
 //! 密钥只在 Rust 进程中使用，不进入日志、配置或历史文件。
 
 pub(crate) mod config;
+pub(crate) mod context;
 pub(crate) mod credentials;
 pub(crate) mod engine;
 pub(crate) mod history;

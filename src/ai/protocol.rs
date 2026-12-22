@@ -1,7 +1,8 @@
 //! 前端 ↔ Rust AI IPC 协议：`AiRequest` / `AiEvent` 编解码与字段/长度校验。
 use serde_json::{json, Value};
 
-use super::config::MAX_MODEL_CHARS;
+use super::config::{MAX_CONTEXT_LIMIT, MAX_MODEL_CHARS, MIN_CONTEXT_LIMIT};
+use super::context::ContextUsage;
 use super::history::{
     valid_id, Session, SessionOrigin, SessionSummary, MAX_IMAGE_DIMENSION,
     MAX_IMAGE_THUMBNAIL_CHARS,
@@ -52,6 +53,7 @@ pub(crate) enum AiRequest {
         base_url: String,
         model: String,
         key: Option<String>,
+        context_limit: Option<u32>,
     },
     ConfigTest {
         base_url: String,
@@ -110,10 +112,12 @@ impl std::fmt::Debug for AiRequest {
                 base_url,
                 model,
                 key,
+                context_limit,
             } => f
                 .debug_struct("ConfigSave")
                 .field("base_url", base_url)
                 .field("model", model)
+                .field("context_limit", context_limit)
                 .field("key", &key.as_ref().map(|_| "[redacted]"))
                 .finish(),
             AiRequest::ConfigTest {
@@ -192,9 +196,15 @@ pub(crate) enum AiEvent {
         has_key: bool,
         base_url: String,
         model: String,
+        context_limit: Option<u32>,
+        context_usage: Option<ContextUsage>,
         active_session: Option<Session>,
         active_state: String,
         pending_attachment: Option<ImageAttachment>,
+    },
+    ContextUsage {
+        session_id: String,
+        usage: ContextUsage,
     },
     Session {
         session: Session,
@@ -239,6 +249,8 @@ impl std::fmt::Debug for AiEvent {
                 has_key,
                 base_url,
                 model,
+                context_limit,
+                context_usage,
                 active_session,
                 active_state,
                 pending_attachment,
@@ -248,9 +260,17 @@ impl std::fmt::Debug for AiEvent {
                 .field("has_key", has_key)
                 .field("base_url", base_url)
                 .field("model", model)
+                .field("context_limit", context_limit)
+                .field("has_context_usage", &context_usage.is_some())
                 .field("active_session", &active_session.as_ref().map(|s| &s.id))
                 .field("active_state", active_state)
                 .field("has_attachment", &pending_attachment.is_some())
+                .finish(),
+            AiEvent::ContextUsage { session_id, usage } => f
+                .debug_struct("ContextUsage")
+                .field("session_id", session_id)
+                .field("prompt_tokens", &usage.prompt_tokens)
+                .field("request_message_count", &usage.request_message_count)
                 .finish(),
             AiEvent::Session { session, state } => f
                 .debug_struct("Session")
@@ -348,10 +368,14 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
             base_url,
             model,
             key,
+            context_limit,
         } => {
             let mut value = json!({ "op": "config_save", "base_url": base_url, "model": model });
             if let Some(key) = key {
                 value["key"] = json!(key);
+            }
+            if let Some(limit) = context_limit {
+                value["context_limit"] = json!(limit);
             }
             value
         }
@@ -454,7 +478,27 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
             exact_keys(value, &["op"])?;
             Some(AiRequest::HistoryClear)
         }
-        "config_save" | "config_test" => {
+        "config_save" => {
+            allowed_keys(
+                value,
+                &["op", "base_url", "model"],
+                &["key", "context_limit"],
+            )?;
+            let base_url = value.get("base_url")?.as_str()?;
+            let model = value.get("model")?.as_str()?;
+            if base_url.chars().count() > 2048 || model.chars().count() > 200 {
+                return None;
+            }
+            let key = optional_key(value)?;
+            let context_limit = optional_context_limit(value)?;
+            Some(AiRequest::ConfigSave {
+                base_url: base_url.to_string(),
+                model: model.to_string(),
+                key,
+                context_limit,
+            })
+        }
+        "config_test" => {
             allowed_keys(value, &["op", "base_url", "model"], &["key"])?;
             let base_url = value.get("base_url")?.as_str()?;
             let model = value.get("model")?.as_str()?;
@@ -462,20 +506,10 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
                 return None;
             }
             let key = optional_key(value)?;
-            let base_url = base_url.to_string();
-            let model = model.to_string();
-            Some(if op == "config_save" {
-                AiRequest::ConfigSave {
-                    base_url,
-                    model,
-                    key,
-                }
-            } else {
-                AiRequest::ConfigTest {
-                    base_url,
-                    model,
-                    key,
-                }
+            Some(AiRequest::ConfigTest {
+                base_url: base_url.to_string(),
+                model: model.to_string(),
+                key,
             })
         }
         "model_list" => {
@@ -533,6 +567,19 @@ fn optional_field_id(value: &Value, field: &str) -> Option<Option<String>> {
                 return None;
             }
             Some(Some(id.to_string()))
+        }
+    }
+}
+
+fn optional_context_limit(value: &Value) -> Option<Option<u32>> {
+    match value.get("context_limit") {
+        None | Some(Value::Null) => Some(None),
+        Some(raw) => {
+            let n = raw.as_u64()?;
+            if n < u64::from(MIN_CONTEXT_LIMIT) || n > u64::from(MAX_CONTEXT_LIMIT) {
+                return None;
+            }
+            Some(Some(n as u32))
         }
     }
 }
@@ -595,6 +642,8 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             has_key,
             base_url,
             model,
+            context_limit,
+            context_usage,
             active_session,
             active_state,
             pending_attachment,
@@ -604,9 +653,17 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "has_key": has_key,
             "base_url": base_url,
             "model": model,
+            "context_limit": context_limit,
+            "context_usage": context_usage.as_ref().map(ContextUsage::to_value),
             "active_session": active_session.as_ref().map(Session::to_value),
             "active_state": active_state,
             "pending_attachment": pending_attachment.as_ref().map(attachment_to_value),
+        }),
+        AiEvent::ContextUsage { session_id, usage } => json!({
+            "type": "context_usage",
+            "session_id": session_id,
+            "prompt_tokens": usage.prompt_tokens,
+            "request_message_count": usage.request_message_count,
         }),
         AiEvent::Session { session, state } => json!({
             "type": "session",
@@ -687,6 +744,8 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                     "has_key",
                     "base_url",
                     "model",
+                    "context_limit",
+                    "context_usage",
                     "active_session",
                     "active_state",
                     "pending_attachment",
@@ -696,6 +755,12 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
             let has_key = value.get("has_key")?.as_bool()?;
             let base_url = value.get("base_url")?.as_str()?;
             let model = value.get("model")?.as_str()?;
+            let context_limit = optional_context_limit(value)?;
+            let context_usage = match value.get("context_usage") {
+                Some(Value::Null) => None,
+                Some(raw) => Some(ContextUsage::from_value(raw)?),
+                None => return None,
+            };
             let active_session = match value.get("active_session") {
                 Some(Value::Null) => None,
                 Some(raw) => Some(Session::from_value(raw)?),
@@ -718,9 +783,38 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 has_key,
                 base_url: base_url.to_string(),
                 model: model.to_string(),
+                context_limit,
+                context_usage,
                 active_session,
                 active_state: active_state.to_string(),
                 pending_attachment,
+            })
+        }
+        "context_usage" => {
+            exact_keys(
+                value,
+                &[
+                    "type",
+                    "session_id",
+                    "prompt_tokens",
+                    "request_message_count",
+                ],
+            )?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            let prompt_tokens = value.get("prompt_tokens")?.as_u64()?;
+            let request_message_count = value.get("request_message_count")?.as_u64()?;
+            if prompt_tokens > 10_000_000 || request_message_count > 100_000 {
+                return None;
+            }
+            Some(AiEvent::ContextUsage {
+                session_id: session_id.to_string(),
+                usage: ContextUsage {
+                    prompt_tokens: prompt_tokens as u32,
+                    request_message_count: request_message_count as usize,
+                },
             })
         }
         "session" => {
@@ -1084,11 +1178,13 @@ mod tests {
                 base_url: "https://a".into(),
                 model: "m".into(),
                 key: None,
+                context_limit: Some(32_000),
             },
             AiRequest::ConfigSave {
                 base_url: "https://a".into(),
                 model: "m".into(),
                 key: Some("k".into()),
+                context_limit: None,
             },
             AiRequest::ConfigTest {
                 base_url: "https://a".into(),
@@ -1120,6 +1216,7 @@ mod tests {
             base_url: "https://a".into(),
             model: "m".into(),
             key: Some("sk-secret-value".into()),
+            context_limit: None,
         };
         let text = format!("{save:?}");
         assert!(!text.contains("sk-secret-value"));
@@ -1155,6 +1252,11 @@ mod tests {
                 has_key: true,
                 base_url: "https://a".into(),
                 model: "m".into(),
+                context_limit: Some(128_000),
+                context_usage: Some(ContextUsage {
+                    prompt_tokens: 420,
+                    request_message_count: 1,
+                }),
                 active_session: Some(session.clone()),
                 active_state: "streaming".into(),
                 pending_attachment: Some(sample_attachment()),
@@ -1164,9 +1266,18 @@ mod tests {
                 has_key: false,
                 base_url: String::new(),
                 model: String::new(),
+                context_limit: None,
+                context_usage: None,
                 active_session: None,
                 active_state: "idle".into(),
                 pending_attachment: None,
+            },
+            AiEvent::ContextUsage {
+                session_id: "s1".into(),
+                usage: ContextUsage {
+                    prompt_tokens: 800,
+                    request_message_count: 3,
+                },
             },
             AiEvent::Session {
                 session: session.clone(),
@@ -1240,6 +1351,8 @@ mod tests {
             json!({ "op": "attachment_clear", "extra": 1 }),
             json!({ "op": "history_get", "session_id": 1 }),
             json!({ "op": "config_save", "base_url": "a", "model": "m", "key": 1 }),
+            json!({ "op": "config_save", "base_url": "a", "model": "m", "context_limit": 100 }),
+            json!({ "op": "config_save", "base_url": "a", "model": "m", "context_limit": "32k" }),
             json!({ "op": "model_list" }),
             json!({ "op": "model_list", "base_url": "https://a", "key": "x" }),
             json!({ "op": "new_chat", "extra": 1 }),

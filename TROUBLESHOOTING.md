@@ -261,3 +261,9 @@
 - **朗读隐私与资源验收**：全量日志只应出现 `tts: start/done/stop voice=... mode=... duration_ms=...`；验收时对日志检索选区 / 结果关键词应 0 命中，同时核对 history 目录无新增、剪贴板哨兵不变。`mem.ps1` 在空闲 / 朗读中 / 停止后各测一次，并确认无常驻 SAPI 进程；本片实测空闲 11.79/1.96 → 朗读中 36.15/7.28 → 停止后 26.64/6.18 MB。
 - **无系统声音（空列表）无法在 VM 自然构造**：不要为验收卸载宿主声音驱动；用 `choose_voice` / `empty_text_does_not_start_speech` / `speech_result_notice_covers_fallback_and_failures` 单测与空列表 UI 代码路径覆盖，并在 SPEC 验收记录中注明。
 - **声音菜单是独立无焦点层窗口**：`FloatLiteSelectionVoiceMenu` 要纳入 `SelectionUi::contains_point`；锚点按工具条/结果卡位置夹紧工作区；点外部 / Esc / 选区变化 / 新动作都要收起；词典喇叭只有 `Layout::hit` 在裁剪后的 body 区域内才命中。
+
+## 2026-12-22 · 007a VM 面板驱动排障记录（冷启动 / 坐标 / 二进制哈希）
+
+- **WebView2 面板冷启动 8～17 s：不要在固定 sleep 后直接点击 / 粘贴**：面板先显示原生快窗「正在唤醒面板」，此时点击落在快窗或未就绪页面上，脚本看似成功但问题从未发出（截图一直是空态）。驱动应轮询 guest `floatlite.log` 的 `panel: shown`（或窗口标题 / 截图状态）再输入；本次 4 个场景均约 7.5～8.8 s 才开始显示。
+- **截图预览的 12px 边距与坐标**：444×624 预览由 420×600 窗口加 12px 边距组成；按预览直接估点击点会偏。先按像素定位（本次芯片 y=352 → 窗口 y=340，窗口坐标 = 预览坐标 − 12）；「清除」芯片在已有上限时显示、隐藏后芯片组右对齐会整体右移约 36px，切状态后要重新定位。
+- **guest 上的旧 exe 可能同字节数但不同哈希**：`C:\FLTest\007a\floatlite.exe` 与主机新 `target\release\floatlite.exe` 同为 2,201,088 字节，但 SHA-256 不同，导致新行为 / 新配置 UI 缺失。验收前用 `Get-FileHash` 对比主机与 guest，确认一致再跑；重新上传后配置与 usage 回退才通过。

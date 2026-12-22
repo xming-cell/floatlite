@@ -68,6 +68,11 @@ export interface ModelListResult {
   message: string
 }
 
+export interface ContextUsage {
+  prompt_tokens: number
+  request_message_count: number
+}
+
 export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
@@ -80,7 +85,7 @@ export type AiRequest =
   | { op: 'history_get'; session_id: string }
   | { op: 'history_delete'; session_id: string }
   | { op: 'history_clear' }
-  | { op: 'config_save'; base_url: string; model: string; key?: string }
+  | { op: 'config_save'; base_url: string; model: string; key?: string; context_limit?: number | null }
   | { op: 'config_test'; base_url: string; model: string; key?: string }
   | { op: 'model_list'; base_url: string }
   | { op: 'new_chat' }
@@ -94,10 +99,13 @@ export type AiEvent =
       has_key: boolean
       base_url: string
       model: string
+      context_limit: number | null
+      context_usage: ContextUsage | null
       active_session: Session | null
       active_state: ChatStatus
       pending_attachment: ImageAttachment | null
     }
+  | ({ type: 'context_usage'; session_id: string } & ContextUsage)
   | { type: 'session'; session: Session; state: ChatStatus }
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'delta'; session_id: string; index: number; delta: string }
@@ -111,6 +119,7 @@ export type AiEvent =
 
 const EVENT_TYPES = [
   'sync',
+  'context_usage',
   'session',
   'sessions',
   'delta',

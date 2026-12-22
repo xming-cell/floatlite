@@ -1,5 +1,5 @@
 //! AI 对话状态机：组装请求、WinHTTP 流式、停止/重试、测试连接、`start_ask` 与写入历史。
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::config::{self, AiConfig};
+use super::context::{self, ContextUsage};
 use super::credentials;
 use super::history::{self, HistoryStore, ImageMeta, Message, MessageStatus, Role, Session};
 use super::http::{self, HttpError, HttpErrorKind, HttpTimeouts, ResponseHead};
@@ -24,6 +25,9 @@ const ERROR_BODY_LIMIT: usize = 64 * 1024;
 const ERROR_TEXT_CHARS: usize = 200;
 const SAVE_INTERVAL: Duration = Duration::from_secs(1);
 
+/// 进程内缓存：服务端拒绝 `stream_options.include_usage` 后不再携带该字段。
+static INCLUDE_USAGE_UNSUPPORTED: AtomicBool = AtomicBool::new(false);
+
 /// 后台请求线程送回壳主线程的事件。
 #[derive(Debug, Clone)]
 pub(crate) enum WorkerEvent {
@@ -35,6 +39,7 @@ pub(crate) enum WorkerEvent {
         session_id: String,
         state: String,
         error: Option<UiError>,
+        usage: Option<ContextUsage>,
     },
     TestResult(TestResult),
     ModelListResult(ModelListResult),
@@ -64,6 +69,7 @@ pub(crate) struct AiService {
     last_session_id: Option<String>,
     pending: Option<PendingImage>,
     pending_seq: u64,
+    context_usage: HashMap<String, ContextUsage>,
 }
 
 impl AiService {
@@ -77,6 +83,7 @@ impl AiService {
             last_session_id: None,
             pending: None,
             pending_seq: 0,
+            context_usage: HashMap::new(),
         }
     }
 
@@ -98,7 +105,8 @@ impl AiService {
                 base_url,
                 model,
                 key,
-            } => self.config_save(&base_url, &model, key),
+                context_limit,
+            } => self.config_save(&base_url, &model, key, context_limit),
             AiRequest::ConfigTest {
                 base_url,
                 model,
@@ -176,6 +184,7 @@ impl AiService {
                 session_id,
                 state,
                 error,
+                usage,
             } => {
                 let Some(mut active) = self.active.take() else {
                     return Vec::new();
@@ -197,11 +206,26 @@ impl AiService {
                     log::warn!("ai: 保存会话失败：{err}");
                 }
                 self.last_session_id = Some(active.session.id.clone());
-                vec![AiEvent::ChatState {
+                let mut events = Vec::with_capacity(2);
+                if let Some(usage) = usage {
+                    log::info!(
+                        "ai: usage session={} prompt_tokens={} messages={}",
+                        session_id,
+                        usage.prompt_tokens,
+                        usage.request_message_count
+                    );
+                    self.context_usage.insert(session_id.clone(), usage.clone());
+                    events.push(AiEvent::ContextUsage {
+                        session_id: session_id.clone(),
+                        usage,
+                    });
+                }
+                events.push(AiEvent::ChatState {
                     session_id,
                     state,
                     error,
-                }]
+                });
+                events
             }
             WorkerEvent::TestResult(result) => {
                 self.test_running = false;
@@ -241,8 +265,8 @@ impl AiService {
             }
         };
         let configured = config.is_some() && has_key;
-        let (base_url, model) = config
-            .map(|config| (config.base_url, config.model))
+        let (base_url, model, context_limit) = config
+            .map(|config| (config.base_url, config.model, config.context_limit))
             .unwrap_or_default();
         let (active_session, active_state) = if let Some(active) = &self.active {
             (Some(active.session.clone()), active.state.to_string())
@@ -256,11 +280,16 @@ impl AiService {
             }
             (remembered, "idle".to_string())
         };
+        let context_usage = active_session
+            .as_ref()
+            .and_then(|session| self.context_usage.get(&session.id).cloned());
         AiEvent::Sync {
             configured,
             has_key,
             base_url,
             model,
+            context_limit,
+            context_usage,
             active_session,
             active_state,
             pending_attachment: self.pending.as_ref().map(|p| p.attachment.clone()),
@@ -438,10 +467,19 @@ impl AiService {
             Ok(url) => url,
             Err(err) => return self.error("send", &err),
         };
-        let body = match self.build_chat_body(&config, &session) {
+        let body_with_usage = match self.build_chat_body(
+            &config,
+            &session,
+            !INCLUDE_USAGE_UNSUPPORTED.load(Ordering::Relaxed),
+        ) {
             Ok(body) => body,
             Err(err) => return self.error("send", &err),
         };
+        let body_fallback = match self.build_chat_body(&config, &session, false) {
+            Ok(body) => body,
+            Err(err) => return self.error("send", &err),
+        };
+        let request_message_count = session.messages.len();
         let now = history::now_millis();
         let assistant_index = session.messages.len();
         session.messages.push(Message {
@@ -469,7 +507,16 @@ impl AiService {
         let spawned = thread::Builder::new()
             .name("ai-chat".to_string())
             .spawn(move || {
-                run_chat_worker(url, body, &key, worker_session, worker_cancel, main_thread);
+                run_chat_worker(
+                    url,
+                    body_with_usage,
+                    body_fallback,
+                    request_message_count,
+                    &key,
+                    worker_session,
+                    worker_cancel,
+                    main_thread,
+                );
             });
         if let Err(err) = spawned {
             self.active = None;
@@ -515,10 +562,17 @@ impl AiService {
         match self.history.load(session_id) {
             Some(session) => {
                 self.last_session_id = Some(session_id.to_string());
-                vec![AiEvent::Session {
+                let mut events = vec![AiEvent::Session {
                     session,
                     state: "idle".to_string(),
-                }]
+                }];
+                if let Some(usage) = self.context_usage.get(session_id).cloned() {
+                    events.push(AiEvent::ContextUsage {
+                        session_id: session_id.to_string(),
+                        usage,
+                    });
+                }
+                events
             }
             None => self.error("history_get", "会话不存在或已损坏"),
         }
@@ -535,6 +589,7 @@ impl AiService {
         if let Err(err) = self.history.delete(session_id) {
             return self.error("history_delete", &err);
         }
+        self.context_usage.remove(session_id);
         if self.last_session_id.as_deref() == Some(session_id) {
             self.last_session_id = None;
         }
@@ -550,14 +605,21 @@ impl AiService {
         if let Err(err) = self.history.clear() {
             return self.error("history_clear", &err);
         }
+        self.context_usage.clear();
         self.last_session_id = None;
         vec![AiEvent::Sessions {
             sessions: self.history.list(),
         }]
     }
 
-    fn config_save(&mut self, base_url: &str, model: &str, key: Option<String>) -> Vec<AiEvent> {
-        let config = match config::validate_config(base_url, model) {
+    fn config_save(
+        &mut self,
+        base_url: &str,
+        model: &str,
+        key: Option<String>,
+        context_limit: Option<u32>,
+    ) -> Vec<AiEvent> {
+        let config = match config::validate_config_with_limit(base_url, model, context_limit) {
             Ok(config) => config,
             Err(err) => return self.error("config_save", &err),
         };
@@ -691,7 +753,12 @@ impl AiService {
 
     /// 构造 OpenAI 兼容请求体：带图用户消息从会话目录读取 PNG，以 data URL 发送；
     /// 图片字节不进入会话 JSON 与日志；读图失败时明确报错，不静默降级为纯文本。
-    fn build_chat_body(&self, config: &AiConfig, session: &Session) -> Result<String, String> {
+    fn build_chat_body(
+        &self,
+        config: &AiConfig,
+        session: &Session,
+        include_usage: bool,
+    ) -> Result<String, String> {
         let mut messages = Vec::new();
         for message in &session.messages {
             match message.role {
@@ -731,12 +798,15 @@ impl AiService {
                 }
             }
         }
-        Ok(json!({
+        let mut payload = json!({
             "model": config.model,
             "messages": messages,
             "stream": true,
-        })
-        .to_string())
+        });
+        if include_usage {
+            payload["stream_options"] = json!({ "include_usage": true });
+        }
+        Ok(payload.to_string())
     }
 }
 
@@ -751,9 +821,12 @@ pub(crate) fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_chat_worker(
     url: super::config::HttpUrl,
-    body: String,
+    body_with_usage: String,
+    body_fallback: String,
+    request_message_count: usize,
     key: &str,
     session_id: String,
     cancel: Arc<AtomicBool>,
@@ -764,46 +837,41 @@ fn run_chat_worker(
     for (name, value) in &extra_headers {
         headers.push((name, value.as_str()));
     }
-    let mut parser = SseParser::new();
-    let mut stream_state = StreamState::default();
-    let result = http::request(
-        "POST",
+    let attempted_usage = body_with_usage != body_fallback;
+    let (mut result, mut stream_state) = execute_chat_request(
         &url,
         &headers,
-        Some(body.as_bytes()),
-        HttpTimeouts::default(),
+        &body_with_usage,
+        &session_id,
         &cancel,
-        |head, chunk| {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(HttpError::cancelled());
-            }
-            if !(200..300).contains(&head.status) {
-                append_limited(&mut stream_state.error_body, chunk, ERROR_BODY_LIMIT);
-                return Ok(());
-            }
-            if stream_state.done || stream_state.stream_error.is_some() {
-                return Ok(());
-            }
-            for event in parser.feed(chunk) {
-                process_sse_event(event, &mut stream_state, &session_id, &cancel, main_thread);
-                if stream_state.done || stream_state.stream_error.is_some() {
-                    break;
-                }
-            }
-            Ok(())
-        },
+        main_thread,
     );
+    if attempted_usage
+        && !cancel.load(Ordering::Relaxed)
+        && matches!(&result, Ok(head) if head.status == 400)
+        && context::is_include_usage_rejected(&stream_state.error_body)
+    {
+        INCLUDE_USAGE_UNSUPPORTED.store(true, Ordering::Relaxed);
+        log::info!("ai: 服务端拒绝 stream_options.include_usage，自动去掉字段重试并缓存");
+        let retried = execute_chat_request(
+            &url,
+            &headers,
+            &body_fallback,
+            &session_id,
+            &cancel,
+            main_thread,
+        );
+        result = retried.0;
+        stream_state = retried.1;
+    }
     let cancelled = cancel.load(Ordering::Relaxed)
         || matches!(&result, Err(error) if error.kind == HttpErrorKind::Cancelled);
-    if matches!(&result, Ok(head) if (200..300).contains(&head.status)) {
-        if let Some(event) = parser.finish() {
-            if event.data == "[DONE]" {
-                stream_state.done = true;
-            } else if !event.data.is_empty() {
-                process_sse_event(event, &mut stream_state, &session_id, &cancel, main_thread);
-            }
-        }
-    }
+    let usage = stream_state
+        .prompt_tokens
+        .map(|prompt_tokens| ContextUsage {
+            prompt_tokens,
+            request_message_count,
+        });
     let outcome = if cancelled {
         ("interrupted", None)
     } else {
@@ -813,14 +881,16 @@ fn run_chat_worker(
                 if !(200..300).contains(&head.status) {
                     ("error", Some(status_error(&head, &stream_state.error_body)))
                 } else if let Some(message) = stream_state.stream_error.take() {
-                    (
-                        "error",
-                        Some(UiError {
+                    let error = if context::is_context_length_error(&message) {
+                        context_full_error()
+                    } else {
+                        UiError {
                             message,
                             action: Some("重试".to_string()),
                             retry_after_seconds: None,
-                        }),
-                    )
+                        }
+                    };
+                    ("error", Some(error))
                 } else if stream_state.got_text || stream_state.done {
                     ("done", None)
                 } else {
@@ -841,9 +911,59 @@ fn run_chat_worker(
             session_id,
             state: outcome.0.to_string(),
             error: outcome.1,
+            usage,
         }),
         main_thread,
     );
+}
+
+fn execute_chat_request(
+    url: &super::config::HttpUrl,
+    headers: &[(&str, &str)],
+    body: &str,
+    session_id: &str,
+    cancel: &Arc<AtomicBool>,
+    main_thread: u32,
+) -> (Result<ResponseHead, HttpError>, StreamState) {
+    let mut parser = SseParser::new();
+    let mut stream_state = StreamState::default();
+    let result = http::request(
+        "POST",
+        url,
+        headers,
+        Some(body.as_bytes()),
+        HttpTimeouts::default(),
+        cancel,
+        |head, chunk| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(HttpError::cancelled());
+            }
+            if !(200..300).contains(&head.status) {
+                append_limited(&mut stream_state.error_body, chunk, ERROR_BODY_LIMIT);
+                return Ok(());
+            }
+            if stream_state.stream_error.is_some() {
+                return Ok(());
+            }
+            for event in parser.feed(chunk) {
+                process_sse_event(event, &mut stream_state, session_id, cancel, main_thread);
+                if stream_state.stream_error.is_some() {
+                    break;
+                }
+            }
+            Ok(())
+        },
+    );
+    if matches!(&result, Ok(head) if (200..300).contains(&head.status)) {
+        if let Some(event) = parser.finish() {
+            if event.data == "[DONE]" {
+                stream_state.done = true;
+            } else if !event.data.is_empty() {
+                process_sse_event(event, &mut stream_state, session_id, cancel, main_thread);
+            }
+        }
+    }
+    (result, stream_state)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -852,6 +972,7 @@ struct StreamState {
     done: bool,
     got_text: bool,
     stream_error: Option<String>,
+    prompt_tokens: Option<u32>,
 }
 
 fn process_sse_event(
@@ -878,6 +999,9 @@ fn process_sse_event(
             .unwrap_or("服务返回了错误");
         state.stream_error = Some(sanitize_error_text(message));
         return;
+    }
+    if let Some(prompt_tokens) = context::extract_prompt_tokens(&value) {
+        state.prompt_tokens = Some(prompt_tokens);
     }
     let Some(choices) = value.get("choices").and_then(Value::as_array) else {
         return;
@@ -1187,8 +1311,22 @@ fn error_detail(body: &[u8]) -> Option<String> {
     }
 }
 
+fn context_full_error() -> UiError {
+    UiError {
+        message: "上下文已满，请新建会话继续".to_string(),
+        action: Some("新会话".to_string()),
+        retry_after_seconds: None,
+    }
+}
+
 pub(crate) fn status_error(head: &ResponseHead, body: &[u8]) -> UiError {
     let status = head.status;
+    if matches!(status, 400 | 413) {
+        let raw_body = String::from_utf8_lossy(body);
+        if context::is_context_length_error(&raw_body) {
+            return context_full_error();
+        }
+    }
     match status {
         401 | 403 => UiError {
             message: "密钥无效或无权限".to_string(),
@@ -1279,6 +1417,7 @@ mod tests {
         let config = AiConfig {
             base_url: "https://api.example.com/v1".into(),
             model: "m".into(),
+            context_limit: None,
         };
         let session = Session {
             id: "s".into(),
@@ -1310,10 +1449,18 @@ mod tests {
             ],
             origin: None,
         };
-        let raw = AiService::new().build_chat_body(&config, &session).unwrap();
+        let raw = AiService::new()
+            .build_chat_body(&config, &session, true)
+            .unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(body["model"], "m");
         assert_eq!(body["stream"], true);
+        assert_eq!(body["stream_options"]["include_usage"], true);
+        let raw_no_usage = AiService::new()
+            .build_chat_body(&config, &session, false)
+            .unwrap();
+        let body_no_usage: Value = serde_json::from_str(&raw_no_usage).unwrap();
+        assert!(body_no_usage.get("stream_options").is_none());
         let messages = body["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[2]["content"], "再问");
@@ -1335,10 +1482,12 @@ mod tests {
             last_session_id: None,
             pending: None,
             pending_seq: 0,
+            context_usage: HashMap::new(),
         };
         let config = AiConfig {
             base_url: "https://api.example.com/v1".into(),
             model: "m".into(),
+            context_limit: None,
         };
         let mut session = service.history.create_session("解释图片");
         let file = "msg-0.png".to_string();
@@ -1358,7 +1507,7 @@ mod tests {
                 thumbnail: "data:image/png;base64,AA==".into(),
             }),
         });
-        let raw = service.build_chat_body(&config, &session).unwrap();
+        let raw = service.build_chat_body(&config, &session, false).unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();
         let content = body["messages"][0]["content"].as_array().unwrap();
         assert_eq!(content.len(), 2);
@@ -1369,7 +1518,9 @@ mod tests {
             .unwrap()
             .starts_with("data:image/png;base64,"));
         service.history.delete_image(&session.id, "msg-0.png");
-        let err = service.build_chat_body(&config, &session).unwrap_err();
+        let err = service
+            .build_chat_body(&config, &session, false)
+            .unwrap_err();
         assert!(err.contains("会话图片缺失"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1388,6 +1539,12 @@ mod tests {
             status_error(&head(500, None), b"{}").message,
             "服务暂时不可用（HTTP 500）"
         );
+        let full = status_error(
+            &head(400, None),
+            br#"{"error":{"message":"This model's maximum context length is 8192 tokens."}}"#,
+        );
+        assert_eq!(full.message, "上下文已满，请新建会话继续");
+        assert_eq!(full.action.as_deref(), Some("新会话"));
     }
 
     fn head(status: u16, retry_after_seconds: Option<u64>) -> ResponseHead {

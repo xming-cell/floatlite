@@ -7,13 +7,17 @@ use serde_json::{json, Value};
 const VERSION: u64 = 1;
 const MAX_URL_CHARS: usize = 2048;
 pub(crate) const MAX_MODEL_CHARS: usize = 200;
-const KEYS: [&str; 3] = ["version", "base_url", "model"];
+pub(crate) const MIN_CONTEXT_LIMIT: u32 = 1024;
+pub(crate) const MAX_CONTEXT_LIMIT: u32 = 2_000_000;
+const REQUIRED_KEYS: [&str; 3] = ["version", "base_url", "model"];
+const OPTIONAL_KEYS: [&str; 1] = ["context_limit"];
 
-/// 用户配置；只包含接口地址与模型名，永不包含密钥。
+/// 用户配置；只包含接口地址、模型名与可选上下文上限，永不包含密钥。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AiConfig {
     pub(crate) base_url: String,
     pub(crate) model: String,
+    pub(crate) context_limit: Option<u32>,
 }
 
 impl AiConfig {
@@ -80,7 +84,25 @@ pub(crate) struct HttpUrl {
     pub(crate) path: String,
 }
 
+pub(crate) fn validate_context_limit(value: Option<u32>) -> Result<Option<u32>, String> {
+    match value {
+        None => Ok(None),
+        Some(limit) if (MIN_CONTEXT_LIMIT..=MAX_CONTEXT_LIMIT).contains(&limit) => Ok(Some(limit)),
+        Some(_) => Err(format!(
+            "上下文上限需在 {MIN_CONTEXT_LIMIT} 到 {MAX_CONTEXT_LIMIT} 之间"
+        )),
+    }
+}
+
 pub(crate) fn validate_config(base_url: &str, model: &str) -> Result<AiConfig, String> {
+    validate_config_with_limit(base_url, model, None)
+}
+
+pub(crate) fn validate_config_with_limit(
+    base_url: &str,
+    model: &str,
+    context_limit: Option<u32>,
+) -> Result<AiConfig, String> {
     let normalized = validate_base_url(base_url)?;
 
     let trimmed_model = model.trim();
@@ -93,9 +115,11 @@ pub(crate) fn validate_config(base_url: &str, model: &str) -> Result<AiConfig, S
     if trimmed_model.chars().any(|c| c.is_control()) {
         return Err("模型名称包含控制字符".to_string());
     }
+    let context_limit = validate_context_limit(context_limit)?;
     Ok(AiConfig {
         base_url: normalized,
         model: trimmed_model.to_string(),
+        context_limit,
     })
 }
 
@@ -220,18 +244,27 @@ pub(crate) fn default_path() -> PathBuf {
 }
 
 pub(crate) fn encode(config: &AiConfig) -> String {
-    json!({
+    let mut value = json!({
         "version": VERSION,
         "base_url": config.base_url,
         "model": config.model,
-    })
-    .to_string()
+    });
+    if let Some(limit) = config.context_limit {
+        value["context_limit"] = json!(limit);
+    }
+    value.to_string()
 }
 
 pub(crate) fn decode(text: &str) -> Option<AiConfig> {
     let value: Value = serde_json::from_str(text).ok()?;
     let object = value.as_object()?;
-    if object.len() != KEYS.len() || KEYS.iter().any(|key| !object.contains_key(*key)) {
+    if REQUIRED_KEYS.iter().any(|key| !object.contains_key(*key)) {
+        return None;
+    }
+    if object
+        .keys()
+        .any(|key| !REQUIRED_KEYS.contains(&key.as_str()) && !OPTIONAL_KEYS.contains(&key.as_str()))
+    {
         return None;
     }
     if value.get("version")?.as_u64()? != VERSION {
@@ -239,7 +272,17 @@ pub(crate) fn decode(text: &str) -> Option<AiConfig> {
     }
     let base_url = value.get("base_url")?.as_str()?;
     let model = value.get("model")?.as_str()?;
-    validate_config(base_url, model).ok()
+    let context_limit = match value.get("context_limit") {
+        None | Some(Value::Null) => None,
+        Some(raw) => {
+            let n = raw.as_u64()?;
+            if n > u32::MAX as u64 {
+                return None;
+            }
+            Some(n as u32)
+        }
+    };
+    validate_config_with_limit(base_url, model, context_limit).ok()
 }
 
 pub(crate) fn load(path: &Path) -> Option<AiConfig> {
@@ -360,6 +403,25 @@ mod tests {
     }
 
     #[test]
+    fn round_trips_context_limit_and_keeps_legacy_compatible() {
+        let legacy = r#"{"version":1,"base_url":"https://api.example.com/v1","model":"m"}"#;
+        let decoded = decode(legacy).unwrap();
+        assert_eq!(decoded.context_limit, None);
+        assert!(!encode(&decoded).contains("context_limit"));
+
+        let with_limit =
+            validate_config_with_limit("https://api.example.com/v1", "m", Some(128_000)).unwrap();
+        assert_eq!(decode(&encode(&with_limit)), Some(with_limit.clone()));
+        assert!(encode(&with_limit).contains("128000"));
+
+        let null_limit = r#"{"version":1,"base_url":"https://api.example.com/v1","model":"m","context_limit":null}"#;
+        assert_eq!(decode(null_limit).unwrap().context_limit, None);
+
+        assert!(validate_config_with_limit("https://a", "m", Some(100)).is_err());
+        assert!(validate_config_with_limit("https://a", "m", Some(9_000_000)).is_err());
+    }
+
+    #[test]
     fn rejects_bad_config_json() {
         for text in [
             "",
@@ -367,6 +429,8 @@ mod tests {
             r#"{"version":2,"base_url":"https://a","model":"m"}"#,
             r#"{"version":1,"base_url":"https://a","model":"m","key":"x"}"#,
             r#"{"version":1,"base_url":"ftp://a","model":"m"}"#,
+            r#"{"version":1,"base_url":"https://a","model":"m","context_limit":512}"#,
+            r#"{"version":1,"base_url":"https://a","model":"m","context_limit":"32k"}"#,
         ] {
             assert_eq!(decode(text), None, "{text}");
         }

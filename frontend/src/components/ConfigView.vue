@@ -4,6 +4,7 @@ import {
   state,
   setConfigBase,
   setConfigModel,
+  setConfigContextLimit,
   saveConfig,
   runTest,
   runTestAction,
@@ -91,6 +92,17 @@ function onBaseInput(event: Event): void {
 function onModelInput(event: Event): void {
   setConfigModel((event.target as HTMLInputElement).value)
 }
+
+function onContextLimitInput(event: Event): void {
+  setConfigContextLimit((event.target as HTMLInputElement).value)
+}
+
+const contextPresets = [
+  { label: '8K', value: '8192' },
+  { label: '32K', value: '32768' },
+  { label: '64K', value: '65536' },
+  { label: '128K', value: '131072' },
+]
 
 function onKeyInput(): void {
   if (state.keyError) state.keyError = ''
@@ -216,6 +228,45 @@ onBeforeUnmount(clearTestTimer)
           <span v-if="state.modelError" class="model-error" role="alert">
             <Icon name="alert" />{{ state.modelError }}
           </span>
+        </div>
+        <div class="form-field">
+          <div class="context-head">
+            <label class="form-label" for="config-context-limit">上下文上限（tokens，可选）</label>
+            <div class="context-chips">
+              <button
+                v-for="preset in contextPresets"
+                :key="preset.value"
+                class="ctx-chip"
+                :class="{ active: state.configContextLimit.trim() === preset.value }"
+                type="button"
+                @click="setConfigContextLimit(preset.value)"
+              >
+                {{ preset.label }}
+              </button>
+              <button
+                v-if="state.configContextLimit.trim()"
+                class="ctx-chip clear"
+                type="button"
+                @click="setConfigContextLimit('')"
+              >
+                清除
+              </button>
+            </div>
+          </div>
+          <input
+            id="config-context-limit"
+            class="input"
+            type="text"
+            inputmode="numeric"
+            placeholder="留空则仅显示估算，不显示百分比"
+            aria-label="上下文上限"
+            spellcheck="false"
+            autocomplete="off"
+            :value="state.configContextLimit"
+            @input="onContextLimitInput"
+            @keydown.enter.prevent="saveConfig"
+          />
+          <span class="context-hint">用于对话页状态栏计算占用百分比；留空或清除则仅显示 token 估算。</span>
         </div>
       </div>
     </section>
@@ -501,6 +552,40 @@ onBeforeUnmount(clearTestTimer)
   overflow-wrap: anywhere;
 }
 .model-error svg { width: 12px; height: 12px; flex: none; margin-top: 2px; }
+.context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.context-head .form-label { margin-bottom: 0; }
+.context-chips { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.ctx-chip {
+  padding: 2px 6px;
+  border: var(--stroke) solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs-l);
+  line-height: 1.4;
+}
+.ctx-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.ctx-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ctx-chip.clear { font-family: var(--font); color: var(--text-soft); }
+.context-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: var(--fs-xs-l);
+  line-height: var(--lh-snug);
+  color: var(--muted);
+}
 .dialog-mask { overflow-y: auto; }
 .key-dialog { max-height: 100%; overflow-y: auto; }
 .key-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

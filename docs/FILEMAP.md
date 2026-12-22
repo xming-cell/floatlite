@@ -33,7 +33,7 @@
 - `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验
 - `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验
 - `http.rs` — WinHTTP 流式与错误/超时；`sse.rs` — SSE 解析
-- `config.rs` — 配置读写/校验（不含密钥）；`credentials.rs` — Windows 凭据管理器（仅 Rust）
+- `config.rs` — 配置读写/校验（含可选 `context_limit`，不含密钥）；`context.rs` — token 粗估、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
 ### 划词 `src/selection/`
 - `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机、复制、TTS 朗读状态/声音菜单/回退提示、底部追问交接进面板
@@ -60,7 +60,7 @@
 - `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史；`lib/ai.ts` — WebView2 IPC 封装
 - `components/ChatView.vue` — 对话/输入/附件/错误；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
 - `components/MarkdownBody.vue` — Markdown 安全渲染；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
-- `lib/markdown.ts` / `format.ts` / `clipboard.ts` — 渲染/格式化/剪贴板；`env.d.ts` — 类型声明
+- `lib/markdown.ts` / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
 
 ### 脚本与文档
 - `scripts/check.ps1` — 门禁（安装→构建→fmt/clippy→测试→build）；`mem.ps1` — 进程树内存；`latency.ps1` — 热键→快窗首帧；`test-launch.ps1` — 临时 LOCALAPPDATA 隔离启动；`gen_icon.py` — 生成图标

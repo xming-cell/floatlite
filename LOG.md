@@ -532,3 +532,25 @@
   4. 无系统声音（NoVoices）在 VM 有声环境无法自然构造，用单测 + 空列表代码路径覆盖；不为验收卸载宿主声音驱动。
   5. `tts: start` 对自动/手动有效声音统一写 `mode=selected`，仅回退写 `mode=fallback`（与 SPEC 早期“可带 auto/fallback”字面略有差异，行为一致）。
 - 遗留：ISSUE-0018 已删除；ISSUE-0024 已按用户 2026-12-21 指示删除；007 联网搜索、008 工具调用待开；高 DPI 与无系统声音硬件移除未实测。
+
+## 2026-12-22 · 007a · 上下文轻量显示
+
+- 用时：2026-12-21～2026-12-22（跨多轮会话；含 VM 无 WebView2 DOM 下的驱动调试、配置芯片持久化复测、release 二进制哈希核对）。
+- 结果：完成，tag `slice-007a`；149 个单元测试，完整 `scripts/check.ps1` 退出 0 → `CHECK OK`。
+- 交付：
+  - `src/ai/context.rs`：`estimate_text_tokens`（CJK 约 1 token，ASCII 每 4 字符向上取整）、`is_context_length_error`、上下文超长 → UI 错误「上下文已满，请新建会话继续」+「新会话」；单测覆盖。
+  - `src/ai/protocol.rs` / `engine.rs` / `config.rs` / `mod.rs`：`AiEvent::ContextUsage`、`Sync` 加 `context_limit` / `context_usage`、`ConfigSave` 加 `context_limit`；请求默认带 `stream_options.include_usage`；HTTP 400 指向不支持字段时用 `AtomicBool` 去掉字段重试一次并进程内缓存；解析 SSE `usage.prompt_tokens`（含 `choices: []` 尾块）。
+  - 每会话内存态 `ContextUsage`（`session_id` / `prompt_tokens` / `request_message_count`），删除 / 清空会话时清除；前端 `src/lib/context.ts`、`App.vue`、`ConfigView.vue`、`store/ai.ts`、`lib/ai.ts`：配置页上下文上限输入与 `8K/32K/64K/128K/清除` 芯片；状态栏指示（有消息时显示）`上下文 N%` / 无上限 `≈ N tokens`，≥70% 黄色、≥90% 红色；明细浮层 4 项 + 服务端实测（上次请求）+ 输入草稿 + 70% 提示与「新建会话」+ 设置上限；Esc / 外部点击 / 切视图关闭。
+  - `SPEC.md` 验收记录、README 007a 段、`SLICES.md` / `AGENTS.md` 状态、`docs/FILEMAP.md`（`src/ai/context.rs`、`frontend/src/lib/context.ts`）。
+- 实测证据（2026-12-22，release，VM 2258×1360@96 DPI，guest 隔离目录 `C:\FLTest\007a\data`，本地 mock `127.0.0.1:18771`）：
+  - 配置持久化：8K → 点 32K → 32768 → 保存写 `config.json` → 重启仍 32768；点「清除」→ 保存移除 `context_limit` → 重启输入为空（`007a-config.png` / `007a-config-clear.png`）。
+  - usage 与回退：`/v1`、`/high` 请求 `include_usage=true`；`/reject-usage/v1` 首次带字段被 400 拒绝 → 去掉字段重试成功 → 后续两次均不带（`[true, false, false]`）；日志 `ai: 服务端拒绝 stream_options.include_usage，自动去掉字段重试并缓存`。
+  - 界面：`007a-normal.png`（`上下文 ≈15%` + 回复）、`007a-popover.png`（4 项 + 服务端实测 1,234 + 输入草稿（约 13）+ 汇总 ≈1,257 / 8,192 tokens (15%)）、`007a-popover-esc.png` / `007a-popover-outside.png`（关闭）、`007a-config-link.png`（设置上限进配置页）、`007a-warn.png`（76%，黄色 + 70% 提示 + 新建会话）、`007a-newchat.png`（新会话空态）、`007a-no-limit.png`（`≈ 1.3K tokens`，无百分比）、`007a-full.png`（上下文已满 + 新会话）、`007a-danger.png`（93%，红色 + 建议立即新建会话）。
+  - 隐私：guest 日志 8524 字节，检索 `你好 / 模拟高 / 第一次 / 第二次 / 触发上下文 / 草稿 / 上下文已满` 0 命中；仅记录面板事件与 include_usage 回退。
+  - 证据截图：`docs/shots/007a-*.png`（normal、popover、popover-esc、popover-outside、config-link、config、config-clear、warn、newchat、no-limit、full、danger）。
+- 已知偏差：浮层链接文案为「设置上限」；浮层服务端实测行显示精确值，状态栏在收到回复后带本地估算尾部时标 `≈`；无上限显示 `≈ 1.3K tokens`；未单独测内存、未改进程模型；验收用 mock 不代表所有真实供应商。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. WebView2 面板冷启动 8～17 s，固定 sleep 会在原生「正在唤醒面板」快窗上点击 / 粘贴而静默失败；等待 guest 日志 `panel: shown` 后再交互。
+  2. 截图预览含 12px 边距、坐标易偏；用像素分析量出控件位置并扣掉 pad；配置芯片隐藏「清除」后会右移，坐标要跟着状态变。
+  3. guest 旧 exe 与主机新 release 可能同字节数不同哈希；验收前必须核对 SHA-256 并重新上传。
+- 遗留：007b 联网搜索与引用待开；本片未接真实供应商 `include_usage` 验证（mock 覆盖 400 回退与缓存）；无独立内存测量。

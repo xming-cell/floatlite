@@ -1,9 +1,11 @@
 import { reactive } from 'vue'
 import { copyText } from '../lib/clipboard'
 import { isAiEvent, sendAi, hasIpc, sendCommand } from '../lib/ai'
+import { parseContextLimitInput } from '../lib/context'
 import type {
   AiRequest,
   ChatStatus,
+  ContextUsage,
   ImageAttachment,
   ModelListResult,
   Session,
@@ -24,6 +26,10 @@ export interface AiState {
   hasKey: boolean
   baseUrl: string
   model: string
+  contextLimit: number | null
+  contextUsage: ContextUsage | null
+  contextUsageSessionId: string | null
+  contextPopoverOpen: boolean
   session: Session | null
   chatState: ChatStatus
   chatError: UiError | null
@@ -48,6 +54,7 @@ export interface AiState {
   regeneratePending: boolean
   configBase: string
   configModel: string
+  configContextLimit: string
   configDirty: boolean
   configError: string
   saving: boolean
@@ -82,6 +89,10 @@ export const state = reactive<AiState>({
   hasKey: false,
   baseUrl: '',
   model: '',
+  contextLimit: null,
+  contextUsage: null,
+  contextUsageSessionId: null,
+  contextPopoverOpen: false,
   session: null,
   chatState: 'idle',
   chatError: null,
@@ -106,6 +117,7 @@ export const state = reactive<AiState>({
   regeneratePending: false,
   configBase: '',
   configModel: '',
+  configContextLimit: '',
   configDirty: false,
   configError: '',
   saving: false,
@@ -201,10 +213,12 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
   state.hasKey = event.has_key
   state.baseUrl = event.base_url
   state.model = event.model
+  state.contextLimit = event.context_limit ?? null
   state.pendingImage = event.pending_attachment ?? null
   if (!state.configDirty || wasSaving || wasKeySaving) {
     state.configBase = event.base_url
     state.configModel = event.model
+    state.configContextLimit = event.context_limit ? String(event.context_limit) : ''
     state.configDirty = false
   }
   const live = event.active_state === 'streaming' || event.active_state === 'stopping'
@@ -219,9 +233,15 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
     if (!state.session) {
       state.session = event.active_session
       state.chatState = live ? event.active_state : 'idle'
+      state.contextUsage = event.context_usage ?? null
+      state.contextUsageSessionId = event.context_usage ? event.active_session.id : null
     } else if (state.session.id === event.active_session.id) {
       state.chatState = live ? event.active_state : 'idle'
       if (!live) setChatError(null, null)
+      if (event.context_usage) {
+        state.contextUsage = event.context_usage
+        state.contextUsageSessionId = event.active_session.id
+      }
     }
   } else {
     state.activeSessionId = null
@@ -248,8 +268,13 @@ function applySession(event: Extract<import('../lib/ai').AiEvent, { type: 'sessi
   if (state.pendingOpenSessionId !== null && state.pendingOpenSessionId !== event.session.id) {
     return
   }
+  const changedSession = state.session?.id !== event.session.id
   state.session = event.session
   state.chatState = event.state
+  if (changedSession) {
+    state.contextUsage = null
+    state.contextUsageSessionId = null
+  }
   setChatError(null, null)
   state.sendPending = false
   state.pendingSendText = null
@@ -438,6 +463,15 @@ export function handleAiMessage(value: unknown): boolean {
     case 'sync':
       applySync(value)
       break
+    case 'context_usage':
+      if (state.session && value.session_id === state.session.id) {
+        state.contextUsage = {
+          prompt_tokens: value.prompt_tokens,
+          request_message_count: value.request_message_count,
+        }
+        state.contextUsageSessionId = value.session_id
+      }
+      break
     case 'session':
       applySession(value)
       break
@@ -450,6 +484,9 @@ export function handleAiMessage(value: unknown): boolean {
         state.deletingId = null
         if (state.session && state.session.id === pendingDelete && state.activeSessionId !== pendingDelete) {
           state.session = null
+          state.contextUsage = null
+          state.contextUsageSessionId = null
+          state.contextPopoverOpen = false
           state.chatState = 'idle'
           setChatError(null, null)
         }
@@ -460,6 +497,9 @@ export function handleAiMessage(value: unknown): boolean {
         state.clearConfirm = false
         if (state.activeSessionId === null) {
           state.session = null
+          state.contextUsage = null
+          state.contextUsageSessionId = null
+          state.contextPopoverOpen = false
           state.chatState = 'idle'
           setChatError(null, null)
         }
@@ -538,9 +578,11 @@ export function openConfig(errorMessage = ''): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
+  state.contextPopoverOpen = false
   state.view = 'config'
   state.configBase = state.baseUrl
   state.configModel = state.model
+  state.configContextLimit = state.contextLimit ? String(state.contextLimit) : ''
   state.configDirty = false
   state.configError = errorMessage
   state.testResult = null
@@ -569,6 +611,7 @@ export function openHistory(): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
+  state.contextPopoverOpen = false
   state.view = 'history'
   state.clearConfirm = false
   state.historyQuery = ''
@@ -585,8 +628,11 @@ export function newChat(): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
+  state.contextPopoverOpen = false
   state.view = 'chat'
   state.session = null
+  state.contextUsage = null
+  state.contextUsageSessionId = null
   state.chatState = 'idle'
   setChatError(null, null)
   state.pendingSendText = null
@@ -651,8 +697,11 @@ export function startSelectionAsk(prompt: string, answer: string, question: stri
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
+  state.contextPopoverOpen = false
   state.view = 'chat'
   state.session = null
+  state.contextUsage = null
+  state.contextUsageSessionId = null
   state.chatState = 'idle'
   setChatError(null, null)
   state.pendingSendText = null
@@ -836,6 +885,15 @@ export function confirmClearHistory(): void {
   sendAi({ op: 'history_clear' })
 }
 
+function isConfigDirty(): boolean {
+  const savedLimit = state.contextLimit ? String(state.contextLimit) : ''
+  return (
+    state.configBase !== state.baseUrl ||
+    state.configModel !== state.model ||
+    state.configContextLimit.trim() !== savedLimit
+  )
+}
+
 export function setConfigBase(value: string): void {
   if (value !== state.configBase) {
     closeModelDialog()
@@ -844,16 +902,22 @@ export function setConfigBase(value: string): void {
     if (!state.modelLoading) state.modelError = ''
   }
   state.configBase = value
-  state.configDirty = state.configBase !== state.baseUrl || state.configModel !== state.model
+  state.configDirty = isConfigDirty()
   state.configError = ''
   state.testResult = null
 }
 
 export function setConfigModel(value: string): void {
   state.configModel = value
-  state.configDirty = state.configBase !== state.baseUrl || state.configModel !== state.model
+  state.configDirty = isConfigDirty()
   state.configError = ''
   state.testResult = null
+}
+
+export function setConfigContextLimit(value: string): void {
+  state.configContextLimit = value
+  state.configDirty = isConfigDirty()
+  state.configError = ''
 }
 
 export function saveConfig(): void {
@@ -864,13 +928,23 @@ export function saveConfig(): void {
     state.configError = '请填写接口地址和模型'
     return
   }
+  const parsedLimit = parseContextLimitInput(state.configContextLimit)
+  if (!parsedLimit.ok) {
+    state.configError = parsedLimit.error
+    return
+  }
   if (!hasIpc()) {
     state.configError = '面板通信不可用'
     return
   }
   state.configError = ''
   state.saving = true
-  sendAi({ op: 'config_save', base_url: base, model })
+  sendAi({
+    op: 'config_save',
+    base_url: base,
+    model,
+    context_limit: parsedLimit.value,
+  })
 }
 
 export function runTest(): void {
@@ -987,7 +1061,9 @@ export function applyKeyDialog(): void {
   }
   state.keyError = ''
   state.keySaving = true
-  sendAi({ op: 'config_save', base_url: base, model, key })
+  const parsedLimit = parseContextLimitInput(state.configContextLimit)
+  const contextLimit = parsedLimit.ok ? parsedLimit.value : state.contextLimit
+  sendAi({ op: 'config_save', base_url: base, model, key, context_limit: contextLimit })
 }
 
 export function armKeyClear(): void {
@@ -1022,6 +1098,14 @@ export async function copyKey(): Promise<void> {
   const ok = await copyText(text)
   if (ok) showToast('success', '已复制密钥')
   else showToast('danger', '复制失败，请手动选择文本')
+}
+
+export function toggleContextPopover(): void {
+  state.contextPopoverOpen = !state.contextPopoverOpen
+}
+
+export function closeContextPopover(): void {
+  state.contextPopoverOpen = false
 }
 
 export function focusChatInput(): void {
