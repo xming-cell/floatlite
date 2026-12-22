@@ -568,3 +568,23 @@
 - 同步修改：`docs/decision-log.md`（新增 D031）、`SLICES.md`（10 片复审条改为指向 D031 并列出重审触发）、`docs/issues/0001-panel-open-memory.md`（处理记录加 2026-12-22 一条，状态仍 `open`）。
 - 遗留（写入 D031 代价）：无 CI；约 1790 行文档靠约定同步；ISSUE-0001 长期 open；冷启动 30 s 无加载进度反馈；7 项 deferred（0011/0012/0013/0017/0019/0020/0021）其中 0011/0013 落地会触碰 D003 协议假设。
 - 007b 范围**本轮未定**：主机代理环境初步探测显示免费免 key 源仅 `cn.bing.com` 可用（200 / 111 KB / 10 个 `b_algo` 块），`so.com` 跳 `qcaptcha` 验证码、百度/搜狗 302、Mojeek 403、DuckDuckGo/Brave/Startpage/Yahoo/SearXNG 公共实例均不可达；且 cn.bing HTML 抓取踩 AGENTS「不搬浏览器档/反爬」边界。主机代理环境不等于 VM（D027），须在 guest 复测后再定 007b 通道范围与 SPEC。
+
+## 2026-12-22 · 007b 前置：借鉴 dsh-union-search + VM 搜索源实测
+
+- 用时：2026-12-22（同日；含 VM 网络修复）。
+- 结论：**VM 实测推翻了主机探测的「只有 cn.bing 可用」结论**；007b 通道范围仍未定（等用户拍板），本轮只交实测数据与插件调研。
+- 插件调研（`drscrewdriver/dsh-union-search`，MIT，源码已读 `src/engines/common.ts` / `free/bing.ts` / `free/so360.ts`）：
+  - 架构是「HTTP SERP + 免 key API/MCP + 浏览器自动化（CDP 复用登录态）」混合；纯 HTTP 档约 60 个引擎，浏览器档另算。
+  - **它能用的原因不是技术更先进，而是**：(1) 默认引擎就是 `bing`，用 `www.bing.com/search?q=..&mkt=zh-CN` + 固定 UA（Chrome/126）+ `Accept-Language`，正则抽 `<li class="b_algo">`——这套在主机与 guest 都逐字复现成功；(2) 带 `fetchHtmlWithRetry`（3 次 / 1.5 s / `len>500`）兜住 Bing 偶发 0 字节（约 1/5）；(3) 失败分类（quota/auth/bot-wall/transient/invalid-response）+ 有序回退 + 5 分钟 LRU 缓存；(4) 国产档（360/百度/搜狗）强制直连、外网档（ddg/yahoo/naver/seznam/wikipedia）默认走代理的出口表——**与本次 guest 实测完全一致**；(5) 相关性守卫（Bing 降级返回只匹配首 token 的无关页时抛 `low-relevance` 而非当空结果）。
+  - 关键约束：Bing **不支持翻页**（插件 2026-12-05 四组实测 `count`/`first`/`FPIG`/RSS 全无效），超过 10 条只能给 10 条；360 真链在 `data-mdurl`、`a[href]` 是跳转壳。
+  - 不适用的部分：浏览器档依赖 `dsh-browser-cdp` 复用已登录浏览器（带用户 cookie），与 FloatLite「常驻只有 Rust + Win32 原生」硬规则冲突；MCP 通道需要 Node 运行时。
+- **VM 实测结果**（guest，经 VMnet1 → 主机 `vm-proxy.py`；完整表见 `TROUBLESHOOTING.md` 2026-12-22 段）：
+  - 可用：`www.bing.com/search?mkt=zh-CN`（200 / 104 KB / **10 个 `b_algo`**，1378 ms，解析出 5 条正确标题+URL+摘要）、`search.seznam.cz`（200 / 229 KB）、`search.naver.com`（200 / 1.25 MB）、`api.github.com`（JSON 正常）、`api.stackexchange.com`（JSON 正常，`quota_max=300`）。
+  - **主机不可达但 guest 可用**：seznam、naver、GitHub API、StackExchange API —— 证明主机探测结论不可替代 VM 实测。
+  - 撞墙：`www.so.com` → `qcaptcha`（6468 B）、`www.baidu.com` → `bioc-static.cdn.bcebos.com/pages/ds_svcp.html`、`www.sogou.com` → `/captcha/?antip=web_sh2`。
+  - 不可用：Mojeek 403、DuckDuckGo html/lite 超时、Yahoo / Wikipedia 502、Google News 超时、`api.mwmbl.org` 422。
+- VM 网络修复（细节与教训见 `TROUBLESHOOTING.md`）：
+  1. 主机 WLAN IP `192.168.196.103` → `10.169.146.124`；guest `192.168.196.220` / `10.169.167.73` 从主机均不通，但 guest 新增 `169.254.156.220`（VMnet1 段），`vmctl.ps1` 已指向它，`health` 正常。
+  2. guest 代理改设 `169.254.156.119:8888`（主机 VMnet1 IP，不是 WLAN IP）；`vm-proxy.py` 白名单补 `169.254.156.220`（否则静默丢包，表现为全部超时、与源不可达无法区分）。
+  3. VNC（`rfb.py` → `127.0.0.1:5901`）只能截屏；逐字符往 PowerShell 打字会被 PSReadLine 预测打散，`Win+R` 会被已开窗口吃掉。`vmrun` 报凭据错误。**当前唯一可靠执行通道是 `vmctl.ps1`（agent HTTP `8111`）**。
+- 遗留 / 待用户决策：007b 通道范围（免费免 key SERP 为主 vs 用户自配 key provider 为主 + 免费回退）；Bing HTML 抓取与 AGENTS「不搬浏览器档/反爬」边界的取舍；seznam / naver 的解析规则未验证（本轮只确认 HTTP 200 与页面结构）；GitHub / StackExchange 等结构化 API 是否纳入通用搜索（它们是垂直源，不是通用网页搜索）。

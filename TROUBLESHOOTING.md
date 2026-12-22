@@ -267,3 +267,45 @@
 - **WebView2 面板冷启动 8～17 s：不要在固定 sleep 后直接点击 / 粘贴**：面板先显示原生快窗「正在唤醒面板」，此时点击落在快窗或未就绪页面上，脚本看似成功但问题从未发出（截图一直是空态）。驱动应轮询 guest `floatlite.log` 的 `panel: shown`（或窗口标题 / 截图状态）再输入；本次 4 个场景均约 7.5～8.8 s 才开始显示。
 - **截图预览的 12px 边距与坐标**：444×624 预览由 420×600 窗口加 12px 边距组成；按预览直接估点击点会偏。先按像素定位（本次芯片 y=352 → 窗口 y=340，窗口坐标 = 预览坐标 − 12）；「清除」芯片在已有上限时显示、隐藏后芯片组右对齐会整体右移约 36px，切状态后要重新定位。
 - **guest 上的旧 exe 可能同字节数但不同哈希**：`C:\FLTest\007a\floatlite.exe` 与主机新 `target\release\floatlite.exe` 同为 2,201,088 字节，但 SHA-256 不同，导致新行为 / 新配置 UI 缺失。验收前用 `Get-FileHash` 对比主机与 guest，确认一致再跑；重新上传后配置与 usage 回退才通过。
+
+## 2026-12-22 · 007b 前置：搜索源实测与 VM 网络修复
+
+### 主机 vs guest 的结论差异（重要）
+
+**同一批搜索源，主机与 guest 的可达性完全不同**，不能用主机探测代替 VM 实测（D027）：
+
+| 源 | 主机（`10.169.146.124`，走 WorkBuddy 代理） | guest（VM，VMnet1 → 主机 `vm-proxy.py`） |
+|---|---|---|
+| `www.bing.com/search?mkt=zh-CN` | 200 / 111 KB / 10 个 `b_algo` | 200 / 104 KB / **10 个 `b_algo`**（1378 ms，最终落 `cn.bing.com`） |
+| `search.seznam.cz` | **000 不可达** | **200 / 229 KB**（6990 ms） |
+| `search.naver.com` | **000 不可达** | **200 / 1.25 MB**（9361 ms） |
+| `api.github.com` | 未测 | 200 / 18.9 KB，JSON 正常 |
+| `api.stackexchange.com` | 未测 | 200 / 21.9 KB，`quota_max=300` |
+| `www.so.com` | 302 → `qcaptcha` | 200 → **`qcaptcha`（6468 B，验证码墙）** |
+| `www.baidu.com` | 302 | 200 → **`bioc-static.cdn.bcebos.com/pages/ds_svcp.html`（安全验证墙）** |
+| `www.sogou.com` | 302 | 200 → **`/captcha/?antip=web_sh2`（验证码墙）** |
+| Mojeek | 403 | 403 |
+| DuckDuckGo html / lite | 000 | 超时（15 s） |
+| Yahoo / Wikipedia / Google News | 000 | 502 / 502 / 超时 |
+| `api.mwmbl.org` | 未测 | 422 |
+
+**教训**：主机上「只有 cn.bing 可用」的结论是**代理环境造成的假象**。guest 上 seznam / naver / GitHub API / StackExchange API 都可用。选源必须在 guest 实测。
+
+### Bing 解析已按插件做法验证可行
+
+`dsh-union-search` 的 `src/engines/free/bing.ts` 用 `https://www.bing.com/search?q=..&mkt=zh-CN` + `USER_AGENT`（Chrome/126）+ `Accept-Language: zh-CN,zh;q=0.9,en;q=0.8`，正则 `<li class="b_algo"[\s\S]*?</li>` 抽 url/h2/p。该做法在主机与 guest **均逐字复现成功**（10 条，含标题/URL/摘要）。
+
+插件源码里的其他关键事实（`src/engines/common.ts` / `free/*.ts`）：
+- `www.bing.com` 会 302 到 `cn.bing.com`，同一 UA **偶发返回 0 字节（约 1/5）** → 必须带重试（插件 `fetchHtmlWithRetry`：3 次、间隔 1.5 s、`len > 500` 才算成功）。
+- **Bing 不支持翻页**（插件 2026-12-05 四组实测：`count` / `first` / `FPIG` / RSS 全部无效），`maxResults` 超过 10 只能给 10 条。
+- Bing 无结果时会返回**只匹配首个 token 的无关缓存页**（`b_algo` 仍是 10 条），插件抛 `low-relevance` 而非当作空结果 —— 不做相关性守卫会把降级误判成解析失败。
+- 360 的真链在 `data-mdurl`，`a[href]` 是 `so.com/link?m=…` 跳转壳；结果容器是 `<li class="res-list">`。**但本机与 guest 均已撞验证码墙**。
+- 插件把 `so360` / `baidu` / `sogou` 等国产档列入 `NEVER_PROXY_ENGINES` 强制直连；`ddg` / `yahoo` / `naver` / `seznam` / `wikipedia` 等外网档默认 `proxy`。**本机 guest 实测与该表一致**（国产档撞墙、外网档经代理可达）。
+
+### VM 网络修复（本次踩坑）
+
+- **主机 WLAN IP 再次变化**：`192.168.196.103` → `10.169.146.124`（网关 `10.169.0.1`）。guest 的 `192.168.196.220` 与 `10.169.167.73` 从主机都 ping 不通，但 **guest 新增了 `169.254.156.220`（VMnet1 段）**，`vmctl.ps1` 已指向它，通道正常（`health` 约 60 ms）。
+- **guest 访问主机代理要走 VMnet1 地址**：guest 代理必须设 `169.254.156.119:8888`（主机 VMnet1 IP），不是主机 WLAN IP `10.169.146.124:8888`——后者从 guest 不通（`curl -x` 返回 000，代理端零连接日志）。
+- **`vm-proxy.py` 白名单要加 `169.254.156.220`**：原白名单只有 `10.169.167.73` / `192.168.196.220`，guest 新地址不在其中会被静默丢包（表现为全部 15 s 超时，与「源不可达」无法区分）。
+- **VNC 只能看不能执行命令**：`rfb.py` 走 `127.0.0.1:5901` 可截屏（2258×1360），但用 VNC 逐字符往 PowerShell 打字会被 **PSReadLine 预测/补全打散**（实测 `Set-PSReadLineOption` 变 `set-psreadlineoption-prediction source`、`InterfaceAlias` 变 `nterface alas`、`$PSStyle` 变 `p$style`），`Win+R` 也会被已开窗口吃掉。要执行命令一律走 `vmctl.ps1`（agent HTTP `8111`），不要用 VNC 打字。
+- `vmrun -gu tester -gp tester runProgramInGuest` 报 `Invalid user name or password`，guest 凭据不在手边；**`vmctl.ps1` + `agent-token.txt` 是当前唯一可靠通道**。
