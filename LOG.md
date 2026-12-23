@@ -638,3 +638,24 @@
 - 内存（host release，`scripts/mem.ps1`）：面板打开 8 进程（6 个 `msedgewebview2`）WS 500.33 / Private 247.05 MB；`--panel-idle-seconds 2` 隔离实例空闲壳 1 进程 WS 12.71 / Private 1.96 MB，打开 8 进程 WS 496.07 / Private 244.16 MB，关闭 5s 后 1 进程 WS 14.38 / Private 2.13 MB、`webview2=0`。host 与 guest 版本不可直接比较（006c guest 基线面板 323.24 / 94.55 MB、空闲 11.15 / 1.68 MB）；面板仍由 WebView2 主导，ISSUE-0001 继续 open。
 - 教训：1）正文放大到 15px 后必须同步输入框与留白，否则 composer 显小；操作行隐藏必须保留高度，并保留 `focus-within` 与 `hover: none`，否则键盘 / 触屏不可达。2）跨 host / guest 的 WebView2 内存不可直接对比，只看同一隔离条件下的面板打开 / 关闭回落。3）桌面截图 + Pillow 裁剪面板比在目标窗口上临时取区域更稳；遇到 `CONTROL_PREEMPTED` 先查 `ControlStatus`，不抢用户控制。
 - 偏差 / 遗留：h3 采用 17px（SPEC 已同步）；标题栏 / 状态栏未改高度与图标，只统一水平留白与输入框字号；AI 标头删除后以「右气泡 vs 左正文」区分角色（截图确认）。后续 009 图片预览 / 复制 / 另存、010 划词工具条 / 结果卡、011 搜索智能化 + 行内来源、012（原 008）工具调用；本片未做 VM 视觉 / 内存实测。
+
+## 2026-12-23 · 009 对话图片预览与复制/另存（五项体验改进第 2 项）
+
+- 用时：未精确计时（2026-12-23 实现、门禁、VM 验收与文档收尾）
+- 结果：完成，tag `slice-009`；新增 6 个单测（178 passed / 0 failed / 1 ignored），完整 `scripts/check.ps1` → `CHECK OK`；VM release 交互与内存证据齐全。范围取自用户 2026-12-23 五项体验改进第 2 项，不扩片。
+- 改动：
+  - Rust：`src/ai/protocol.rs`（`valid_attachment_id`）；`src/core/ipc.rs`（`PreviewSource` 与 `ImagePreview` / `CloseImagePreview` / `CopyPreviewImage` / `SavePreviewImage`，严格键与 source/index/attachment_id 校验）；`src/core/protocol.rs`（`ShellToChild::ImageData` / `ChildToShell::ImageRequest` 与图片 base64 校验）；`src/ai/engine.rs`（`pending_png` 只返回当前 attachment_id 的待发原图）；`src/imaging.rs`（`decode_png_bgra` 白底合成 RGBA→BGRA）；`src/panel_child.rs`（当前单张预览缓存、递增 token 的 `/image/<token>` no-store、历史/待发取原图、复制到 CF_DIB、另存 PNG、dev 模式 data URL 回退）；`src/panel_host.rs` / `src/app.rs` 转发与事件；`src/capture.rs` 仅复用。
+  - 前端：新增 `frontend/src/components/ImagePreview.vue`（遮罩 z-index 8、0.25–8 倍缩放、滚轮以光标为中心、拖拽、双击复位、Esc capture 关闭、遮罩点击关闭、复制/另存/关闭工具栏、加载/失败状态）；`store/ai.ts`（预览状态、打开历史图/待发图、结果校验、复制/另存命令；待发 id 变化/清除与开历史/切会话/新建会话自动关闭；`validSrc` 接受 `http://floatlite.localhost/image/` 与 dev data URL）；`ChatView.vue` / `App.vue` / `Icon.vue` / `env.d.ts`。
+  - 文档：`SPEC.md` 验收记录、`SLICES.md`、`AGENTS.md`、`README.md`、`docs/FILEMAP.md`、`TROUBLESHOOTING.md`、`docs/shots/009-*.jpg`。
+- 门禁：完整 `scripts/check.ps1` 退出 0 → `CHECK OK`；178 passed / 0 failed / 1 ignored；fmt / clippy / `vue-tsc` + `vite build` / release（33.66s）通过；修复预览 URL 后完整复跑。
+- 实测（VM release，2258×1360@96 DPI，`C:\FloatLiteTest\floatlite-009.exe`，种子会话 `009previewtest01` 900×600 PNG）：
+  - 历史消息图与待发附件均打开 900×600 原图预览（`009-preview.jpg`、`009-pending-preview.jpg`）；按钮放大 125%、滚轮 149%、拖拽、双击复位 100%（`009-zoom.jpg`、`009-drag.jpg`）；Esc 关闭保留面板；点击遮罩关闭且未触发下方上传（`009-closed.jpg`）。
+  - 复制：历史图与待发附件复制后 guest 剪贴板 `GetImage()` 均为 900×600；在画图 Ctrl+V 粘贴并显示 900×600（`009-paint-paste.jpg`）。
+  - 另存为：历史图 `C:\FLTest\saved009.png` 4,709 B，SHA256 与源 PNG 一致（`B8DDB3BA82210F15D0A36D3963E0C68972592A36F30AB2633BD95AA26223BC3B`）；待发附件 `saved010.png` 64,169 B，回读 900×600、画面一致（待发链重新 PNG 编码，字节不同）；`009-save-dialog.jpg`、`009-saved-pending.jpg`。
+  - 自动关闭：预览打开时用 UI Automation Invoke 遮挡下的「移除图片」→ 预览关闭、附件清除（日志 `CloseImagePreview` + `Ai(AttachmentClear)`，`009-auto-close.jpg`）；预览打开时打开历史 → 预览关闭。切会话/新建会话走同一 `closeImagePreview()` 路径（代码级；遮罩挡住会话行、活动会话时新建按钮禁用，未在 VM 单独触发）。
+  - 进程与内存：面板打开 8 进程 / 6 个 `msedgewebview2`，WS 164.43 / Private 113.63 MB；关闭面板后默认 180 s 空闲销毁（`panel: destroying child pid=4680 (idle timeout)`、`panel: exiting`），随后 1 进程 / 0 个 WebView2，WS 1.86 / Private 4.41 MB。008 host 基线（打开 496.07 / 244.16 MB、关闭 14.38 / 2.13 MB）不可直接比较；同 guest 006c 面板 323.24 / 94.55 MB，本片 Private 高约 19 MB 未进一步归因。
+- 教训 / 新坑（已写 TROUBLESHOOTING）：
+  1. WebView2 中自定义协议实际基址是 `http://floatlite.localhost`，图片 URL 不能再写 `floatlite://localhost/`；单测覆盖不到 base URL，必须 VM 实测。
+  2. 遮挡层下的按钮可经 UI Automation Invoke 触发，用于验证预览打开时的自动关闭路径；但物理点击会被遮罩拦截（也验证了点击不穿透）。
+  3. 待发附件另存会经规范化 PNG 重新编码，字节与源 PNG 不一定相同，应以回读尺寸与画面一致为准；历史图片另存则字节一致。
+- 遗留：下一片 010（划词工具条收起与结果卡固定/关闭）；本片 VM 仅 96 DPI，未做 150% 缩放实测；预览加载失败/过期响应只做代码与单测覆盖，未做故障注入；新会话路径自动关闭仅代码级验证；面板内存仍由 WebView2 主导（ISSUE-0001）。

@@ -107,5 +107,17 @@ defineProps<{ name: string }>()
     <template v-else-if="name === 'chevron'">
       <path d="M6 9l6 6 6-6" />
     </template>
+    <template v-else-if="name === 'zoomIn'">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20l-4.6-4.6M8 11h6M11 8v6" />
+    </template>
+    <template v-else-if="name === 'zoomOut'">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20l-4.6-4.6M8 11h6" />
+    </template>
+    <template v-else-if="name === 'save'">
+      <path d="M12 4v11M8 11l4 4 4-4" />
+      <path d="M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+    </template>
   </svg>
 </template>

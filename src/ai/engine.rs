@@ -198,6 +198,14 @@ impl AiService {
         vec![AiEvent::Attachment { attachment: None }]
     }
 
+    /// 把当前待发图片的完整 PNG 交给面板做预览；id 不匹配时返回 `None`。
+    pub(crate) fn pending_png(&self, attachment_id: &str) -> Option<Vec<u8>> {
+        self.pending
+            .as_ref()
+            .filter(|pending| pending.attachment.id == attachment_id)
+            .map(|pending| pending.png.clone())
+    }
+
     pub(crate) fn handle_worker(&mut self, event: WorkerEvent) -> Vec<AiEvent> {
         match event {
             WorkerEvent::Delta { session_id, delta } => {
@@ -1621,6 +1629,24 @@ mod tests {
             events.as_slice(),
             [AiEvent::Error { op, message }] if op == "send" && message == "请输入问题"
         ));
+    }
+
+    #[test]
+    fn pending_png_is_available_only_for_current_attachment_id() {
+        let mut service = AiService::new();
+        let png = vec![137, 80, 78, 71];
+        let events =
+            service.set_pending_image(png.clone(), 2, 2, "data:image/png;base64,AA==".into());
+        let id = match &events[0] {
+            AiEvent::Attachment {
+                attachment: Some(attachment),
+            } => attachment.id.clone(),
+            other => panic!("unexpected event: {other:?}"),
+        };
+        assert_eq!(service.pending_png(&id), Some(png));
+        assert_eq!(service.pending_png("img-0"), None);
+        service.clear_pending();
+        assert_eq!(service.pending_png(&id), None);
     }
 
     #[test]

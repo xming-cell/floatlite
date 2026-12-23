@@ -85,6 +85,37 @@ fn encode_rgba(image: RgbaImage) -> Result<EncodedImage, String> {
     })
 }
 
+/// 把预览用的 PNG 解码为自上而下的 BGRA 像素，供剪贴板 `CF_DIB` 使用。
+///
+/// `CF_DIB`（BI_RGB）会忽略 alpha，因此先把透明像素合成到白底，再统一写 alpha 255。
+pub(crate) fn decode_png_bgra(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    if bytes.is_empty() {
+        return Err("图片数据为空".to_string());
+    }
+    let decoded = image::load_from_memory_with_format(bytes, ImageFormat::Png)
+        .map_err(|_| "图片解码失败".to_string())?;
+    let image = decoded.to_rgba8();
+    let (width, height) = image.dimensions();
+    if width == 0 || height == 0 {
+        return Err("图片尺寸无效".to_string());
+    }
+    if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
+        return Err(format!("图片尺寸超过上限 {} 像素", MAX_IMAGE_SIDE));
+    }
+    let mut bgra = Vec::with_capacity(width as usize * height as usize * 4);
+    for pixel in image.as_raw().as_chunks::<4>().0 {
+        let alpha = u32::from(pixel[3]);
+        let blend = |channel: u8| -> u8 {
+            ((u32::from(channel) * alpha + 255 * (255 - alpha)) / 255) as u8
+        };
+        bgra.push(blend(pixel[2]));
+        bgra.push(blend(pixel[1]));
+        bgra.push(blend(pixel[0]));
+        bgra.push(255);
+    }
+    Ok((width, height, bgra))
+}
+
 fn encode_png(image: &RgbaImage) -> Result<Vec<u8>, String> {
     let (width, height) = image.dimensions();
     let mut out = Vec::new();
@@ -149,5 +180,25 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), ImageFormat::Png)
             .unwrap();
         assert!(decode_upload(&png).is_ok());
+    }
+
+    #[test]
+    fn decodes_png_to_bgra_for_clipboard() {
+        let image = encode_bgra(2, 1, &[10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+        let (width, height, bgra) = decode_png_bgra(&image.png).unwrap();
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(bgra, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+        assert!(decode_png_bgra(b"not a png").is_err());
+        assert!(decode_png_bgra(&[]).is_err());
+    }
+
+    #[test]
+    fn composites_transparent_pixels_on_white_for_clipboard() {
+        let mut png = Vec::new();
+        RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 0]))
+            .write_to(&mut std::io::Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        let (_, _, bgra) = decode_png_bgra(&png).unwrap();
+        assert_eq!(bgra, vec![255, 255, 255, 255]);
     }
 }

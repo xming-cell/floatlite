@@ -20,12 +20,12 @@
 - `src/cli.rs` — 参数解析（`--dev-url` / `--devtools` / `--log-file` / `--panel` / `--panel-idle-seconds`）
 - `src/events.rs` — 全局 `Event` 队列与唤醒；`src/logging.rs` — 文件日志
 - `src/panel_host.rs` — 壳侧子进程管理、stdin 行 JSON、退出宽限；`start_ask` 等命令在此转发
-- `src/panel_child.rs` — `--panel` 子进程：独立窗口、WebView2 挂起/销毁、自定义协议、IPC 分发（含 `open_url` 用系统浏览器打开）
+- `src/panel_child.rs` — `--panel` 子进程：独立窗口、WebView2 挂起/销毁、自定义协议（含当前图片预览 token 的 `/image/<token>`，`no-store`）、IPC 分发（含 `open_url` 用系统浏览器打开、图片预览复制/另存与待发 PNG 下发）
 - `src/panel_state.rs` — 面板位置/尺寸持久化 `%LOCALAPPDATA%\FloatLite\panel.json`
 
 ### 纯逻辑 `src/core/`（全部有单元测试）
 - `geometry.rs` — 悬浮球几何；`layout.rs` — 面板定位 / 最小尺寸 / 工作区夹紧
-- `ipc.rs` — 面板命令白名单与 `AiRequest` 入参校验（`open_url` 只放行 http/https）；`protocol.rs` — 壳 ↔ 子进程协议
+- `ipc.rs` — 面板命令白名单与 `AiRequest` 入参校验（`open_url` 只放行 http/https；`image_preview` 取来源只认 message/pending 精确字段）；`protocol.rs` — 壳 ↔ 子进程协议（含 `image_data` / `image_request`）
 - `selection.rs` — 划词限制 / 布局 / 提示词 / 请求体 / 设置；`selection_cards.rs` — 上下文截断、词典/摘要/搜索轻排版解析、追问交接校验、默认目标语言
 
 ### AI `src/ai/`
@@ -51,15 +51,15 @@
 - `region.rs` — 005 截图选区覆盖窗（手动框选、8 把手、标签、工具条、缩放预览）
 
 ### 截图与图片
-- `src/capture.rs` — GDI BitBlt 抓屏、DIB 转换、剪贴板写入；`src/imaging.rs` — 解码/缩放/PNG/缩略图、16MB 与最长边限制
+- `src/capture.rs` — GDI BitBlt 抓屏、DIB 转换、剪贴板写入；`src/imaging.rs` — 解码/缩放/PNG/缩略图（含预览用 `decode_png_bgra`：白底合成 RGBA→BGRA）、16MB 与最长边限制
 
 ### 平台 `src/platform/`
 - `win.rs` — 宽字符串 / HINSTANCE / 窗口类注册 / 错误弹窗 / 图标；`tray.rs` — `Shell_NotifyIconW` 包装
 
 ### 前端 `frontend/src/`（Vue 3 + Vite + TS，单文件产物）
 - `main.ts` — 入口；`App.vue` — 对话/历史/配置三屏切换与外壳
-- `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史（含联网开关与检索状态）；`lib/ai.ts` — WebView2 IPC 封装
-- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
+- `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史（含联网开关与检索状态、图片预览状态与 URL 校验）；`lib/ai.ts` — WebView2 IPC 封装
+- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
 - `components/MarkdownBody.vue` — Markdown 安全渲染（引用链接交系统浏览器打开）；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
 - `lib/markdown.ts` / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
 
@@ -85,6 +85,7 @@
 | 朗读无声 / 声音缺失 / 回退提示 / 朗读不停止 | `src/tts/mod.rs`, `selection/mod.rs`, `ui/selection.rs`, `core/selection.rs` |
 | 声音菜单不出 / 位置错 / 点外部不关 | `selection/mod.rs`, `ui/selection.rs` |
 | 截图选区 / 缩放预览 / 剪贴板 | `capture.rs`, `ui/region.rs`, `imaging.rs` |
+| 图片预览打不开 / 缩放拖拽异常 / 复制另存失败 | `panel_child.rs`, `imaging.rs`, `store/ai.ts`, `components/ImagePreview.vue`, `core/ipc.rs`, `core/protocol.rs` |
 | 内存超标 / WebView2 残留 | `app.rs`, `panel_host.rs`, `panel_child.rs` + `scripts/mem.ps1` |
 | 日志缺信息 | `logging.rs` 与对应模块；隐私规则：不记文本/密钥 |
 

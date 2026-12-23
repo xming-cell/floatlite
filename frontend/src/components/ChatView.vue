@@ -13,6 +13,8 @@ import {
   clearAttachment,
   sendExplainImage,
   saveMessageImage,
+  openMessageImagePreview,
+  openPendingImagePreview,
   toggleWebSearch,
 } from '../store/ai'
 import type { Message } from '../lib/ai'
@@ -246,7 +248,15 @@ onBeforeUnmount(() => {
       <div v-else-if="row.data.msg.role === 'user'" class="msg-user">
         <div class="msg-user-body">
           <div v-if="row.data.msg.image" class="msg-user-image">
-            <img class="msg-image" :src="row.data.msg.image.thumbnail" alt="图片消息" />
+            <button
+              class="msg-image-btn"
+              type="button"
+              title="预览原图"
+              aria-label="预览原图"
+              @click="openMessageImagePreview(state.session?.id ?? '', row.data.index)"
+            >
+              <img class="msg-image" :src="row.data.msg.image.thumbnail" alt="图片消息" />
+            </button>
             <button
               class="link-btn muted msg-image-save"
               type="button"
@@ -297,7 +307,15 @@ onBeforeUnmount(() => {
     <div class="composer" :class="{ 'is-focus': composerFocused }" role="group" aria-label="输入区">
       <div v-if="state.pendingImage" class="pending-attachment">
         <div class="pending-thumb-wrap">
-          <img class="pending-thumb" :src="state.pendingImage.thumbnail" alt="截图缩略图" />
+          <button
+            class="pending-thumb-btn"
+            type="button"
+            title="预览原图"
+            aria-label="预览原图"
+            @click="openPendingImagePreview"
+          >
+            <img class="pending-thumb" :src="state.pendingImage.thumbnail" alt="截图缩略图" />
+          </button>
           <button
             class="pending-remove"
             type="button"
@@ -487,6 +505,15 @@ onBeforeUnmount(() => {
   border-radius: var(--r-lg);
   background: var(--surface-2);
 }
+.msg-image-btn {
+  display: block;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-lg);
+  background: none;
+  cursor: zoom-in;
+}
+.msg-image-btn:hover .msg-image { border-color: var(--accent); }
 .msg-image-save { font-size: var(--fs-base); }
 .pending-attachment {
   display: flex;
@@ -509,6 +536,17 @@ onBeforeUnmount(() => {
   border-radius: var(--r-lg);
   background: var(--surface-2);
 }
+.pending-thumb-btn {
+  display: block;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-lg);
+  background: none;
+  cursor: zoom-in;
+}
+.pending-thumb-btn:hover .pending-thumb { border-color: var(--accent); }
 .pending-remove {
   position: absolute;
   top: -6px;

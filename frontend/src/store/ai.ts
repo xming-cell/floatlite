@@ -19,6 +19,13 @@ export type ToastKind = 'success' | 'danger' | 'warn' | 'info'
 export interface Toast { kind: ToastKind; text: string }
 export type ChatErrorKind = 'send' | 'generate' | null
 
+export interface ImagePreviewState {
+  source: 'message' | 'pending'
+  loading: boolean
+  src: string | null
+  error: string | null
+}
+
 export interface AiState {
   view: View
   synced: boolean
@@ -48,6 +55,7 @@ export interface AiState {
   historyClearing: boolean
   draft: string
   pendingImage: ImageAttachment | null
+  imagePreview: ImagePreviewState | null
   webSearch: boolean
   searchStatus: {
     sessionId: string
@@ -120,6 +128,7 @@ export const state = reactive<AiState>({
   historyClearing: false,
   draft: '',
   pendingImage: null,
+  imagePreview: null,
   webSearch: false,
   searchStatus: null,
   pendingSendText: null,
@@ -182,6 +191,13 @@ function noticeKind(level: 'info' | 'error' | 'success'): ToastKind {
   return 'info'
 }
 
+function updatePendingImage(next: ImageAttachment | null): void {
+  const previousId = state.pendingImage?.id ?? null
+  const nextId = next?.id ?? null
+  state.pendingImage = next
+  if (previousId !== nextId && state.imagePreview?.source === 'pending') closeImagePreview()
+}
+
 function setChatError(error: UiError | null, kind: ChatErrorKind): void {
   clearRetryTimer()
   state.chatError = error
@@ -225,7 +241,7 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
   state.baseUrl = event.base_url
   state.model = event.model
   state.contextLimit = event.context_limit ?? null
-  state.pendingImage = event.pending_attachment ?? null
+  updatePendingImage(event.pending_attachment ?? null)
   state.webSearch = event.web_search
   if (!state.configDirty || wasSaving || wasKeySaving) {
     state.configBase = event.base_url
@@ -281,6 +297,7 @@ function applySession(event: Extract<import('../lib/ai').AiEvent, { type: 'sessi
     return
   }
   const changedSession = state.session?.id !== event.session.id
+  if (changedSession) closeImagePreview()
   state.session = event.session
   state.chatState = event.state
   if (changedSession) {
@@ -515,6 +532,7 @@ export function handleAiMessage(value: unknown): boolean {
           state.contextPopoverOpen = false
           state.chatState = 'idle'
           setChatError(null, null)
+          closeImagePreview()
         }
         if (state.historyQuery.trim()) fetchHistoryNow()
       }
@@ -528,6 +546,7 @@ export function handleAiMessage(value: unknown): boolean {
           state.contextPopoverOpen = false
           state.chatState = 'idle'
           setChatError(null, null)
+          closeImagePreview()
         }
         showToast('success', '历史已清空')
       }
@@ -543,7 +562,7 @@ export function handleAiMessage(value: unknown): boolean {
       applyChatState(value)
       break
     case 'attachment':
-      state.pendingImage = value.attachment
+      updatePendingImage(value.attachment)
       break
     case 'notice':
       showToast(noticeKind(value.level), value.message)
@@ -610,6 +629,7 @@ function resetModelPicker(): void {
 }
 
 export function openConfig(errorMessage = ''): void {
+  closeImagePreview()
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
@@ -625,6 +645,7 @@ export function openConfig(errorMessage = ''): void {
 }
 
 export function backToChat(): void {
+  closeImagePreview()
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
@@ -643,6 +664,7 @@ export function clearHistoryQuery(): void {
 }
 
 export function openHistory(): void {
+  closeImagePreview()
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
@@ -660,6 +682,7 @@ export function openHistory(): void {
 
 export function newChat(): void {
   if (state.activeSessionId !== null) return
+  closeImagePreview()
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
@@ -676,7 +699,7 @@ export function newChat(): void {
   state.sendPending = false
   state.regeneratePending = false
   state.draft = ''
-  state.pendingImage = null
+  updatePendingImage(null)
   state.pendingOpenSessionId = null
   state.sessionOpenPending = false
   if (hasIpc()) sendAi({ op: 'new_chat' })
@@ -733,6 +756,7 @@ export function startSelectionAsk(prompt: string, answer: string, question: stri
     showToast('warn', '请稍候，正在处理上一条请求')
     return
   }
+  closeImagePreview()
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
@@ -787,13 +811,69 @@ export function saveMessageImage(sessionId: string, index: number): void {
   sendShellCommand({ cmd: 'save_image', session_id: sessionId, index })
 }
 
+export function openMessageImagePreview(sessionId: string, index: number): void {
+  if (!sessionId || !Number.isInteger(index) || index < 0) return
+  state.imagePreview = { source: 'message', loading: true, src: null, error: null }
+  if (!sendShellCommand({ cmd: 'image_preview', source: 'message', session_id: sessionId, index })) {
+    if (state.imagePreview?.source === 'message') state.imagePreview = null
+  }
+}
+
+export function openPendingImagePreview(): void {
+  const attachmentId = state.pendingImage?.id
+  if (!attachmentId) return
+  state.imagePreview = { source: 'pending', loading: true, src: null, error: null }
+  if (!sendShellCommand({ cmd: 'image_preview', source: 'pending', attachment_id: attachmentId })) {
+    if (state.imagePreview?.source === 'pending') state.imagePreview = null
+  }
+}
+
+export function closeImagePreview(): void {
+  if (!state.imagePreview) return
+  state.imagePreview = null
+  if (hasIpc()) sendCommand({ cmd: 'close_image_preview' })
+}
+
+export function handleImagePreview(value: unknown): void {
+  const preview = state.imagePreview
+  if (!preview || !preview.loading) return
+  if (!value || typeof value !== 'object') {
+    preview.loading = false
+    preview.error = '图片数据无效'
+    return
+  }
+  const result = value as { ok?: unknown; src?: unknown; error?: unknown }
+  preview.loading = false
+  const validSrc =
+    typeof result.src === 'string' &&
+    (result.src.startsWith('http://floatlite.localhost/image/') || result.src.startsWith('data:image/png;base64,'))
+  if (result.ok === true && validSrc) {
+    preview.src = result.src as string
+    preview.error = null
+    return
+  }
+  preview.src = null
+  preview.error =
+    typeof result.error === 'string' && result.error ? result.error.slice(0, 200) : '图片加载失败'
+}
+
+export function copyPreviewImage(): void {
+  if (!state.imagePreview?.src || state.imagePreview.loading) return
+  sendShellCommand({ cmd: 'copy_preview_image' })
+}
+
+export function savePreviewImage(): void {
+  if (!state.imagePreview?.src || state.imagePreview.loading) return
+  sendShellCommand({ cmd: 'save_preview_image' })
+}
+
 export function clearAttachment(): void {
   if (state.sendPending || state.regeneratePending || state.activeSessionId !== null) return
   if (!hasIpc()) {
     showToast('danger', '面板通信不可用')
     return
   }
-  state.pendingImage = null
+  updatePendingImage(null)
   sendAi({ op: 'attachment_clear' })
 }
 

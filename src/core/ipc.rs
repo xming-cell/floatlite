@@ -1,6 +1,6 @@
 //! 面板 IPC 校验：命令白名单、缩放边、`AiRequest` 入参校验（前端数据一律不可信）。
 use crate::ai::history::valid_id;
-use crate::ai::protocol::{decode_request, AiRequest};
+use crate::ai::protocol::{decode_request, valid_attachment_id, AiRequest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResizeEdge {
@@ -39,6 +39,23 @@ pub(crate) enum Command {
     OpenUrl {
         url: String,
     },
+    /// 打开图片预览：历史消息原图或待发送附件。
+    ImagePreview {
+        source: PreviewSource,
+    },
+    /// 关闭预览并清掉子进程里的原图缓存。
+    CloseImagePreview,
+    /// 把当前预览的原图复制到剪贴板。
+    CopyPreviewImage,
+    /// 把当前预览的原图另存为本地 PNG。
+    SavePreviewImage,
+}
+
+/// 图片预览来源；面板只能按会话+消息下标或当前待发附件 id 请求。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PreviewSource {
+    Message { session_id: String, index: usize },
+    Pending { attachment_id: String },
 }
 
 /// 校验待打开的链接：只允许 `http` / `https`，拒绝控制字符、空白与超长地址。
@@ -109,6 +126,53 @@ pub(crate) fn parse_command(body: &str) -> Option<Command> {
                 url: validate_open_url(url)?,
             })
         }
+        "image_preview" => {
+            let object = payload.as_object()?;
+            let source = object.get("source")?.as_str()?;
+            let expected: &[&str] = match source {
+                "message" => &["cmd", "source", "session_id", "index"],
+                "pending" => &["cmd", "source", "attachment_id"],
+                _ => return None,
+            };
+            if object.len() != expected.len()
+                || object.keys().any(|key| !expected.contains(&key.as_str()))
+            {
+                return None;
+            }
+            match source {
+                "message" => {
+                    let session_id = object.get("session_id")?.as_str()?;
+                    if !valid_id(session_id) {
+                        return None;
+                    }
+                    let index = object.get("index")?.as_u64()?;
+                    if index > 100_000 {
+                        return None;
+                    }
+                    Some(Command::ImagePreview {
+                        source: PreviewSource::Message {
+                            session_id: session_id.to_string(),
+                            index: index as usize,
+                        },
+                    })
+                }
+                "pending" => {
+                    let attachment_id = object.get("attachment_id")?.as_str()?;
+                    if !valid_attachment_id(attachment_id) {
+                        return None;
+                    }
+                    Some(Command::ImagePreview {
+                        source: PreviewSource::Pending {
+                            attachment_id: attachment_id.to_string(),
+                        },
+                    })
+                }
+                _ => None,
+            }
+        }
+        "close_image_preview" => Some(Command::CloseImagePreview),
+        "copy_preview_image" => Some(Command::CopyPreviewImage),
+        "save_preview_image" => Some(Command::SavePreviewImage),
         _ => None,
     }
 }
@@ -255,6 +319,61 @@ mod tests {
             r#"{"cmd":"save_image","session_id":"../x","index":0}"#,
             r#"{"cmd":"save_image","session_id":"s1"}"#,
             r#"{"cmd":"save_image","session_id":"s1","index":-1}"#,
+        ] {
+            assert_eq!(parse_command(body), None, "{body}");
+        }
+    }
+
+    #[test]
+    fn parses_image_preview_commands() {
+        assert_eq!(
+            parse_command(
+                r#"{"cmd":"image_preview","source":"message","session_id":"s1","index":3}"#
+            ),
+            Some(Command::ImagePreview {
+                source: PreviewSource::Message {
+                    session_id: "s1".into(),
+                    index: 3
+                }
+            })
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"image_preview","source":"pending","attachment_id":"img-12"}"#),
+            Some(Command::ImagePreview {
+                source: PreviewSource::Pending {
+                    attachment_id: "img-12".into()
+                }
+            })
+        );
+        for (body, expected) in [
+            (
+                r#"{"cmd":"close_image_preview"}"#,
+                Command::CloseImagePreview,
+            ),
+            (r#"{"cmd":"copy_preview_image"}"#, Command::CopyPreviewImage),
+            (r#"{"cmd":"save_preview_image"}"#, Command::SavePreviewImage),
+        ] {
+            assert_eq!(parse_command(body), Some(expected), "{body}");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_image_preview_payloads() {
+        for body in [
+            r#"{"cmd":"image_preview"}"#,
+            r#"{"cmd":"image_preview","source":"other"}"#,
+            r#"{"cmd":"image_preview","source":"message"}"#,
+            r#"{"cmd":"image_preview","source":"message","session_id":"../x","index":0}"#,
+            r#"{"cmd":"image_preview","source":"message","session_id":"s1"}"#,
+            r#"{"cmd":"image_preview","source":"message","session_id":"s1","index":-1}"#,
+            r#"{"cmd":"image_preview","source":"message","session_id":"s1","index":100001}"#,
+            r#"{"cmd":"image_preview","source":"pending"}"#,
+            r#"{"cmd":"image_preview","source":"pending","attachment_id":""}"#,
+            r#"{"cmd":"image_preview","source":"pending","attachment_id":"img-"}"#,
+            r#"{"cmd":"image_preview","source":"pending","attachment_id":"img-x"}"#,
+            r#"{"cmd":"image_preview","source":"pending","attachment_id":"img-1-2"}"#,
+            r#"{"cmd":"image_preview","source":"pending","attachment_id":"other-1"}"#,
+            r#"{"cmd":"image_preview","source":"pending","attachment_id":"img-1","index":0}"#,
         ] {
             assert_eq!(parse_command(body), None, "{body}");
         }

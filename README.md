@@ -4,13 +4,15 @@
 
 ## 当前状态（2026-12-23）
 
-- **已完成**：001–008（tag `slice-001` … `slice-008`，含 `slice-007b-fix`）；008 对话视觉重做为最新一片。完整 `scripts/check.ps1` → `CHECK OK`，173 个单测（1 ignored）。
-- **当前阶段**：008 已收口；当前没有“进行中”的切片，下一片 **009 对话图片预览与复制/另存** 待开。其后：010 划词工具条收起与结果卡固定/关闭 → 011 搜索智能化、检索状态行与行内来源 → 012 工具调用最小集（原 008）。见 `SLICES.md`。
+- **已完成**：001–009（tag `slice-001` … `slice-008`、`slice-009`，含 `slice-007b-fix`）；009 对话图片预览与复制/另存为最新一片。完整 `scripts/check.ps1` → `CHECK OK`，178 个单测通过（1 ignored）。
+- **当前阶段**：009 已收口；当前没有“进行中”的切片，下一片 **010 划词工具条收起与结果卡固定/关闭** 待开。其后：011 搜索智能化、检索状态行与行内来源 → 012 工具调用最小集（原 008）。见 `SLICES.md`。
 - **未决台账**：`docs/issues/README.md`（1 open + 7 deferred）；决策按编号/主题查 `docs/decision-log.md` 顶部索引。
 - **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；007b 的检索失败 / HTML 回退只做单测、真实供应商引用质量未验证，部分中文搜索问句只返回通用页；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；无 CI。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 
 2026-12-23 完成 **008 对话视觉重做**（tag `slice-008`，用户五项体验改进第 1 项）：用户消息右对齐气泡、去掉「你」并用更明显的松石浅底；AI 回复无气泡、背景跟随面板画布（不纯白）、去掉每轮标头；正文 15px / 行高 1.7，标题 / 加粗 / 列表 / 代码块 / 表格向豆包看齐；操作行悬停或键盘 `focus-within` 显示，时间移入操作行。完整 `check.ps1` → `CHECK OK`（173 tests / release 28.19s）；视觉证据 `docs/shots/008-*.png`；因 VM 未运行，本片在 host 实测，详见 `SPEC.md` 与 `LOG.md`。
+
+2026-12-23 完成 **009 对话图片预览与复制/另存**（tag `slice-009`，用户五项体验改进第 2 项）：对话内图片与待发送附件点击打开面板内全屏预览，显示原图；滚轮以光标为中心缩放、工具栏放大/缩小/百分比、拖拽平移、双击复位、Esc 或点击遮罩关闭（点击不穿透）；「复制图片」写入系统剪贴板（可粘贴到画图，900×600），「另存为」原生保存 PNG；待发附件同样可预览/复制/另存，清除附件或离开对话时自动关闭。不引入常驻依赖或新进程。完整 `check.ps1` → `CHECK OK`（178 passed / 1 ignored，release 33.66s）；VM release 实测与证据 `docs/shots/009-*.jpg`，详见 `SPEC.md` 与 `LOG.md`。
 
 ## 技术栈
 
@@ -127,6 +129,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 - 主机历史验收数据保留在下方“实测数据”中；新验收请注明环境（VM / 分辨率 / DPI）。
 
 ## 实测数据（按环境标注；006b 起为 Windows 11 虚拟机，006a 及更早为主机历史记录）
+
+### 009（2026-12-23，release，Windows 11 VM 2258×1360@96 DPI，`C:\FloatLiteTest\floatlite-009.exe`，种子会话 900×600 PNG）
+- 内存（仅 floatlite 与其 msedgewebview2 子进程树）：面板打开（历史含图并挂待发附件）8 进程 / 6 个 WebView2，WS 164.43 / Private 113.63 MB；关闭面板后默认 180 s 空闲销毁，随后 1 进程 / 0 个 WebView2，WS 1.86 / Private 4.41 MB。008 为 host 基线（打开 496.07 / 244.16 MB、关闭 14.38 / 2.13 MB），跨 host / guest 不可直接比较；同 guest 006c 面板 323.24 / 94.55 MB。
+- 功能验收：历史消息图片与待发附件均打开 900×600 原图预览；按钮放大 125%、滚轮 149%、拖拽、双击复位 100%；Esc 关闭保留面板、点遮罩关闭不穿透；复制后 guest 剪贴板读到 900×600，并粘贴到画图显示 900×600（`009-paint-paste.jpg`）；另存历史图片 4,709 B 与源文件 SHA256 一致，待发附件 64,169 B 回读 900×600 画面一致；预览打开时移除待发附件自动关闭并清除（日志 `CloseImagePreview` + `Ai(AttachmentClear)`，`009-auto-close.jpg`），打开历史时自动关闭。证据 `docs/shots/009-*.jpg` 与 `SPEC.md` 验收记录。
+- 门禁：完整 `scripts/check.ps1` → **178 tests passed / 1 ignored** / `CHECK OK`（release 33.66 s）；前端 `vue-tsc` + `vite build`、fmt、clippy 通过。
 
 ### 007a（2026-12-22，release，Windows 11 VM 2258×1360@96 DPI，guest 隔离数据目录 `C:\FLTest\007a\data`，同轮门禁构建的 release；mock 服务只监听 127.0.0.1:18771）
 - 内存：本片未改进程模型、未单独实测内存。

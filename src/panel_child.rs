@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::num::NonZeroIsize;
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -48,8 +48,9 @@ use wry::{
 
 use crate::ai::history::{self, HistoryStore};
 use crate::ai::protocol::{encode_event, AiEvent};
+use crate::capture;
 use crate::cli::Cli;
-use crate::core::ipc::{parse_command, Command, ResizeEdge};
+use crate::core::ipc::{parse_command, Command, PreviewSource, ResizeEdge};
 use crate::core::layout::{self, Rect};
 use crate::core::protocol::{decode_shell, encode_child, ChildToShell, ShellToChild};
 use crate::imaging;
@@ -84,6 +85,18 @@ struct ChildState {
     pending_ask: Option<(String, String, String)>,
     generation: u64,
     started: Instant,
+    /// 当前预览原图（PNG）；token 只服务当前图，换图/关闭即失效。
+    preview_cache: Arc<Mutex<Option<PreviewSlot>>>,
+    preview_token: u64,
+    /// 已向壳发出原图请求、等待回传的待发附件 id。
+    preview_pending: Option<String>,
+    /// dev 模式（--dev-url）下自定义协议不可用，预览改用 data URL。
+    dev_mode: bool,
+}
+
+struct PreviewSlot {
+    token: u64,
+    bytes: Vec<u8>,
 }
 
 thread_local! {
@@ -152,8 +165,10 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
     let target = HwndTarget(hwnd);
     let dev_url = cli.dev_url.clone();
     let devtools = cli.devtools;
+    let preview_cache: Arc<Mutex<Option<PreviewSlot>>> = Arc::new(Mutex::new(None));
+    let protocol_cache = Arc::clone(&preview_cache);
     let builder = WebViewBuilder::new()
-        .with_custom_protocol("floatlite".to_string(), |_id, request| {
+        .with_custom_protocol("floatlite".to_string(), move |_id, request| {
             let path = request.uri().path();
             if path == "/" || path == "/index.html" {
                 Response::builder()
@@ -162,6 +177,26 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
                     .header("Cache-Control", "no-store")
                     .body(Cow::Borrowed(INDEX_HTML))
                     .unwrap()
+            } else if let Some(token) = preview_token_from_path(path) {
+                let bytes = protocol_cache.lock().ok().and_then(|cache| {
+                    cache
+                        .as_ref()
+                        .filter(|slot| slot.token == token)
+                        .map(|slot| slot.bytes.clone())
+                });
+                match bytes {
+                    Some(bytes) => Response::builder()
+                        .status(StatusCode::OK)
+                        .header("Content-Type", "image/png")
+                        .header("Cache-Control", "no-store")
+                        .body(Cow::Owned(bytes))
+                        .unwrap(),
+                    None => Response::builder()
+                        .status(StatusCode::NOT_FOUND)
+                        .header("Content-Type", "text/plain; charset=utf-8")
+                        .body(Cow::Borrowed(&b"not found"[..]))
+                        .unwrap(),
+                }
             } else {
                 Response::builder()
                     .status(StatusCode::NOT_FOUND)
@@ -216,6 +251,7 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
     }
 
     STATE.with(|cell| {
+        let dev_mode = dev_url.is_some();
         *cell.borrow_mut() = Some(ChildState {
             hwnd,
             webview,
@@ -227,6 +263,10 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
             pending_ask: None,
             generation: 0,
             started,
+            preview_cache,
+            preview_token: 0,
+            preview_pending: None,
+            dev_mode,
         });
     });
     if LATE_READY.with(|flag| flag.replace(false)) {
@@ -408,6 +448,10 @@ impl ChildState {
                 answer,
                 question,
             } => self.start_ask(&prompt, &answer, &question),
+            ShellToChild::ImageData {
+                attachment_id,
+                data,
+            } => self.receive_image_data(&attachment_id, data),
         }
     }
 
@@ -620,6 +664,140 @@ impl ChildState {
             Command::Upload => self.upload_image(),
             Command::SaveImage { session_id, index } => self.save_message_image(&session_id, index),
             Command::OpenUrl { url } => self.open_url(&url),
+            Command::ImagePreview { source } => self.preview_image(source),
+            Command::CloseImagePreview => self.close_image_preview(),
+            Command::CopyPreviewImage => self.copy_preview_image(),
+            Command::SavePreviewImage => self.save_preview_image(),
+        }
+    }
+
+    fn preview_image(&mut self, source: PreviewSource) {
+        self.preview_pending = None;
+        if let Ok(mut cache) = self.preview_cache.lock() {
+            *cache = None;
+        }
+        match source {
+            PreviewSource::Message { session_id, index } => {
+                let store = HistoryStore::new(history::default_dir());
+                let bytes = store
+                    .load(&session_id)
+                    .and_then(|session| session.messages.get(index).and_then(|m| m.image.clone()))
+                    .and_then(|meta| store.load_image(&session_id, &meta.file));
+                match bytes {
+                    Some(bytes) => match self.set_preview_bytes(bytes) {
+                        Ok(src) => self.send_preview_result(Ok(src)),
+                        Err(err) => self.send_preview_result(Err(err)),
+                    },
+                    None => self.send_preview_result(Err("图片不存在或无法读取".to_string())),
+                }
+            }
+            PreviewSource::Pending { attachment_id } => {
+                self.preview_pending = Some(attachment_id.clone());
+                emit(ChildToShell::ImageRequest { attachment_id });
+            }
+        }
+    }
+
+    fn receive_image_data(&mut self, attachment_id: &str, data: Option<String>) {
+        if self.preview_pending.as_deref() != Some(attachment_id) {
+            log::info!("panel: ignore stale image data");
+            return;
+        }
+        self.preview_pending = None;
+        let result = match data {
+            Some(text) => match imaging::base64_decode(&text) {
+                Ok(bytes) => self.set_preview_bytes(bytes),
+                Err(_) => Err("图片数据无效".to_string()),
+            },
+            None => Err("图片不存在或无法读取".to_string()),
+        };
+        match result {
+            Ok(src) => self.send_preview_result(Ok(src)),
+            Err(err) => {
+                if let Ok(mut cache) = self.preview_cache.lock() {
+                    *cache = None;
+                }
+                self.send_preview_result(Err(err));
+            }
+        }
+    }
+
+    fn set_preview_bytes(&mut self, bytes: Vec<u8>) -> Result<String, String> {
+        if bytes.is_empty() {
+            return Err("图片不存在或无法读取".to_string());
+        }
+        self.preview_token = self.preview_token.wrapping_add(1);
+        if self.preview_token == 0 {
+            self.preview_token = 1;
+        }
+        let token = self.preview_token;
+        let src = if self.dev_mode {
+            format!("data:image/png;base64,{}", imaging::base64_encode(&bytes))
+        } else {
+            format!("http://floatlite.localhost/image/{token}")
+        };
+        let mut cache = self
+            .preview_cache
+            .lock()
+            .map_err(|_| "图片预览不可用".to_string())?;
+        *cache = Some(PreviewSlot { token, bytes });
+        Ok(src)
+    }
+
+    fn close_image_preview(&mut self) {
+        self.preview_pending = None;
+        if let Ok(mut cache) = self.preview_cache.lock() {
+            *cache = None;
+        }
+    }
+
+    fn cached_preview_bytes(&self) -> Option<Vec<u8>> {
+        self.preview_cache
+            .lock()
+            .ok()
+            .and_then(|cache| cache.as_ref().map(|slot| slot.bytes.clone()))
+    }
+
+    fn copy_preview_image(&self) {
+        let Some(bytes) = self.cached_preview_bytes() else {
+            self.notice("error", "没有可复制的图片".to_string());
+            return;
+        };
+        match imaging::decode_png_bgra(&bytes) {
+            Ok((width, height, bgra)) => {
+                let image = capture::CapturedImage {
+                    width,
+                    height,
+                    bgra,
+                    origin_x: 0,
+                    origin_y: 0,
+                };
+                match capture::copy_to_clipboard(self.hwnd, &image) {
+                    Ok(()) => self.notice("success", "已复制图片".to_string()),
+                    Err(err) => self.notice("error", err),
+                }
+            }
+            Err(err) => self.notice("error", err),
+        }
+    }
+
+    fn save_preview_image(&self) {
+        let Some(bytes) = self.cached_preview_bytes() else {
+            self.notice("error", "没有可保存的图片".to_string());
+            return;
+        };
+        self.save_png_bytes(&bytes);
+    }
+
+    fn send_preview_result(&self, result: Result<String, String>) {
+        let value = match result {
+            Ok(src) => serde_json::json!({ "ok": true, "src": src }),
+            Err(error) => serde_json::json!({ "ok": false, "error": error }),
+        };
+        let script =
+            format!("window.__floatliteImagePreview && window.__floatliteImagePreview({value})");
+        if let Err(err) = self.webview.evaluate_script(&script) {
+            log::warn!("panel: 发送图片预览结果失败：{err}");
         }
     }
 
@@ -694,12 +872,16 @@ impl ChildState {
             self.notice("error", "图片不存在或无法读取".to_string());
             return;
         };
+        self.save_png_bytes(&bytes);
+    }
+
+    fn save_png_bytes(&self, bytes: &[u8]) {
         match pick_save_png(self.hwnd) {
             Ok(Some(mut path)) => {
                 if path.extension().is_none() {
                     path.set_extension("png");
                 }
-                match std::fs::write(&path, &bytes) {
+                match std::fs::write(&path, bytes) {
                     Ok(()) => {
                         log::info!("panel: saved image to {}", path.display());
                         self.notice("success", "已保存图片".to_string());
@@ -761,6 +943,14 @@ impl ChildState {
             log::info!("panel: pending attachment delivered");
         }
     }
+}
+
+fn preview_token_from_path(path: &str) -> Option<u64> {
+    let raw = path.strip_prefix("/image/")?;
+    if raw.is_empty() || raw.len() > 20 || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u64>().ok().filter(|token| *token != 0)
 }
 
 fn dialog_filter(pairs: &[(&str, &str)]) -> Vec<u16> {

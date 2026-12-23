@@ -2,6 +2,13 @@
 
 > 每踩一个新坑，在这里记一条：现象 → 原因 → 修复 → 如何避免回退。
 
+## 图片预览一直加载 / 自定义协议图片 URL 写错 scheme
+
+- 现象：预览遮罩能打开，但图片不显示；原实现拼出的 URL 是 `floatlite://localhost/image/<token>`，与页面基址不一致。
+- 原因：本仓库 wry 自定义协议在 WebView2 中的实际基址是 `http://floatlite.localhost`（`INDEX_URL` 也用该地址）；前端 `validSrc` 之前只认 `floatlite://localhost/image/` 前缀，导致合法 URL 也被丢弃。
+- 修复：`src/panel_child.rs` 的 `set_preview_bytes` 改为返回 `http://floatlite.localhost/image/{token}`；`frontend/src/store/ai.ts` 的 `validSrc` 接受 `http://floatlite.localhost/image/` 或 `data:image/png;base64,`（仅 `--dev-url` 开发模式回退）。自定义协议只对当前 token 返回 `image/png` + `Cache-Control: no-store`，旧 token 404。
+- 避免回退：新增自定义协议 URL 前先对齐 `INDEX_URL` 基址，并在 VM / 真机实际打开预览；单测只覆盖协议解析与 PNG 解码，不覆盖 WebView2 的 base URL。
+
 ## 悬浮球不可见（窗口存在、visible=True、ULW 返回成功，但截屏/命中测试都是底层窗口）
 
 - 现象：`GetWindowRect` 正常、`ex=0x8080088`、`IsWindowVisible=True`、`UpdateLayeredWindow` 返回 True(err=0)，但桌面上看不到球，`WindowFromPoint` 命中底层窗口。

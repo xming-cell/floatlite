@@ -2,7 +2,8 @@
 use serde_json::{json, Value};
 
 use crate::ai::protocol::{
-    decode_event, decode_request, encode_event, encode_request, AiEvent, AiRequest,
+    decode_event, decode_request, encode_event, encode_request, valid_attachment_id, AiEvent,
+    AiRequest,
 };
 use crate::core::layout::Rect;
 
@@ -23,6 +24,11 @@ pub(crate) enum ShellToChild {
         prompt: String,
         answer: String,
         question: String,
+    },
+    /// 壳回传待发图片的 PNG 字节（base64），供子进程展示原图；无此附件时为 `None`。
+    ImageData {
+        attachment_id: String,
+        data: Option<String>,
     },
     AiEvent(Box<AiEvent>),
 }
@@ -49,6 +55,10 @@ pub(crate) enum ChildToShell {
     /// 子进程读到的本地图片字节（base64 原始文件），交给壳解码为待发图片。
     UploadImage {
         data: String,
+    },
+    /// 子进程请求当前待发附件的原图。
+    ImageRequest {
+        attachment_id: String,
     },
 }
 
@@ -87,6 +97,14 @@ pub(crate) fn encode_shell(message: &ShellToChild) -> String {
             "type": "ai_event",
             "event": encode_event(event),
         }),
+        ShellToChild::ImageData {
+            attachment_id,
+            data,
+        } => json!({
+            "type": "image_data",
+            "attachment_id": attachment_id,
+            "data": data,
+        }),
     };
     encode_line(&value)
 }
@@ -118,6 +136,10 @@ pub(crate) fn encode_child(message: &ChildToShell) -> String {
         ChildToShell::UploadImage { data } => json!({
             "type": "upload_image",
             "data": data,
+        }),
+        ChildToShell::ImageRequest { attachment_id } => json!({
+            "type": "image_request",
+            "attachment_id": attachment_id,
         }),
     };
     encode_line(&value)
@@ -192,6 +214,27 @@ pub(crate) fn decode_shell(line: &str) -> Option<ShellToChild> {
                 value.get("event")?,
             )?)))
         }
+        "image_data" => {
+            exact_keys(&value, &["type", "attachment_id", "data"])?;
+            let attachment_id = value.get("attachment_id")?.as_str()?;
+            if !valid_attachment_id(attachment_id) {
+                return None;
+            }
+            let data = match value.get("data")? {
+                Value::Null => None,
+                Value::String(text) => {
+                    if !valid_image_base64(text) {
+                        return None;
+                    }
+                    Some(text.clone())
+                }
+                _ => return None,
+            };
+            Some(ShellToChild::ImageData {
+                attachment_id: attachment_id.to_string(),
+                data,
+            })
+        }
         _ => None,
     }
 }
@@ -257,17 +300,21 @@ pub(crate) fn decode_child(line: &str) -> Option<ChildToShell> {
         "upload_image" => {
             exact_keys(&value, &["type", "data"])?;
             let data = value.get("data")?.as_str()?;
-            if data.is_empty() || data.len() > MAX_UPLOAD_CHARS {
-                return None;
-            }
-            if !data
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
-            {
+            if !valid_image_base64(data) {
                 return None;
             }
             Some(ChildToShell::UploadImage {
                 data: data.to_string(),
+            })
+        }
+        "image_request" => {
+            exact_keys(&value, &["type", "attachment_id"])?;
+            let attachment_id = value.get("attachment_id")?.as_str()?;
+            if !valid_attachment_id(attachment_id) {
+                return None;
+            }
+            Some(ChildToShell::ImageRequest {
+                attachment_id: attachment_id.to_string(),
             })
         }
         _ => None,
@@ -277,6 +324,14 @@ pub(crate) fn decode_child(line: &str) -> Option<ChildToShell> {
 fn rect_i32(value: &Value) -> Option<i32> {
     let number = value.as_i64()?;
     i32::try_from(number).ok()
+}
+
+fn valid_image_base64(data: &str) -> bool {
+    !data.is_empty()
+        && data.len() <= MAX_UPLOAD_CHARS
+        && data
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
 }
 
 fn exact_keys(value: &Value, expected: &[&str]) -> Option<()> {
@@ -323,6 +378,14 @@ mod tests {
                 answer: "选中的文字".into(),
                 question: "这是什么意思？".into(),
             },
+            ShellToChild::ImageData {
+                attachment_id: "img-7".into(),
+                data: Some("iVBORw0KGgo=".into()),
+            },
+            ShellToChild::ImageData {
+                attachment_id: "img-7".into(),
+                data: None,
+            },
         ];
         for message in messages {
             let line = encode_shell(&message);
@@ -348,6 +411,9 @@ mod tests {
             ChildToShell::ShareScreen,
             ChildToShell::UploadImage {
                 data: "iVBORw0KGgo=".to_string(),
+            },
+            ChildToShell::ImageRequest {
+                attachment_id: "img-7".to_string(),
             },
         ];
         for message in messages {
@@ -377,6 +443,14 @@ mod tests {
             r#"{"type":"start_ask","prompt":"x","answer":"y","question":"  "}"#,
             r#"{"type":"start_ask","prompt":"x","answer":" ","question":"q"}"#,
             r#"{"type":"start_ask","prompt":"x","answer":"y","question":"q","extra":1}"#,
+            r#"{"type":"image_data","attachment_id":"img-7"}"#,
+            r#"{"type":"image_data","attachment_id":"img-7","data":""}"#,
+            r#"{"type":"image_data","attachment_id":"img-7","data":"not base64!"}"#,
+            r#"{"type":"image_data","attachment_id":"img-x","data":"iVBORw0KGgo="}"#,
+            r#"{"type":"image_data","attachment_id":"img-7","data":null,"extra":1}"#,
+            r#"{"type":"image_request"}"#,
+            r#"{"type":"image_request","attachment_id":"img-"}"#,
+            r#"{"type":"image_request","attachment_id":"img-7","extra":1}"#,
         ] {
             assert_eq!(decode_shell(line), None, "{line}");
             assert_eq!(decode_child(line), None, "{line}");

@@ -25,6 +25,14 @@ pub(crate) struct ImageAttachment {
     pub(crate) thumbnail: String,
 }
 
+/// 待发图片附件 id：只允许引擎生成的 `img-` + 纯数字。
+pub(crate) fn valid_attachment_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix("img-") else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() <= 20 && rest.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 /// 前端经白名单 IPC 发来的 AI 请求（子进程转给壳进程）。
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum AiRequest {

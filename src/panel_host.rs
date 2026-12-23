@@ -136,6 +136,13 @@ impl PanelHost {
         });
     }
 
+    pub(crate) fn image_data(&mut self, attachment_id: &str, data: Option<String>) {
+        self.send(ShellToChild::ImageData {
+            attachment_id: attachment_id.to_string(),
+            data,
+        });
+    }
+
     pub(crate) fn shutdown(&mut self) {
         self.send(ShellToChild::Quit);
         // 关闭 stdin：即使子进程漏读了 quit，读到 EOF 也会自行退出。

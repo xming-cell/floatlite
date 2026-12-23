@@ -528,6 +528,18 @@ impl State {
                 }
             }
             ChildToShell::UploadImage { data } => self.handle_upload(data),
+            ChildToShell::ImageRequest { attachment_id } => {
+                let data = self
+                    .ai
+                    .pending_png(&attachment_id)
+                    .map(|png| crate::imaging::base64_encode(&png));
+                if data.is_none() {
+                    log::info!("panel: pending image not found for preview");
+                }
+                if let Some(host) = self.host.as_mut() {
+                    host.image_data(&attachment_id, data);
+                }
+            }
         }
     }
 

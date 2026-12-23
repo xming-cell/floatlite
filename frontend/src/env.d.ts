@@ -19,4 +19,6 @@ interface Window {
   __floatliteOpenConfig?: () => void
   /** 划词追问：壳请求面板新建“划词追问”会话并发送（首次任务 + 沿用回答 + 追问）。 */
   __floatliteAsk?: (prompt: string, answer: string, question: string) => void
+  /** 预览原图加载结果：成功给 src（custom protocol 或开发模式 data URL），失败给 error。 */
+  __floatliteImagePreview?: (result: { ok: boolean; src?: string; error?: string }) => void
 }

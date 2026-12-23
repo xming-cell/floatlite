@@ -58,7 +58,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–006d、007a、007b 与 008（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`、`slice-008`），173 个单元测试，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用含 2026-12-23 搜索返修；008 对话视觉重做）。
-- **当前无进行中切片，下一片 009 待开**（其后 010 → 011 → 012，见 `SLICES.md` 顶部）；已完成片不另存 archive，最新验收记录在 `SPEC.md` 与 `LOG.md`。
+- 已完成切片 001–006d、007a、007b、008 与 009（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`、`slice-008`、`slice-009`），178 个单元测试通过 / 1 ignored，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用含 2026-12-23 搜索返修；008 对话视觉重做；009 对话图片预览与复制/另存）。
+- **当前无进行中切片，下一片 010 待开**（其后 011 → 012，见 `SLICES.md` 顶部）；已完成片不另存 archive，最新验收记录在 `SPEC.md` 与 `LOG.md`。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

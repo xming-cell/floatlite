@@ -1,60 +1,56 @@
-# SPEC · 008 对话视觉重做
+# SPEC · 009 对话图片预览与复制/另存
 
-> 状态：已完成（tag `slice-008`，2026-12-23）。当前没有进行中的切片；下一片 009 开工前将本文件重写为 009 一页纸（见 `SLICES.md` 顶部）。编号调整：用户 2026-12-23 的体验改进优先，占 008–011；原 008「工具调用最小集」顺延为 012。
+> 状态：已完成（2026-12-23 收尾；tag `slice-009`）。本片是用户 2026-12-23 五项体验改进的第 2 项；范围取自 `SLICES.md` 009 行，不顺手扩片。
 
 ## 为什么
 
-用户 2026-12-23 反馈对话布局粗糙：用户与 AI 区分不明显、文字分布不美观（m00663 / m00711）。经确认的方案（m00738 / m00739）：AI 回复不套气泡、背景跟随项目自身画布（不是纯白）；用户消息右对齐气泡、去掉「你」；正文放大到约 15px、行高约 1.7，标题 / 加粗 / 段间距 / 列表 / 代码块整体向豆包看齐；对话区左右留白加大；输入区、顶栏、状态栏密度统一；操作行悬停显示。本片是五项中的第 1 项，跟随既有浅骨架与视觉基线，不改消息/历史数据，也不改 Rust 引擎。
+005 起对话内图片与待发送附件只有 160px 缩略图；用户无法看清原图，也不能把对话内图片复制到剪贴板或另存为其他文件（目前只有历史图片的“保存图片”）。给出与系统看图习惯一致的全屏预览：缩放、拖拽、复位、关闭，并能直接复制原图 / 另存原图。
 
 ## 做什么（只做这些）
 
-1. 用户消息：去掉每条的「你」标签；右对齐、按内容收紧的气泡（`fit-content`、最大 82%）；加大气泡底色与画布的对比；内边距 10/14，正文 15px / 1.55，圆角 `18px 18px 4px 18px`；图片消息和「保存图片」入口保留。
-2. AI 消息：不套背景（`transparent`，跟随 `.panel` 的 `--canvas-gradient` + `--canvas`，绝不落到 `--surface` 纯白）；去掉每条的 mark + FloatLite 标头，正文全宽；时间移到操作行右侧，平时隐藏、悬停显示。
-3. 正文排版：15px / 1.7、`--text`；`strong/b` 700；补齐 h1–h4（22 / 20 / 17 / 15px）与段间距 12px；列表缩进 22px、条目间距 4px；行内代码 13px、代码块 pre 12.5px / 1.65；引用、分隔线、表格按 15px 正文重排。
-4. 间距与操作：对话区左右 18px、上下 18/10；用户气泡上间距 14px，AI 回复上间距 22px；操作行 12px、弱化配色、悬停或键盘 focus-within 显示；`hover: none` 时始终显示以保证可发现。
-5. 周边密度：输入框字号 15px、最小高度 46px；输入区、标题栏、状态栏统一 18px 水平留白；不改标题栏高度、图标规格和已有交互。
+1. 点击对话内图片（用户图片消息）或待发送附件缩略图打开面板内全屏预览遮罩；原生“保存图片”链接行为保留。
+2. 预览用**原图**（历史图片读 `history/images/<session>/<file>`，待发送图由壳进程持有完整 PNG 下发），不放大 160px 缩略图；加载中/失败有明确状态。
+3. 交互：滚轮以光标为中心缩放；工具栏放大/缩小按钮、百分比显示；鼠标/触摸拖拽平移；双击复位（适应窗口）；Esc 关闭；点击遮罩空白关闭；工具栏有「复制图片」「另存为」「关闭」。
+4. 「复制图片」把原图写入系统剪贴板（`CF_DIB`，沿用截图复制的原生实现）；「另存为」弹出原生保存框并写 PNG；成功/失败用现有 toast（Rust `Notice`）。
+5. 待发送附件变化/清除、切换会话或新建会话时自动关闭预览并清理子进程缓存。
+6. 不引入常驻依赖、新进程或新运行时；复制/另存/读图仍在 `--panel` 子进程（D024）；协议与 IPC 都做白名单和字段校验。
 
 ## 不做什么
 
-- 不做图片点击预览、复制图片、另存为（009）；不改保存图片行为。
-- 不做来源行内标注、检索状态行、搜索智能化（011），也不动划词工具条/结果卡（010）。
-- 不改历史 / 配置 / 空态整体布局；不改消息、历史 JSON、Rust 引擎或 AI 请求；不引入新字体、主题或常驻依赖。
+- 不改图片上传/截图/发送/历史格式，不改缩略图尺寸，不改 010 划词工具条/结果卡、011 搜索、012 工具调用。
+- 不做图片编辑、旋转、按区域保存、轮播、手势库或第三方依赖；不做预览缓存落盘。
+- 不改已保存图片的旧入口与保存目录记忆策略（沿用 `pick_save_png`）。
 
 ## 验收与证据方式
 
-- `pnpm --dir frontend build`、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、完整 `scripts/check.ps1` 退出 0 且输出 `CHECK OK`。
-- 主机 release（或 `--dev-url` debug）真实会话截图：用户右对齐气泡无「你」、AI 无气泡且背景与画布一致、正文约 15px、标题/加粗/段落/列表/代码块重排、对话区留白；补一张流式或悬停状态验证操作行。
-- 记录面板内存（`scripts/mem.ps1`）并与最近基线比较；本片预期无 Rust 层变化，若数值异常波动先排查。
+- TDD：先补失败单测（IPC 新命令解析/拒绝、壳↔子进程协议 round-trip/拒绝、PNG→BGRA 解码、`pending_png` 匹配）再实现；最终 `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、完整 `scripts/check.ps1` 退出 0 且 `CHECK OK`。
+- 前端：`pnpm --dir frontend build`（含 vue-tsc typecheck）通过；release 构建后实测。
+- 交互实测（Windows 11 VM 优先；VM 不可用则 host 记录偏差）：打开历史图片与待发附件原图预览；滚轮/按钮缩放、拖拽、双击复位；Esc 与点击遮罩关闭；复制后粘贴到系统应用验证像素；另存为写出可打开 PNG；切会话/清空附件/新建会话自动关闭；关闭面板后无残留 `msedgewebview2` 与面板子进程。
+- 记 `scripts/mem.ps1` 面板打开/关闭内存并与 008 基线比较；证据截图放 `docs/shots/009-*.jpg`，完成记录写入本文件、`LOG.md`、`SLICES.md`、`AGENTS.md`，并 commit + tag `slice-009`。
 
 ## 涉及文件
 
-- `frontend/src/components/ChatView.vue`（模板与局部样式）
-- `frontend/design/kit.css`（消息、输入区、标题栏/状态栏留白）
-- `frontend/design/tokens.css`（聊天字号/行高、用户气泡底色与圆角、输入高度）
-- `frontend/src/App.vue`（Markdown 链接/全局样式必要微调）
-- 文档：`SLICES.md`、`AGENTS.md`、`README.md`、`LOG.md`、`TROUBLESHOOTING.md`、`docs/issues/*` 中当前 008 引用
+- Rust：`src/core/ipc.rs`、`src/core/protocol.rs`、`src/ai/protocol.rs`、`src/ai/engine.rs`、`src/imaging.rs`、`src/panel_host.rs`、`src/panel_child.rs`、`src/app.rs`、`src/capture.rs`（可能仅复用）。
+- 前端：`frontend/src/components/ImagePreview.vue`（新增）、`frontend/src/components/ChatView.vue`、`frontend/src/components/Icon.vue`、`frontend/src/store/ai.ts`、`frontend/src/App.vue`、`frontend/src/env.d.ts`、`frontend/design/kit.css`（必要的共享样式）。
+- 文档：`SPEC.md`、`SLICES.md`、`LOG.md`、`AGENTS.md`、`docs/shots/`、`docs/FILEMAP.md`（新增组件/模块时）。
 
 ## 风险
 
-- 气泡底色加深、正文放大后 420px 面板的可读性与信息量变化；需用真实回答检查长文、长列表、长代码块是否横向溢出。
-- 操作行只在悬停出现可能降低可发现性；需保留 `focus-within` 与 `hover: none` 回退，并用键盘 Tab 验证。
-- 去掉 AI 标头后仅靠左对齐 / 气泡差异区分角色；需以截图确认仍清晰。
-- `.msg-body` 是 MarkdownBody 共享类，改样式不要破坏代码复制按钮、链接点击区域和搜索后的引用样式（当前为普通 `.md-link`）。
-
-## 实现结果（2026-12-23）
-
-- 用户消息（`frontend/src/components/ChatView.vue` / `frontend/design/kit.css`）：删除「你」标签；气泡改为 `fit-content`、`max-width: 82%`、右对齐，内边距 10/14，底色 `--surface-user: #D9EAE3`，圆角 `18px 18px 4px 18px`，正文 15px / 1.55；图片消息与「保存图片」入口保留。
-- AI 消息：删除每轮 mark + `FloatLite` 标头；`.msg-ai` 背景 `transparent`，没有白色面；正文 `.msg-body` 15px / `--lh-chat: 1.7`、`--text`；`strong/b` 700；补齐 h1–h4（22 / 20 / 17 / 15px，h1/h2 用宋体展示字，h3/h4 用正文字体）；段落 12px、列表 22px / 条目 4px、行内代码 13px、代码块 12.5px / 1.65、表格 13px。
-- 时间移入 `.msg-actions` 右端；操作行默认隐藏、`AI 消息 :hover` 或 `:focus-within` 显示，`@media (hover: none)` 始终显示；操作行保留高度，避免悬停时布局跳动。
-- 对话区左右留白 18px（`ChatView.vue` scoped），输入区 / 标题栏 / 状态栏水平留白统一 18px；输入框 15px、`--composer-h: 46px`，输入区高度随内容增长的上限未改。
-- `frontend/src/App.vue`：Markdown 链接下划线改为 `--accent-line`、3px offset，hover 恢复 accent。
-- 无 Rust 代码 / 历史 JSON / 搜索逻辑改动；未改图片预览、划词与工具调用。
+- 大图 (最长边 16k、16MB PNG) 在 custom protocol 传输与 base64 回传的峰值内存：预览缓存只保留当前一张，关闭/替换立即释放；不把原图放进 Vue reactive state（只存 URL / loading 状态）。
+- custom protocol 的 `/image/<token>` 只对当前 token 返回 `image/png`、`Cache-Control: no-store`；token 递增，旧 token 404，避免引用泄漏。
+- `--dev-url` 开发模式无法假设可注册自定义协议，回退 `data:` URL（仅开发）；release 走 custom protocol。
+- 预览遮罩 `position:absolute; inset:0; z-index:8` 位于 `.panel` 内，toast（z-index 9）仍可见；Esc 需要在 capture 阶段优先于 App.vue 的全局 Esc，避免同时关面板。
+- 待发图请求跨进程异步：以 `attachment_id` + 单飞 `preview_pending` 匹配，过期响应丢弃；请求失败或附件已清除时展示错误而非卡在加载中。
 
 ## 验收记录（2026-12-23）
 
-- 门禁：完整 `scripts/check.ps1` 退出 0 → `CHECK OK`；Rust 测试 **173 passed / 0 failed / 1 ignored**，doc-tests 0；release 构建 28.19s。`pnpm --dir frontend build` 退出 0（dist 289.87 kB / gzip 99.49）。
-- 视觉 / 交互（host，release 测试实例及 debug 内嵌当前 dist 的真实供应商会话）：用户气泡右对齐、无「你」；AI 回复无气泡、背景与 `.panel` 画布一致（不是纯白）；15px 正文、标题层级、加粗、列表、引用、代码块、表格与行内代码均实测；悬停显示操作行，移开隐藏；`Shift+Tab` 聚焦「重新生成」时 `focus-within` 显示操作行且 focus ring 可见；420×600 面板内无横向溢出。
-- 证据：`docs/shots/008-chat-overview.png`、`docs/shots/008-chat-hover-actions.png`、`docs/shots/008-chat-table.png`、`docs/shots/008-chat-focus.png`（均为桌面截图按面板区域裁剪）。
-- 内存（host release，`scripts/mem.ps1`）：面板打开 8 进程 WS 500.33 MB / Private 247.05 MB（6 个 `msedgewebview2`）；`--panel-idle-seconds 2` 隔离实例：空闲壳 1 进程 WS 12.71 / Private 1.96 MB，打开 8 进程 WS 496.07 / Private 244.16 MB，关闭 5s 后 1 进程 WS 14.38 / Private 2.13 MB、`webview2=0`。host 与 guest（006c 基线面板 323.24 / 94.55 MB、空闲 11.15 / 1.68 MB）不可直接比较；数值仍由 WebView2 主导，ISSUE-0001 继续 open。
-- 偏差 / 限制：本片未在 VM 实测——VM 未运行，且仓库无 `vmctl.ps1`、主机未找到 `vmrun.exe`；视觉与内存均在 host 完成。实现 h3 取 17px（本文件已同步）；标题栏 / 状态栏未改高度与图标，只统一水平留白并放大输入区字号。AI 标头删除后角色区分依赖左对齐正文与右对齐气泡（截图已确认）。
-- 遗留：009 图片预览/复制/另存、010 划词工具条/结果卡、011 搜索智能化与行内来源、012（原 008）工具调用。
+- 门禁：新增单测后 `scripts/check.ps1` 退出 0 且输出 `CHECK OK`；**178 passed / 0 failed / 1 ignored**；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`vue-tsc` + `vite build` 与 release 构建（33.66s）通过。修复预览 URL 后已完整复跑。
+- VM 环境：Windows 11 虚拟机（2258×1360 @ 96 DPI，不是 150%），release `C:\FloatLiteTest\floatlite-009.exe`，种子会话 `009previewtest01`（900×600 网格 PNG，4,709 B；缩略图 160px）。
+- 打开原图：历史消息图片与待发附件缩略图均可打开面板内全屏预览，显示 900×600 原图而非缩略图放大；加载/失败状态由组件实现，未做失败注入实测。截图 `docs/shots/009-preview.jpg`、`009-pending-preview.jpg`。
+- 交互：工具栏放大到 125%（`009-zoom.jpg`）、滚轮以光标处缩放到 149%、拖拽平移（`009-drag.jpg`）、双击复位 100%；Esc 关闭预览但面板保留在对话页；点击遮罩关闭且不穿透触发下方上传（`009-closed.jpg`）。
+- 复制：历史图片与待发附件点「复制图片」后，guest `[Windows.Forms.Clipboard]::GetImage()` 读到 900×600；在系统画图（Paint）Ctrl+V 粘贴为 900×600 位图（`docs/shots/009-paint-paste.jpg`），验证像素与像素尺寸。
+- 另存为：历史图片保存为 `C:\FLTest\saved009.png`（4,709 B），SHA256 与源 PNG 一致（`B8DDB3BA82210F15D0A36D3963E0C68972592A36F30AB2633BD95AA26223BC3B`）；待发附件保存为 `saved010.png`（64,169 B），回读 900×600、画面一致（待发链重新 PNG 编码，字节不同）。截图 `docs/shots/009-save-dialog.jpg`、`009-saved-pending.jpg`。
+- 自动关闭：待发附件预览打开时，通过 UI Automation Invoke 遮挡下的「移除图片」→ 预览自动关闭、附件清除，日志 `ipc: CloseImagePreview` + `ipc: Ai(AttachmentClear)`（`docs/shots/009-auto-close.jpg`）；预览打开时打开历史 → 预览关闭（日志 `CloseImagePreview`）。切会话/新建会话由 `loadSession` / `newChat` 的同一 `closeImagePreview()` 路径覆盖（代码级；预览遮罩会挡住会话行、且有活动会话时「新建会话」按钮禁用，未单独在 VM 触发）。
+- 进程与内存：面板打开（历史含图且已挂待发附件）8 进程 / 6 个 `msedgewebview2`，WS 164.43 MB / Private 113.63 MB；关闭面板后默认 180 s 空闲销毁（日志 `panel: destroying child pid=4680 (idle timeout)`、`panel: exiting`），随后 1 个 `floatlite-009`、`webview2=0`，WS 1.86 MB / Private 4.41 MB。008 基线是 host 实测（打开 496.07/244.16 MB、关闭 14.38/2.13 MB），与 guest 不可直接比较；同 guest 006c 基线打开 323.24/94.55 MB，本片 Private 高约 19 MB 未进一步归因；没有引入常驻进程、依赖或新运行时。
+- 实测中修复：WebView2 中 wry 自定义协议的实际基址是 `http://floatlite.localhost`，原实现生成 `floatlite://localhost/image/<token>` 导致图片加载失败；改为 `http://floatlite.localhost/image/<token>`，前端 `validSrc` 同步接受（已记 `TROUBLESHOOTING.md`）。`src/capture.rs` 仅复用未改。
+- 证据：`docs/shots/009-preview.jpg`、`009-zoom.jpg`、`009-drag.jpg`、`009-save-dialog.jpg`、`009-closed.jpg`、`009-pending-preview.jpg`、`009-saved-pending.jpg`、`009-paint-paste.jpg`、`009-auto-close.jpg`。

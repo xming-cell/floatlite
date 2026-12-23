@@ -15,12 +15,15 @@ import {
   closeModelDialog,
   toggleContextPopover,
   closeContextPopover,
+  closeImagePreview,
+  handleImagePreview,
   showToast,
 } from './store/ai'
 import { computeContextStats, formatTokenCount } from './lib/context'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
 import ConfigView from './components/ConfigView.vue'
+import ImagePreview from './components/ImagePreview.vue'
 import Icon from './components/Icon.vue'
 
 const loading = ref(true)
@@ -153,6 +156,11 @@ function onGlobalPointerDown(event: PointerEvent): void {
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
+  if (state.imagePreview) {
+    event.preventDefault()
+    closeImagePreview()
+    return
+  }
   if (state.modelDialogOpen) {
     event.preventDefault()
     closeModelDialog()
@@ -201,6 +209,7 @@ onMounted(() => {
   window.__floatliteOpenConfig = () => openConfig()
   window.__floatliteAsk = (prompt: string, answer: string, question: string) =>
     startSelectionAsk(prompt, answer, question)
+  window.__floatliteImagePreview = (result) => handleImagePreview(result)
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('pointerdown', onGlobalPointerDown)
   // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
@@ -225,6 +234,7 @@ onBeforeUnmount(() => {
   delete window.__floatliteShown
   delete window.__floatliteOpenConfig
   delete window.__floatliteAsk
+  delete window.__floatliteImagePreview
 })
 </script>
 
@@ -386,6 +396,8 @@ onBeforeUnmount(() => {
     <div v-if="state.toast" class="toast-host" aria-live="polite">
       <div class="toast" :class="'is-' + state.toast.kind"><span class="toast-dot"></span>{{ state.toast.text }}</div>
     </div>
+
+    <ImagePreview />
 
     <div
       v-for="edge in resizeEdges"
