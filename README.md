@@ -112,9 +112,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 
 除非用户明确要求“在主机测试”，真机 / 交互 / 发布验收默认在 Windows 11 虚拟机中做（详细步骤见 `DEV.md` §7）。
 
-- 虚拟机：`D:\VMs\Win11-FloatLite\Win11-FloatLite.vmx`（VMware Workstation，`Win11-FloatLite`，4 GB / 4 vCPU）；guest `WIN11-FLT\tester`（管理员），IP `10.169.167.73`，屏幕 2258×1360 / 96 DPI。
-- 桌面桥接：guest 的 `FloatLite-WindowsMCP` 计划任务提供 Windows-MCP HTTP `http://10.169.167.73:8000/mcp`，DSH profile 的 `windows-vm-mcp` 连接它；操作工具为 `mcp__windows_vm__*`。
-- 出网：guest 无直连外网，主机运行 `D:\VMs\Win11-FloatLite\vm-proxy.py`（`0.0.0.0:8888`，仅允许 guest）；guest 的 WinINet 与 WinHTTP 代理指向 `10.169.146.124:8888`。2026-12-19 已验证发布 exe 的 AI 搜索经 WinHTTP 自动代理流式返回。
+- 虚拟机：`D:\VMs\Win11-FloatLite\Win11-FloatLite.vmx`（VMware Workstation，`Win11-FloatLite`，4 GB / 4 vCPU，host-only VMnet1）；guest `WIN11-FLT\tester`（管理员），当前主用地址 `169.254.156.220`（VMnet1 自动地址，可能漂移；测试前先 `vmctl.ps1 health`），屏幕 2258×1360 / 96 DPI。
+- 桌面桥接：guest 的 `FloatLite-WindowsMCP` 计划任务提供 Windows-MCP HTTP `http://169.254.156.220:8000/mcp`，DSH profile 的 `windows-vm-mcp` 连接它；操作工具为 `mcp__windows_vm__*`。
+- 出网：guest 无直连外网，主机运行 `D:\VMs\Win11-FloatLite\vm-proxy.py`（`0.0.0.0:8888`，`ALLOWED` 含当前 guest 地址与历史地址）；guest 的 WinINet 与 WinHTTP 代理指向主机 VMnet1 地址 `169.254.156.119:8888`（不是主机 WLAN 地址）。2026-12-19 / 12-22 已验证发布 exe 的 AI 搜索经 WinHTTP 自动代理流式返回。
 - 下发与隔离：主机 `python -m http.server 8123 --directory target\release` 供 guest 下载 `floatlite.exe` 到 `C:\FloatLiteTest\floatlite.exe`；测试数据在 guest 的 `%LOCALAPPDATA%\FloatLite`（真实 AI 配置 + 凭据按 D025）。helper：`D:\VMs\Win11-FloatLite\serve-env.ps1`（密钥不打印、不落仓库 / 日志）。
 - 主机历史验收数据保留在下方“实测数据”中；新验收请注明环境（VM / 分辨率 / DPI）。
 

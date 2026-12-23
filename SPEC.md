@@ -1,6 +1,6 @@
 # SPEC · 007b 联网搜索与引用
 
-> 状态：待开（2026-12-22 定范围）。范围由用户 2026-12-22 拍板：**免费为主**。
+> 状态：已完成（tag `slice-007b`，2026-12-22）；2026-12-23 搜索返修见本轮验收记录。范围由用户 2026-12-22 拍板：**免费为主**。
 > 固定读取顺序：`docs/FILEMAP.md` → `SLICES.md` → `SPEC.md`（本文件）→ 按需查 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md`。
 > 007a 的一页纸与验收记录归档在 `docs/SPEC-007a-archive.md`。
 
@@ -135,3 +135,25 @@
 2. `http::request` 因此变成 8 个参数，加了 `#[allow(clippy::too_many_arguments)]` 并注明理由，未改成参数结构体（避免再动 5 个调用点）。
 3. 检索失败路径（网络不可用 / Bing 风控）**没有 VM 实测**，只有单测 + 失败块模板；真实供应商的引用质量也未验证（mock 回放固定文本）。
 4. 注入块 token 为粗估，与 007a 同口径，不等于供应商实际计费。
+
+## 2026-12-23 返修记录（用户反馈「联网搜索只是摆设」）
+
+起因：用户截图显示「你能联网搜索吗」得到「检索资料不足以回答。用到的来源：无」。主机日志（`%LOCALAPPDATA%\FloatLite\logs\floatlite.log`）与历史文件 `1a2a16a29194aac0.json` 定位到三个直接原因：
+
+1. **BotWall 误报**：旧 `fetch_once` 在解析前对整份响应体做 `looks_like_bot_wall`，RSS 某条正常结果的摘要里含 `captcha` / 验证码字样就把整次检索判成风控墙；日志表现为 `provider=bing-rss status=BotWall`，随即 HTML 回退也因 `low-relevance` 失败。
+2. **用整句原话当检索词**：用户问题「你试一下联网搜索，能正常联网搜索吗」「…GPT最近新出的电脑控制工具是什么」被原样（含请求前缀、疑问尾词）发给 Bing，既搜不到也容易落入无关页。
+3. **重试命令被当普通词搜**：「重试联网搜索」真的去搜了「重试」，返回 5 条 Java / 微服务重试文章。
+
+本轮改动：
+
+- `src/ai/search.rs`：`BingRssProvider` / `BingHtmlProvider` 改为先解析、仅「解析失败」时才检查验证码墙（`parse_bing_*_checked` + `classify_parse_failure`）；新增 `prepare_query` 去请求前缀、句尾疑问词，并按分句丢弃「搜索本身能不能用」的元问题子句；新增 `is_retry_command` 识别「重试 / 再搜一次 / 重新联网搜索」等命令。
+- `src/ai/engine.rs`：`start_send` 与 `regenerate` 统一走 `search_query_for_messages`：最后一条用户消息清洗后非空就用它；为空且是重试命令时，向前复用上一条非空清洗结果（首条即重试则仍不检索）。
+- 单测：search 新增 4 项（结果正文含 captcha 不误判、空挑战页仍 BotWall、问题句清洗、重试命令），engine 新增 1 项（清洗与重试复用）；共 **173 passed / 1 ignored**（原 168）。
+
+实测证据（2026-12-23，主机，debug dev 模式 `--dev-url http://127.0.0.1:5173/`，真实供应商）：
+
+- 「你能联网搜索吗」：日志 `Ai(Send text_chars: 7)` → `search: provider=bing-rss hits=5 ms=508 status=ok`；界面回答「能……」，并给出 `[1] 联网工具 | DeepSeek API Docs` 来源链接。
+- 「重试联网搜索」：日志 `Ai(Send text_chars: 6)` → `search: provider=bing-rss hits=5 ms=207 status=ok`（复用上一轮清洗结果 `联网搜索`，不再搜「重试」）；模型说明上一轮是能力问题、没有具体检索主题，并引用了来源 [1]。
+- 「你去网上搜一下，GPT最近新出的电脑控制工具是什么」：日志 `text_chars: 25` → `search: provider=bing-rss hits=5 ms=224 status=ok`；Bing zh-CN 返回的是通用 ChatGPT / GPT 中文站，模型如实回答「检索资料不足以回答」并列出 5 条来源。已知缺口：查询清洗不翻译、不改写；把该问题换成英文关键词（如 `OpenAI Computer Use`、`Skydive OpenAI`）可命中 Computer Use / Skydive 结果。
+- 门禁：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过；`cargo test --lib` 173 passed / 1 ignored；完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（release 构建 29.12s）。
+- 隐私：日志仍只记 provider / hits / ms / status，无查询、标题与摘要。

@@ -70,6 +70,31 @@ struct PendingImage {
     png: Vec<u8>,
 }
 
+/// 从可见用户消息解析本次检索词。
+///
+/// 当前消息清洗后为空且是重试命令时，向前复用最近一条可检索的问题；
+/// 像「...」这样清洗后为空但不是重试的消息不搜索。
+fn search_query_for_messages(messages: &[Message]) -> Option<String> {
+    let current = messages
+        .iter()
+        .rev()
+        .find(|message| message.role == Role::User)?;
+    let prepared = search::prepare_query(&current.content);
+    if !prepared.is_empty() {
+        return Some(prepared);
+    }
+    if !search::is_retry_command(&current.content) {
+        return None;
+    }
+    messages
+        .iter()
+        .rev()
+        .filter(|message| message.role == Role::User)
+        .skip(1)
+        .map(|message| search::prepare_query(&message.content))
+        .find(|query| !query.is_empty())
+}
+
 pub(crate) struct AiService {
     config_path: PathBuf,
     history: HistoryStore,
@@ -412,7 +437,7 @@ impl AiService {
         // 联网搜索开关：请求显式值优先，否则用配置值。
         let search_enabled = web_search.unwrap_or(config.web_search);
         let search_query = if search_enabled {
-            Some(text.to_string())
+            search_query_for_messages(&session.messages)
         } else {
             None
         };
@@ -451,12 +476,9 @@ impl AiService {
             return self.error("regenerate", "没有可重新生成的用户消息");
         }
         session.updated_at = history::now_millis();
-        // 重新生成沿用配置里的开关，用最后一条用户消息作检索词。
+        // 重新生成沿用配置里的开关，从最后一条用户消息解析检索词。
         let search_query = if config.web_search {
-            session
-                .messages
-                .last()
-                .map(|message| message.content.clone())
+            search_query_for_messages(&session.messages)
         } else {
             None
         };
@@ -1599,6 +1621,54 @@ mod tests {
             events.as_slice(),
             [AiEvent::Error { op, message }] if op == "send" && message == "请输入问题"
         ));
+    }
+
+    #[test]
+    fn resolves_search_query_and_reuses_previous_on_retry() {
+        fn message(role: Role, content: &str) -> Message {
+            Message {
+                role,
+                content: content.into(),
+                status: MessageStatus::Done,
+                created_at: 1,
+                image: None,
+            }
+        }
+
+        let retry = vec![
+            message(Role::User, "北京天气怎么样"),
+            message(Role::Assistant, "晴"),
+            message(Role::User, "重试联网搜索"),
+        ];
+        assert_eq!(
+            search_query_for_messages(&retry).as_deref(),
+            Some("北京天气")
+        );
+
+        let fresh = vec![message(Role::User, "你能联网搜索吗")];
+        assert_eq!(
+            search_query_for_messages(&fresh).as_deref(),
+            Some("联网搜索")
+        );
+
+        // 重试是第一条消息时没有可复用的上一问。
+        let first_retry = vec![message(Role::User, "重试联网搜索")];
+        assert!(search_query_for_messages(&first_retry).is_none());
+
+        // 不是重试命令，即使清洗后为空也不应偷用上一问。
+        let punctuation = vec![message(Role::User, "...")];
+        assert!(search_query_for_messages(&punctuation).is_none());
+
+        // 「重试机制是什么」是正常问题，不是重试命令。
+        let mechanism = vec![
+            message(Role::User, "天气"),
+            message(Role::Assistant, "晴"),
+            message(Role::User, "重试机制是什么"),
+        ];
+        assert_eq!(
+            search_query_for_messages(&mechanism).as_deref(),
+            Some("重试机制")
+        );
     }
 
     #[test]

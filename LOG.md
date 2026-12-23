@@ -615,3 +615,16 @@
   3. `javascript:` 链接根本不会变成链接：markdown-it 默认 `validateLink` 直接拒绝，渲染成纯文本。截图里看着像删除线其实是小字号 CJK 笔画，差点误判成「被拒样式」；用 `node` 跑一遍 `md.render` 才确认。渲染层 `is-blocked` 实际覆盖 `ftp:` / `mailto:` / 相对地址。
   4. `taskkill /IM floatlite.exe`（不带 `/F`）不会让壳退出——退出只走托盘菜单 `MENU_QUIT`。验证「退出无残留」的做法：向 `FloatLiteControl` 窗口发 `0x8001`（`lParam=0x0205`）弹出菜单，再对 `#32768` 菜单窗口发 3 次 `VK_DOWN` + `VK_RETURN` 选中「退出」。
 - 遗留：检索失败 / HTML 回退未做 VM 实测（仅单测）；真实供应商的引用质量未验证；`docs/shots/007b-*.png` 为 mock 回放证据；ISSUE-0001（面板打开内存以 WebView2 为主）仍 open。
+
+## 2026-12-23 · 007b 搜索返修（用户反馈「联网搜索只是摆设」）
+
+- 起因：用户反馈联网搜索「没有正常使用」，截图「你能联网搜索吗」→「检索资料不足以回答。用到的来源：无」。主机日志与历史文件定位到三个问题：旧代码在解析前对整份响应体检查验证码墙，正常 RSS 摘要含 `captcha` 字样就误判 `BotWall`；用户问题整句被当检索词；「重试」被当普通关键词搜索。
+- 改动：`src/ai/search.rs` 先解析、仅解析失败才判风控墙（`parse_bing_*_checked` + `classify_parse_failure`）；新增 `prepare_query`（去请求前缀、疑问尾词、丢弃搜索能力元问题子句）与 `is_retry_command`；`src/ai/engine.rs` 的 `start_send` / `regenerate` 统一改用 `search_query_for_messages`，重试命令复用上一条清洗后的检索词。
+- 单测：search 新增 4 项（结果正文含 captcha 不误判、空挑战页仍 BotWall、问题句清洗、重试命令），engine 新增 1 项（清洗与重试复用）；总数 **173 passed / 1 ignored**。
+- 实测（2026-12-23，主机 debug dev 模式，真实供应商）：
+  - 「你能联网搜索吗」→ `search: provider=bing-rss hits=5 ms=508 status=ok`，回答「能……」并引 `[1] 联网工具 | DeepSeek API Docs`。
+  - 「重试联网搜索」→ `ms=207 status=ok`（复用 `联网搜索`，不再搜「重试」）；模型说明上一轮没有具体检索主题并给出 [1]。
+  - 「你去网上搜一下，GPT最近新出的电脑控制工具是什么」→ `ms=224 status=ok`；Bing zh-CN 只返回通用 ChatGPT / GPT 中文站，模型如实答「检索资料不足以回答」并列出 5 条来源；换成 `OpenAI Computer Use` / `Skydive OpenAI` 等英文关键词可命中相关结果。
+- 门禁：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过；`cargo test --lib` 173 passed / 1 ignored；完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（release 构建 29.12s）。
+- 教训：搜索结果是外部内容，不能对整页做关键词风控判定——正文里出现验证码字样不等于页面是墙；失败分类必须晚于结构解析。自然语言问题句不能直接当 SERP 查询词；「重试」是控制命令，不是检索词。
+- 遗留：Bing 对部分中文 GPT 问句返回通用页（不做翻译/改写）；检索失败 / HTML 回退仍未做 VM 失败注入；真实供应商引用质量仅做主机实测。

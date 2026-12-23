@@ -309,3 +309,11 @@
 - **`vm-proxy.py` 白名单要加 `169.254.156.220`**：原白名单只有 `10.169.167.73` / `192.168.196.220`，guest 新地址不在其中会被静默丢包（表现为全部 15 s 超时，与「源不可达」无法区分）。
 - **VNC 只能看不能执行命令**：`rfb.py` 走 `127.0.0.1:5901` 可截屏（2258×1360），但用 VNC 逐字符往 PowerShell 打字会被 **PSReadLine 预测/补全打散**（实测 `Set-PSReadLineOption` 变 `set-psreadlineoption-prediction source`、`InterfaceAlias` 变 `nterface alas`、`$PSStyle` 变 `p$style`），`Win+R` 也会被已开窗口吃掉。要执行命令一律走 `vmctl.ps1`（agent HTTP `8111`），不要用 VNC 打字。
 - `vmrun -gu tester -gp tester runProgramInGuest` 报 `Invalid user name or password`，guest 凭据不在手边；**`vmctl.ps1` + `agent-token.txt` 是当前唯一可靠通道**。
+
+## 2026-12-23 · 007b 搜索返修（BotWall 误报 / 整句检索 / 重试命令）
+
+- **正常结果被误判成验证码墙**：旧 `fetch_once` 在解析前对整份响应体检查 `captcha` / 验证码等关键词；RSS 某条正常结果的 `<description>` 提到这类词，整次检索就报 `BotWall`，随后 HTML 回退又因 `LowRelevance` 失败，看起来像「搜索完全不可用」。修法：先解析，只有解析不出结果时才用 `classify_parse_failure` 判墙（`parse_bing_rss_checked` / `parse_bing_html_checked`）。
+- **用户问题句直接进 SERP**：「你试一下联网搜索，能正常联网搜索吗」「…GPT最近新出的电脑控制工具是什么」原样传给 Bing，结果不相关。修法：`search::prepare_query` 去请求前缀、疑问尾词，并丢弃「搜索本身能不能用」的元问题子句；`is_retry_command` 识别「重试 / 再搜一次 / 重新联网搜索」等命令，由 `search_query_for_messages` 复用上一条清洗后的检索词。
+- **「重试」不是检索词**：旧逻辑把「重试联网搜索」搜成「重试」，返回 Java / 微服务的重试机制文章；现在重试命令只复用上一轮 query，不会拿控制词去搜。
+- **Bing 对部分中文 GPT 问句只给通用页**：`GPT最近新出的电脑控制工具` / `OpenAI 电脑控制工具` 在 zh-CN 下返回 ChatGPT 登录页、GPT 中文站等；`OpenAI Computer Use` / `Skydive OpenAI` 可命中 Computer Use / Skydive。`is_low_relevance` 对单 token 查询放行，因此通用页可能被视为成功，模型会自行判断「资料不足」；需要准确答案时让用户补英文关键词/产品名，或后续单独做查询改写/翻译（不在当前片）。
+- **主机 150% 缩放 + WebView2 自动化**：FloatLite 面板的 WebView2 不暴露 UIA/DOM，`Click` 按截图像素换算的坐标可能点不中输入框；实测先用热键开合一次让输入框拿焦点，再 `Clipboard` 写文本 + `Ctrl+V` + `Enter` 可稳定发送。

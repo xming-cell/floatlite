@@ -125,19 +125,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1 -N
 
 ## 7. 默认真机 / 交互测试环境：Windows 11 虚拟机（D027）
 
-除非用户明确要求在主机测试，默认在虚拟机做真机 / 交互 / 发布验收。虚拟机位置、网络与桥接如下（2026-12-21 更新地址）：
+除非用户明确要求在主机测试，默认在虚拟机做真机 / 交互 / 发布验收。虚拟机位置、网络与桥接如下（2026-12-22 改为 host-only VMnet1）：
 
-- **虚拟机**：`D:\VMs\Win11-FloatLite\Win11-FloatLite.vmx`（VMware Workstation；`Win11-FloatLite`，4 GB / 4 vCPU，bridged VMnet0）。guest：Win11 专业版，`WIN11-FLT\tester`（管理员），主用地址 `192.168.196.220/24`（Ethernet0 上另保留了历史静态地址 `10.169.167.73/16`，网关 `10.169.0.1`，从主机不可直达），屏幕 2258×1360 / 96 DPI。主机 WLAN IP `192.168.196.103/24`，网关 `192.168.196.149`。
-- **guest 地址与防火墙**（重装后重做）：`netsh interface ipv4 add address ethernet0 192.168.196.220 255.255.255.0`；放行 `netsh advfirewall firewall add rule name=FL196 dir=in action=allow protocol=TCP localport=8000,8111,8123,8124,8888 remoteip=192.168.196.0/24` 与 `FLicmp196`（ICMPv4）。
-- **桥接**：guest 计划任务 `FloatLite-WindowsMCP` 启动 Windows-MCP HTTP 服务 `http://192.168.196.220:8000/mcp`；DSH profile `C:\Users\31484\.dsh\profiles\desktop\cordis.patch.yml` 的 `windows-vm-mcp` 行连接它。在 DSH 里先 `mcp__windows_vm__load_tools`（如 `Screenshot` / `PowerShell` / `Wait` / `Move` / `Click` / `Type`），再调用；`mcp__windows_vm__Screenshot` 不接受 `use_vision` / `use_ui_tree`，用默认参数。辅助脚本 `D:\VMs\Win11-FloatLite\vmctl.ps1`（`put/get/ps/py/shot/exec`，默认目标 192.168.196.220）与 `rfb.py`（VMware 内置 VNC `127.0.0.1:5901` 截图/键鼠）。
-- **主机代理**：guest 无直连外网。主机启动 `D:\VMs\Win11-FloatLite\vm-proxy.py`（Python stdlib，`0.0.0.0:8888`，仅允许来源 `192.168.196.220`，日志只记 host）：
+- **虚拟机**：`D:\VMs\Win11-FloatLite\Win11-FloatLite.vmx`（VMware Workstation；`Win11-FloatLite`，4 GB / 4 vCPU，host-only VMnet1，不是 bridged）。guest：Win11 专业版，`WIN11-FLT\tester`（管理员），当前主用地址 `169.254.156.220/16`（VMnet1 自动地址，可能漂移；历史地址 `192.168.196.220`、`10.169.167.73` 从主机不再可达），屏幕 2258×1360 / 96 DPI。主机侧 VMnet1 地址当前为 `169.254.156.119/16`；主机 WLAN 当前为 `10.169.146.124`，但 guest 不走 WLAN。
+- **连通性检查**：先在主机用 `D:\VMs\Win11-FloatLite\vmctl.ps1 health` 或 `Test-NetConnection 169.254.156.220 -Port 8111` 确认 guest 地址；地址变了就同步改 `vmctl.ps1`、DSH `cordis.patch.yml` 的 `windows-vm-mcp` URL、guest 防火墙放行源（主机 VMnet1 IP）与 `vm-proxy.py` 的 `ALLOWED`。
+- **桥接**：guest 计划任务 `FloatLite-WindowsMCP` 启动 Windows-MCP HTTP 服务 `http://169.254.156.220:8000/mcp`；DSH profile `C:\Users\31484\.dsh\profiles\desktop\cordis.patch.yml` 的 `windows-vm-mcp` 行连接它。在 DSH 里先 `mcp__windows_vm__load_tools`（如 `Screenshot` / `PowerShell` / `Wait` / `Move` / `Click` / `Type`），再调用；`mcp__windows_vm__Screenshot` 不接受 `use_vision` / `use_ui_tree`，用默认参数。Windows-MCP 的 `config.toml` / 启动参数 `--ip-allowlist` 与 guest 防火墙都必须包含主机 VMnet1 地址（当前 `169.254.156.119`）；否则 HTTP 会返回 `403 Forbidden: <IP> is not in the IP allowlist`。辅助脚本 `D:\VMs\Win11-FloatLite\vmctl.ps1`（`put/get/ps/py/shot/exec`，默认目标 `169.254.156.220:8111`）与 `rfb.py`（VMware 内置 VNC `127.0.0.1:5901` 截图/键鼠）。
+- **主机代理**：guest 无直连外网。主机启动 `D:\VMs\Win11-FloatLite\vm-proxy.py`（Python stdlib，`0.0.0.0:8888`，`ALLOWED` 含当前 guest 地址与历史地址，日志只记 host）：
   ```powershell
   & "C:\Users\31484\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe" "D:\VMs\Win11-FloatLite\vm-proxy.py"
   ```
-- **guest 代理设置**（已配置；重装后重做）：WinINet `HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings` 的 `ProxyEnable=1`、`ProxyServer=192.168.196.103:8888`、`ProxyOverride=192.168.196.103;192.168.196.220;localhost;127.0.0.1;<local>`；WinHTTP：
+- **guest 代理设置**（已配置；重装或主机 VMnet1 地址变化后重做）：WinINet `HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings` 的 `ProxyEnable=1`、`ProxyServer=169.254.156.119:8888`、`ProxyOverride=169.254.156.119;169.254.156.220;localhost;127.0.0.1;<local>`；WinHTTP：
   ```powershell
-  netsh winhttp set proxy proxy-server="192.168.196.103:8888" bypass-list="192.168.196.103;192.168.196.220;localhost;127.0.0.1"
+  netsh winhttp set proxy proxy-server="169.254.156.119:8888" bypass-list="169.254.156.119;169.254.156.220;localhost;127.0.0.1"
   ```
-- **下发 exe**：主机 `python -m http.server 8123 --bind 0.0.0.0 --directory D:\MyFiles\projects\floatlite\target\release`；guest 下载到 `C:\FloatLiteTest\floatlite.exe`（例如 `Invoke-WebRequest http://192.168.196.103:8123/floatlite.exe -OutFile C:\FloatLiteTest\floatlite.exe`），或用 `vmctl.ps1 put .\target\release\floatlite.exe -Remote C:\FloatLiteTest\floatlite-new.exe`。
-- **测试数据与真实 AI 配置**：guest 数据目录 `C:\Users\tester\AppData\Local\FloatLite`（`config.json`、`selection.json`、`history`、`logs`）。真实配置 + Windows 凭据按 D025 使用；主机 helper `D:\VMs\Win11-FloatLite\serve-env.ps1 -Token <一次性令牌> -ConfigPath "$env:LOCALAPPDATA\FloatLite\config.json"` 在 `0.0.0.0:8124` 只服务 guest 一次（guest 请求 `http://192.168.196.103:8124/env?token=<一次性令牌>`），由 guest 写入凭据 `FloatLite/AI-API-Key`（generic，LocalMachine）。密钥不打印、不落仓库 / 日志 / 截图。
+- **下发 exe**：主机 `python -m http.server 8123 --bind 0.0.0.0 --directory D:\MyFiles\projects\floatlite\target\release`；guest 下载到 `C:\FloatLiteTest\floatlite.exe`（例如 `Invoke-WebRequest http://169.254.156.119:8123/floatlite.exe -OutFile C:\FloatLiteTest\floatlite.exe`），或用 `vmctl.ps1 put .\target\release\floatlite.exe -Remote C:\FloatLiteTest\floatlite-new.exe`。
+- **测试数据与真实 AI 配置**：guest 数据目录 `C:\Users\tester\AppData\Local\FloatLite`（`config.json`、`selection.json`、`history`、`logs`）。真实配置 + Windows 凭据按 D025 使用；主机 helper `D:\VMs\Win11-FloatLite\serve-env.ps1 -Token <一次性令牌> -ConfigPath "$env:LOCALAPPDATA\FloatLite\config.json"` 在 `0.0.0.0:8124` 只服务 guest 一次（guest 请求 `http://169.254.156.119:8124/env?token=<一次性令牌>`），由 guest 写入凭据 `FloatLite/AI-API-Key`（generic，LocalMachine）。密钥不打印、不落仓库 / 日志 / 截图。
 - 验收记录写清环境（VM / 分辨率 / DPI）；主机 2560×1600@150% 的历史数据仅作对照。

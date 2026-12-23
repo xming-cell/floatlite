@@ -57,7 +57,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–006d、007a 与 007b（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`），168 个单元测试，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用）。
+- 已完成切片 001–006d、007a 与 007b（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`），173 个单元测试，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用，含 2026-12-23 搜索返修）。
 - 下一片：008（工具调用最小集，只读安全工具）——见 `SLICES.md`；`SPEC.md` 需先重写为 008 一页纸。007a 的一页纸与验收记录归档在 `docs/SPEC-007a-archive.md`；007b 的验收记录在 `SPEC.md` 与 `LOG.md`。
 - 问题台账：open：`ISSUE-0001`（打开面板内存以 WebView2 为主）；其余 deferred 见 `docs/issues/`（ISSUE-0021 保留 005 框选覆盖层与原生快窗）。ISSUE-0018 已由 006d 完成并删除；ISSUE-0022/0023 已修复并经用户 2026-12-21 复测通过，已关闭删除（记录见 `LOG.md`、`docs/shots/006c-0022-*-fixed.png`）；ISSUE-0024 已修复并按用户 2026-12-21 指示删除（证据 `docs/shots/006c-0024-wrap-fixed*.png`）。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

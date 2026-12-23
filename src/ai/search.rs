@@ -123,7 +123,7 @@ impl SearchProvider for BingRssProvider {
     ) -> Result<Vec<SearchHit>, SearchError> {
         let url = bing_url(query, true)?;
         let body = fetch_with_retry(&url, cancel)?;
-        parse_bing_rss(&body, limit)
+        parse_bing_rss_checked(&body, limit)
     }
 }
 
@@ -143,7 +143,7 @@ impl SearchProvider for BingHtmlProvider {
     ) -> Result<Vec<SearchHit>, SearchError> {
         let url = bing_url(query, false)?;
         let body = fetch_with_retry(&url, cancel)?;
-        parse_bing_html(&body, limit)
+        parse_bing_html_checked(&body, limit)
     }
 }
 
@@ -205,6 +205,299 @@ pub(crate) fn search(query: &str, cancel: &AtomicBool) -> Result<SearchOutcome, 
         }
     }
     Err(last)
+}
+
+/// 把用户消息清洗成检索词。
+///
+/// 去掉「请问 / 帮我查一下 / 你去网上搜一下」这类请求前缀、句尾疑问词，
+/// 以及「能正常联网搜索吗」这类询问搜索功能本身的子句。
+/// 重试命令（「重试联网搜索」「再试一次」）返回空串，由调用方复用上一问。
+pub(crate) fn prepare_query(query: &str) -> String {
+    let query = query.trim();
+    if query.is_empty() || is_retry_command(query) || is_greeting(query) {
+        return String::new();
+    }
+    let mut text = trim_query_punct(query);
+    while let Some(rest) = strip_prefix_keep(text, QUERY_PREFIXES) {
+        text = rest;
+    }
+    while let Some(rest) = strip_suffix_keep(text, QUESTION_SUFFIXES) {
+        text = rest;
+    }
+    let clauses: Vec<&str> = text
+        .split(['，', ',', '；', ';', '。'])
+        .map(trim_query_punct)
+        .filter(|clause| !clause.is_empty())
+        .collect();
+    let substantive: Vec<&str> = clauses
+        .iter()
+        .copied()
+        .filter(|clause| !is_search_meta_clause(clause))
+        .collect();
+    let cleaned = if substantive.is_empty() {
+        if text.contains("搜索") {
+            "联网搜索".to_string()
+        } else {
+            text.to_string()
+        }
+    } else {
+        substantive.join(" ")
+    };
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// 只由重试/搜索命令词组成的短句；「重试机制是什么」这类问题不算。
+pub(crate) fn is_retry_command(query: &str) -> bool {
+    let normalized: String = query
+        .chars()
+        .filter(|c| !c.is_whitespace() && !is_query_punctuation(*c))
+        .collect();
+    if normalized.is_empty() {
+        return false;
+    }
+    let retry = [
+        "重试",
+        "重新搜",
+        "重新查",
+        "重新联网",
+        "再搜",
+        "再查",
+        "再试",
+        "再联网",
+        "再来一次",
+        "再试一次",
+    ];
+    if !retry.iter().any(|word| normalized.contains(word)) {
+        return false;
+    }
+    const ALLOWED: &str = "重试再新搜查询联网上网下吧请帮我你您一次试试看就麻烦来索遍";
+    normalized.chars().all(|c| ALLOWED.contains(c))
+}
+
+fn is_greeting(query: &str) -> bool {
+    let normalized: String = query
+        .chars()
+        .filter(|c| !c.is_whitespace() && !is_query_punctuation(*c))
+        .flat_map(char::to_lowercase)
+        .collect();
+    matches!(
+        normalized.as_str(),
+        "你好" | "您好" | "嗨" | "hi" | "hello" | "在吗" | "在不在"
+    )
+}
+
+fn is_query_punctuation(c: char) -> bool {
+    matches!(
+        c,
+        ',' | '.'
+            | '?'
+            | '!'
+            | ';'
+            | ':'
+            | '，'
+            | '。'
+            | '？'
+            | '！'
+            | '；'
+            | '：'
+            | '、'
+            | '"'
+            | '\''
+            | '“'
+            | '”'
+            | '‘'
+            | '’'
+            | '「'
+            | '」'
+            | '《'
+            | '》'
+    )
+}
+
+fn trim_query_punct(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || is_query_punctuation(c))
+}
+
+fn strip_prefix_keep<'a>(text: &'a str, prefixes: &[&str]) -> Option<&'a str> {
+    for prefix in prefixes {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            let rest = trim_query_punct(rest);
+            if !rest.is_empty() {
+                return Some(rest);
+            }
+        }
+    }
+    None
+}
+
+fn strip_suffix_keep<'a>(text: &'a str, suffixes: &[&str]) -> Option<&'a str> {
+    for suffix in suffixes {
+        if let Some(rest) = text.strip_suffix(suffix) {
+            let rest = trim_query_punct(rest);
+            if !rest.is_empty() {
+                return Some(rest);
+            }
+        }
+    }
+    None
+}
+
+const QUERY_PREFIXES: &[&str] = &[
+    "能不能帮我",
+    "可不可以帮我",
+    "请你帮我",
+    "麻烦你帮我",
+    "请问一下",
+    "我想问一下",
+    "我想知道",
+    "你知不知道",
+    "你能不能",
+    "你可不可以",
+    "你能否",
+    "你可以",
+    "你能",
+    "你会",
+    "您能不能",
+    "您能",
+    "你是否能",
+    "你是否",
+    "是否能",
+    "是否",
+    "能不能",
+    "可不可以",
+    "可以帮我",
+    "知不知道",
+    "有没有",
+    "请问",
+    "麻烦你",
+    "麻烦",
+    "请你",
+    "请帮我",
+    "帮我",
+    "帮忙",
+    "你知道",
+    "我想问",
+    "想问一下",
+    "问一下",
+    "可以",
+    "能否",
+    "试一下",
+    "试试",
+    "试着",
+    "测试一下",
+    "测试",
+    "去网上搜索一下",
+    "去网上搜一下",
+    "去网上查一下",
+    "上网搜索一下",
+    "上网搜一下",
+    "联网搜索一下",
+    "联网搜一下",
+    "网上搜索一下",
+    "网上搜一下",
+    "重新搜索一下",
+    "重新搜索",
+    "重新查一下",
+    "再搜索一下",
+    "再搜一下",
+    "再查一下",
+    "搜索一下 ",
+    "搜索一下",
+    "搜一下",
+    "查一下",
+    "查询一下",
+    "查找一下",
+    "找一下",
+    "搜索 ",
+    "查询 ",
+    "查找 ",
+    "再搜",
+    "再查",
+    "看看",
+    "看一下",
+    "告诉我",
+    "说一下",
+    "讲一下",
+    "介绍一下",
+    "解释一下",
+    "解释",
+    "总结一下",
+    "总结",
+    "列出",
+    "什么是",
+    "什么叫",
+    "谁是",
+    "请",
+    "你",
+    "您",
+];
+
+const QUESTION_SUFFIXES: &[&str] = &[
+    "是什么意思",
+    "是什么",
+    "是谁",
+    "是啥",
+    "怎么样",
+    "怎么用",
+    "怎么办",
+    "为什么",
+    "为啥",
+    "有哪些",
+    "有什么",
+    "多少钱",
+    "什么时候",
+    "在哪里",
+    "在哪",
+    "哪个",
+    "哪些",
+    "能不能",
+    "可不可以",
+    "可以吗",
+    "行不行",
+    "行吗",
+    "对不对",
+    "是不是",
+    "可以",
+    "吗",
+    "呢",
+    "吧",
+    "啊",
+    "呀",
+];
+
+/// 询问「联网搜索本身能不能用」的元问题子句，不应拿去当检索词。
+fn is_search_meta_clause(clause: &str) -> bool {
+    let normalized: String = clause
+        .chars()
+        .filter(|c| !c.is_whitespace() && !is_query_punctuation(*c))
+        .collect();
+    const SEARCH_WORDS: &[&str] = &["搜索", "联网", "查询", "检索", "上网"];
+    const CAPABILITY: &[&str] = &[
+        "正常",
+        "能用",
+        "可用",
+        "好用",
+        "管用",
+        "是否",
+        "能不能",
+        "可不可以",
+        "行不行",
+        "有没有问题",
+        "没问题",
+        "支持",
+        "开启",
+        "打开",
+        "关闭",
+        "工作",
+        "能联网",
+        "能搜索",
+        "能上网",
+        "可以联网",
+        "可以搜索",
+        "可以上网",
+    ];
+    SEARCH_WORDS.iter().any(|word| normalized.contains(word))
+        && CAPABILITY.iter().any(|word| normalized.contains(word))
 }
 
 fn bing_url(query: &str, rss: bool) -> Result<HttpUrl, SearchError> {
@@ -291,9 +584,6 @@ fn fetch_once(
             if body.len() < MIN_BODY_BYTES {
                 return Err(SearchError::new(SearchErrorKind::Transient, "empty body"));
             }
-            if looks_like_bot_wall(&body) {
-                return Err(SearchError::new(SearchErrorKind::BotWall, "bot wall"));
-            }
             Ok(body)
         }
     }
@@ -358,6 +648,17 @@ pub(crate) fn parse_bing_rss(body: &[u8], limit: usize) -> Result<Vec<SearchHit>
     Ok(hits)
 }
 
+/// 先解析，只有解析不出结果时才检查验证码墙。
+///
+/// 搜索结果正文（尤其是 RSS 某条 `<description>`）可能只是提到 captcha / 安全验证，
+/// 不能因此把正常结果页判成风控墙。
+fn parse_bing_rss_checked(body: &[u8], limit: usize) -> Result<Vec<SearchHit>, SearchError> {
+    match parse_bing_rss(body, limit) {
+        Ok(hits) => Ok(hits),
+        Err(error) => classify_parse_failure(body, error),
+    }
+}
+
 /// 解析 Bing HTML：`<li class="b_algo">` 内取首个链接、h2 标题与首个 `<p>` 摘要。
 pub(crate) fn parse_bing_html(body: &[u8], limit: usize) -> Result<Vec<SearchHit>, SearchError> {
     let text = String::from_utf8_lossy(body);
@@ -387,6 +688,21 @@ pub(crate) fn parse_bing_html(body: &[u8], limit: usize) -> Result<Vec<SearchHit
         ));
     }
     Ok(hits)
+}
+
+fn parse_bing_html_checked(body: &[u8], limit: usize) -> Result<Vec<SearchHit>, SearchError> {
+    match parse_bing_html(body, limit) {
+        Ok(hits) => Ok(hits),
+        Err(error) => classify_parse_failure(body, error),
+    }
+}
+
+fn classify_parse_failure(body: &[u8], error: SearchError) -> Result<Vec<SearchHit>, SearchError> {
+    if looks_like_bot_wall(body) {
+        Err(SearchError::new(SearchErrorKind::BotWall, "bot wall"))
+    } else {
+        Err(error)
+    }
 }
 
 /// 相关性守卫：Bing 无结果时会返回只匹配首个 token 的无关缓存页（条数照常 10 条）。
@@ -802,6 +1118,60 @@ mod tests {
         assert!(looks_like_bot_wall(baidu));
         let normal = b"<html><body><li class=\"b_algo\">normal result page</body></html>";
         assert!(!looks_like_bot_wall(normal));
+    }
+
+    #[test]
+    fn result_text_mentioning_captcha_is_not_a_bot_wall() {
+        let rss = r#"<rss><channel>
+<item><title>验证码登录说明</title><link>https://example.com/captcha</link>
+<description>页面会显示 captcha 安全验证与人机验证。</description></item>
+</channel></rss>"#;
+        let hits = parse_bing_rss_checked(rss.as_bytes(), 5).unwrap();
+        assert_eq!(hits.len(), 1);
+
+        let html = b"<html><body><ol><li class=\"b_algo\"><h2><a href=\"https://example.com/\">captcha guide</a></h2><p>\xe4\xba\xba\xe6\x9c\xba\xe9\xaa\x8c\xe8\xaf\x81 captcha</p></li></ol></body></html>";
+        assert_eq!(parse_bing_html_checked(html, 5).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn empty_challenge_page_stays_a_bot_wall() {
+        let wall = b"<html><title>qcaptcha</title><body>please verify</body></html>";
+        assert_eq!(
+            parse_bing_html_checked(wall, 5).unwrap_err().kind,
+            SearchErrorKind::BotWall
+        );
+    }
+
+    #[test]
+    fn prepare_query_strips_requests_and_question_words() {
+        assert_eq!(prepare_query("你能联网搜索吗"), "联网搜索");
+        assert_eq!(
+            prepare_query("你试一下联网搜索，能正常联网搜索吗"),
+            "联网搜索"
+        );
+        assert_eq!(
+            prepare_query("你去网上搜一下，GPT最近新出的电脑控制工具是什么"),
+            "GPT最近新出的电脑控制工具"
+        );
+        assert_eq!(prepare_query("帮我查一下北京天气"), "北京天气");
+        assert_eq!(
+            prepare_query("OpenAI Skydive 电脑控制工具"),
+            "OpenAI Skydive 电脑控制工具"
+        );
+        assert_eq!(prepare_query("搜索 OpenAI"), "OpenAI");
+        assert_eq!(prepare_query("重试机制是什么"), "重试机制");
+        assert_eq!(prepare_query("   "), "");
+    }
+
+    #[test]
+    fn prepare_query_marks_retry_only_commands() {
+        assert!(is_retry_command("重试联网搜索"));
+        assert!(is_retry_command("请帮我再搜一次"));
+        assert!(is_retry_command("再试一次"));
+        assert!(!is_retry_command("重试机制是什么"));
+        assert!(!is_retry_command("你能联网搜索吗"));
+        assert_eq!(prepare_query("重试联网搜索"), "");
+        assert_eq!(prepare_query("请帮我重新联网搜索一下"), "");
     }
 
     #[test]
