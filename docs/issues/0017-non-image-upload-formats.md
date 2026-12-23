@@ -13,7 +13,7 @@
 
 - 原生打开对话框只给出图片过滤器：`src/panel_child.rs:671-675` 的 `pick_open_image` 使用「图片 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)」。
 - 子进程通过 `ChildToShell::UploadImage` 发送 base64 原文件（`src/panel_child.rs:555-572`），壳按图片解码 / 校验并生成待发缩略图；历史只记录图片元数据（`file` / `width` / `height` / `thumbnail`），AI 请求只发送 `image_url`；没有文档解析、文本提取或文件内容注入链路。
-- ISSUE-0012 已单独记录 OCR / 一次性翻译 / 截图动作条，与本文档格式扩展不同。
+- ISSUE-0012 已单独记录 OCR / 截图动作条，与本文档格式扩展不同。
 
 ## 待决策问题
 

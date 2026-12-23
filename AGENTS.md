@@ -16,8 +16,8 @@
 ## 开工阅读（按需，不全读）
 
 1. `docs/FILEMAP.md` —— 唯一文件地图、端到端链路、症状 → 先看哪里
-2. `SLICES.md` + `SPEC.md` —— 选片与当前切片范围
-3. 需要时再查：`README.md`（概览/实测）、`LOG.md`（历史记录）、`TROUBLESHOOTING.md`（实测坑）、`docs/decision-log.md`（不可逆决策）
+2. `SLICES.md` + `SPEC.md` —— 顶部当前阶段、选片与当前切片范围
+3. 需要时再查：`README.md`（概览/实测）、`LOG.md`（历史记录）、`TROUBLESHOOTING.md`（实测坑）、`docs/decision-log.md`（顶部按编号/主题查不可逆决策）
 
 ## 常用命令
 
@@ -59,6 +59,6 @@ cargo run -- --devtools
 ## 当前状态
 
 - 已完成切片 001–006d、007a、007b 与 008（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`、`slice-008`），173 个单元测试，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用含 2026-12-23 搜索返修；008 对话视觉重做）。
-- 下一片与后续见 `SLICES.md`；已完成片不另存 archive，008 验收记录在 `SPEC.md` 与 `LOG.md`。
-- 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；不要在其他文档再维护第二份问题清单。
+- **当前无进行中切片，下一片 009 待开**（其后 010 → 011 → 012，见 `SLICES.md` 顶部）；已完成片不另存 archive，最新验收记录在 `SPEC.md` 与 `LOG.md`。
+- 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

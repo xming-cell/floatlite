@@ -1,5 +1,7 @@
 # NNNN · 标题（一句话说清问题）
 
+> 编号查 `docs/issues/README.md` 的「编号水位」；与 `docs/decision-log.md` 的 D 编号独立，不需要查决策日志。
+
 - 状态：open
 - 来源：用户报告 / 003 遗留 / 实测发现（日期）
 - 关联切片：待定
