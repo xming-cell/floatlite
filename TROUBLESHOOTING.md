@@ -317,3 +317,9 @@
 - **「重试」不是检索词**：旧逻辑把「重试联网搜索」搜成「重试」，返回 Java / 微服务的重试机制文章；现在重试命令只复用上一轮 query，不会拿控制词去搜。
 - **Bing 对部分中文 GPT 问句只给通用页**：`GPT最近新出的电脑控制工具` / `OpenAI 电脑控制工具` 在 zh-CN 下返回 ChatGPT 登录页、GPT 中文站等；`OpenAI Computer Use` / `Skydive OpenAI` 可命中 Computer Use / Skydive。`is_low_relevance` 对单 token 查询放行，因此通用页可能被视为成功，模型会自行判断「资料不足」；需要准确答案时让用户补英文关键词/产品名，或后续单独做查询改写/翻译（不在当前片）。
 - **主机 150% 缩放 + WebView2 自动化**：FloatLite 面板的 WebView2 不暴露 UIA/DOM，`Click` 按截图像素换算的坐标可能点不中输入框；实测先用热键开合一次让输入框拿焦点，再 `Clipboard` 写文本 + `Ctrl+V` + `Enter` 可稳定发送。
+
+## 2026-12-23 · 008 对话视觉（host 实测坑）
+
+- **`CONTROL_PREEMPTED: ready`**：Windows MCP 的桌面控制可能因用户接管或开合面板被抢占；先查 `ControlStatus`，不要连续重试点按。证据图改用完整桌面截图 + Pillow 按面板区域裁剪更稳。
+- **host / guest WebView2 内存不可直接比**：host 面板 8 进程 WS 500.33 / Private 247.05 MB，guest 006c 基线 323.24 / 94.55 MB（版本/系统不同）；验收看同一隔离条件（`--panel-idle-seconds 2`）下面板关闭 5s 后回落 1 进程、`webview2=0`。
+- **操作行 hover 隐藏的键盘回退**：`opacity: 0; pointer-events: none` 不影响 Tab 聚焦；`:focus-within` 负责显示。改这段 CSS 后要用 `Shift+Tab` 验证，并保留 `@media (hover: none)` 常显。

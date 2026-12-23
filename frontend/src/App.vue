@@ -705,8 +705,14 @@ textarea,
 .msg-body .md-link {
   color: var(--accent);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-color: var(--accent-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
   cursor: pointer;
+}
+
+.msg-body .md-link:hover {
+  text-decoration-color: var(--accent);
 }
 
 .msg-body .md-link.is-blocked {

@@ -628,3 +628,13 @@
 - 门禁：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过；`cargo test --lib` 173 passed / 1 ignored；完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（release 构建 29.12s）。
 - 教训：搜索结果是外部内容，不能对整页做关键词风控判定——正文里出现验证码字样不等于页面是墙；失败分类必须晚于结构解析。自然语言问题句不能直接当 SERP 查询词；「重试」是控制命令，不是检索词。
 - 遗留：Bing 对部分中文 GPT 问句返回通用页（不做翻译/改写）；检索失败 / HTML 回退仍未做 VM 失败注入；真实供应商引用质量仅做主机实测。
+
+## 2026-12-23 · 008 对话视觉重做（五项体验改进第 1 项）
+
+- 起因：用户 2026-12-23 反馈对话布局粗糙、用户与 AI 区分不明显（m00663 / m00711）；确认方案（m00738 / m00739）：AI 无气泡、背景跟随画布而非纯白；用户气泡右对齐、去「你」；正文约 15px / 1.7，标题、加粗、间距整体向豆包看齐；操作行悬停显示。五项体验改进占用 008–011，原 008 工具调用顺延为 012（详见 `SLICES.md` 编号说明）。
+- 改动：`frontend/design/tokens.css`（`--surface-user: #D9EAE3`、`--fs-chat: 15px`、`--lh-chat: 1.7`、`--composer-h: 46px`、用户气泡圆角）；`frontend/design/kit.css`（用户气泡收紧 / 加对比、AI 透明、正文 15/1.7、strong 700、h1–h4 22/20/17/15、列表 / 代码块 / 表格重排、操作行弱化、输入区 15px；输入区 / 标题栏 / 状态栏水平留白 18px）；`ChatView.vue`（去掉「你」和每轮 AI 标头、时间移入操作行、操作行 hover/focus-within 显示且 `hover: none` 回退、对话区 padding 18px）；`App.vue`（Markdown 链接下划线弱化）。无 Rust / 历史数据 / 搜索改动。
+- 门禁：完整 `scripts/check.ps1` 退出 0 → `CHECK OK`；**173 passed / 0 failed / 1 ignored**（无新增单测，本片仅模板 / CSS）；release 构建 28.19s；前端构建 dist 289.87 kB / gzip 99.49。
+- 实测（2026-12-23，host；VM 未运行，仓库无 `vmctl.ps1`、主机未找到 `vmrun.exe`）：debug 内嵌当前 dist 连接真实供应商，发送两条 Markdown 样例（标题 / 加粗 / 列表 / 引用 / Python 代码块；对比表格 / 行内代码）。用户气泡右对齐无「你」；AI 无标头无白底，背景跟随画布；正文 15px，标题、加粗、列表、引用、代码块、表格渲染正常；悬停显示操作行（复制 / 重新生成 / 16:07），移开隐藏；`Shift+Tab` 聚焦「重新生成」时操作行因 `focus-within` 显示、focus ring 可见；420×600 内无横向溢出。证据：`docs/shots/008-chat-overview.png`、`008-chat-hover-actions.png`、`008-chat-table.png`、`008-chat-focus.png`。
+- 内存（host release，`scripts/mem.ps1`）：面板打开 8 进程（6 个 `msedgewebview2`）WS 500.33 / Private 247.05 MB；`--panel-idle-seconds 2` 隔离实例空闲壳 1 进程 WS 12.71 / Private 1.96 MB，打开 8 进程 WS 496.07 / Private 244.16 MB，关闭 5s 后 1 进程 WS 14.38 / Private 2.13 MB、`webview2=0`。host 与 guest 版本不可直接比较（006c guest 基线面板 323.24 / 94.55 MB、空闲 11.15 / 1.68 MB）；面板仍由 WebView2 主导，ISSUE-0001 继续 open。
+- 教训：1）正文放大到 15px 后必须同步输入框与留白，否则 composer 显小；操作行隐藏必须保留高度，并保留 `focus-within` 与 `hover: none`，否则键盘 / 触屏不可达。2）跨 host / guest 的 WebView2 内存不可直接对比，只看同一隔离条件下的面板打开 / 关闭回落。3）桌面截图 + Pillow 裁剪面板比在目标窗口上临时取区域更稳；遇到 `CONTROL_PREEMPTED` 先查 `ControlStatus`，不抢用户控制。
+- 偏差 / 遗留：h3 采用 17px（SPEC 已同步）；标题栏 / 状态栏未改高度与图标，只统一水平留白与输入框字号；AI 标头删除后以「右气泡 vs 左正文」区分角色（截图确认）。后续 009 图片预览 / 复制 / 另存、010 划词工具条 / 结果卡、011 搜索智能化 + 行内来源、012（原 008）工具调用；本片未做 VM 视觉 / 内存实测。

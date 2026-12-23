@@ -244,7 +244,6 @@ onBeforeUnmount(() => {
     <template v-for="row in rows" :key="row.key">
       <div v-if="row.kind === 'day'" class="day-divider">{{ row.label }}</div>
       <div v-else-if="row.data.msg.role === 'user'" class="msg-user">
-        <span class="msg-role">你</span>
         <div class="msg-user-body">
           <div v-if="row.data.msg.image" class="msg-user-image">
             <img class="msg-image" :src="row.data.msg.image.thumbnail" alt="图片消息" />
@@ -260,11 +259,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="msg-ai">
-        <div class="msg-role-row">
-          <span class="mark sm" aria-hidden="true"><Icon name="mark" /></span>
-          <span class="msg-role">FloatLite</span>
-          <span class="msg-time">{{ formatClock(row.data.msg.created_at) }}</span>
-        </div>
         <MarkdownBody :content="row.data.msg.content" :streaming="row.data.msg.status === 'streaming'" />
         <ChatErrorAlert v-if="inlineErrorIndex === row.data.index" />
         <div class="msg-actions">
@@ -284,6 +278,7 @@ onBeforeUnmount(() => {
           >
             <Icon name="refresh" />重新生成
           </button>
+          <span class="msg-time">{{ formatClock(row.data.msg.created_at) }}</span>
         </div>
       </div>
     </template>
@@ -437,24 +432,29 @@ onBeforeUnmount(() => {
 <style scoped>
 .chat-messages {
   overflow-y: auto;
-  padding: 16px 16px 6px;
+  padding: 18px 18px 10px;
   overscroll-behavior: contain;
 }
 .chat-messages::-webkit-scrollbar { width: 6px; }
 .chat-messages::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 99px; }
-.msg-ai .msg-role {
-  font-family: var(--font-display);
-  font-size: var(--fs-md);
-  letter-spacing: var(--ls-normal);
+.msg-ai .msg-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease);
 }
-.msg-user > span:last-child {
-  min-width: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.msg-ai:hover .msg-actions,
+.msg-ai:focus-within .msg-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
-.msg-ai .alert { margin: 10px 0 0; }
+@media (hover: none) {
+  .msg-ai .msg-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.msg-ai .alert { margin: 12px 0 0; }
 .chat-error-dock :deep(.alert) { margin-bottom: 10px; }
-.chat-code :deep(pre) { padding-bottom: 11px; }
 .chat-code :deep(.icon-btn) { color: var(--code-muted); }
 .plus-btn.is-open { background: var(--surface-3); color: var(--accent); }
 .plus-item:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -462,6 +462,7 @@ onBeforeUnmount(() => {
 .msg-user-body {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
 }
@@ -486,7 +487,7 @@ onBeforeUnmount(() => {
   border-radius: var(--r-lg);
   background: var(--surface-2);
 }
-.msg-image-save { font-size: var(--fs-xs-l); }
+.msg-image-save { font-size: var(--fs-base); }
 .pending-attachment {
   display: flex;
   align-items: flex-end;
@@ -529,6 +530,6 @@ onBeforeUnmount(() => {
 .pending-remove svg { width: 11px; height: 11px; }
 .pending-explain {
   align-self: center;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
 }
 </style>
