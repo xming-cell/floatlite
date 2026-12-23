@@ -54,10 +54,11 @@ cargo run -- --devtools
 - 开工：在 `SLICES.md` 选一片 → 重写 `SPEC.md` 为这一片的一页纸（为什么 / 做什么 / 不做什么 / 验收与证据方式 / 涉及文件 / 风险）。
 - 干活：只做 SPEC 里的事；遇到新坑先记 `TROUBLESHOOTING.md`。
 - 收工：逐条验收并留证据 → 更新 `SPEC.md` 验收记录、`LOG.md`、`SLICES.md` → `git commit` + tag（如 `slice-001`）。`LOG.md` 记用时、结果、教训、遗留。
+- 未解决事项只认两处台账：待开 / 进行中的切片在 `SLICES.md`，暂不做的问题在 `docs/issues/`。`SPEC.md` 只放当前片，完成后不另存 archive；历史看 `LOG.md` 与 git 标签。
 
 ## 当前状态
 
 - 已完成切片 001–006d、007a、007b 与 008（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`、`slice-008`），173 个单元测试，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用含 2026-12-23 搜索返修；008 对话视觉重做）。
-- 下一片：009（对话图片预览与复制/另存）——见 `SLICES.md`；之后 010 划词工具条收起与结果卡固定/关闭、011 搜索智能化 + 检索状态行 + 行内来源、012（原 008）工具调用。007a 一页纸归档在 `docs/SPEC-007a-archive.md`，007b 一页纸归档在 `docs/SPEC-007b-archive.md`；008 验收记录在 `SPEC.md` 与 `LOG.md`。
-- 问题台账：open：`ISSUE-0001`（打开面板内存以 WebView2 为主）；其余 deferred 见 `docs/issues/`（ISSUE-0021 保留 005 框选覆盖层与原生快窗）。ISSUE-0018 已由 006d 完成并删除；ISSUE-0022/0023 已修复并经用户 2026-12-21 复测通过，已关闭删除（记录见 `LOG.md`、`docs/shots/006c-0022-*-fixed.png`）；ISSUE-0024 已修复并按用户 2026-12-21 指示删除（证据 `docs/shots/006c-0024-wrap-fixed*.png`）。
+- 下一片与后续见 `SLICES.md`；已完成片不另存 archive，008 验收记录在 `SPEC.md` 与 `LOG.md`。
+- 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。
