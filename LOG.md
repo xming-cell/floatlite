@@ -681,3 +681,32 @@
   2. 前台窗口判断要排除本进程划词 UI 窗口，否则点卡内按钮会误收工具条；UIA 读取失败按未知处理不收起；选区文本比较必须 trim + 规整 CRLF。
   3. guest 断网时真实模型请求超时进入加载/失败卡，可验收卡片状态，但流式生成中固定仅由单测覆盖；不要把超时卡写成已实测流式。
 - 遗留：VM 仅实测记事本，未测 Edge；固定态在生成中流式期间保留由单测覆盖；Alt+Tab 后记事本仍显示，只验证工具条隐藏与卡保留；结果卡高度随加载/失败状态变化；Private 增量未进一步归因。下一片 011（搜索智能化、检索状态行与行内来源）。
+
+## 2026-12-23 · 011 搜索智能化、检索状态行与行内来源（五项体验改进第 4 项）
+
+- 用时：未精确计时（2026-12-23 实现、门禁、VM mock 验收与文档收尾）
+- 结果：完成，tag `slice-011`；新增 10 个单测（195 passed / 0 failed / 1 ignored），完整 `scripts/check.ps1` → `CHECK OK`；VM release 交互、隐私日志、会话 JSON 与内存证据齐全。范围取自 `SLICES.md` 011 行，不扩片。
+- 改动：
+  - `src/ai/search.rs`：新增查询规划响应解析（JSON 数组 / 编号 / 引号 / 空行，去重、每题截断 80 字、最多 3 条 `MAX_PLAN_QUERIES` / `MAX_PLAN_QUERY_CHARS`）；多查询结果合并、URL 规范化去重（小写 scheme/host、去 `www.`、fragment、末尾 `/`、`utm_*`/`fbclid`/`gclid`）、按 query token 在标题/摘要中的命中打分（标题 +3、摘要 +1，token 去重）稳定排序取前 5；低相关换词重试辅助；注入提示词只要求正文 `[n]`、删去末尾统一来源清单，保留资料不可信声明与「资料不足直说」；失败块说明未检索到资料并提示可重试。
+  - `src/ai/history.rs`：`Source` 模型（`title/url/snippet` 严格键与长度，URL 仅 http/https）；`Message.sources` 仅 assistant 可选、≤5、为空时不写键，user 带 `sources` 拒绝；旧会话无该键兼容读取。
+  - `src/ai/engine.rs`：`SearchPhase`；worker 内在原有 `ai-chat` 线程同步执行规划（同 `chat_url`/模型/密钥，`stream:false`、`max_tokens:120`、`temperature:0`、最近 4 条消息截断 300 字、提示每行 ≤40 字），1–3 路 `search::search` 串行检索；首轮空结果原因为 `LowRelevance`/`InvalidResponse` 时再规划一次换词（失败用本地换词，最多一次）；`SearchStatus` 在开始/合并成功/失败时发 `searching`/`done`/`failed`，成功时主线程把 `sources` 挂到当前 assistant 消息并随完成保存；规划失败、超时、HTTP 错误与空结果一律回退 `prepare_query` 单查询；不新增线程/进程/provider。
+  - `src/ai/protocol.rs`：`AiEvent::SearchStatus` 改为 `session_id` + `phase` + `provider` + `hits` + `elapsed_ms` + `injection_tokens` + `sources`；编码/解码严格校验（`done` 要求 `hits>0`、`hits==sources.len()`、`injection_tokens>0`；`failed` 要求 `hits==0`、sources 空、`injection_tokens>0`；`searching` 要求 `hits==0`、sources 空）；Debug/日志只打阶段、provider、数字，不打标题/摘要/URL/查询。
+  - 前端：`lib/ai.ts` / `store/ai.ts` 新事件与 `sources` 类型，切换会话/发新消息/重新生成清空实时状态，历史重开由最新 assistant 非空 `sources` 推导「已完成搜索，找到 N 篇资料」；`MarkdownBody.vue` + `lib/markdown.ts` 把正文普通文本中的 `[n]`（有效编号且不在代码/链接内）渲染为截断 14 字的网站标题 `.md-cite` chip，原生 `title` 为「标题\n摘要\nURL」，左键/Enter 走既有 `open_url`，Shift+点击复制 URL，可键盘聚焦，无效编号保持纯文本；`ChatView.vue` 顶部状态行（正在搜索… / 已完成搜索，找到 N 篇资料 / 检索失败，已按已有知识回答）并向 MarkdownBody 传 `sources`；`App.vue` 样式。
+  - 文档：`SPEC.md` 验收记录、`SLICES.md`、`README.md`、`AGENTS.md`、`docs/FILEMAP.md`、`TROUBLESHOOTING.md`、新增 `docs/decision-log.md` D033、`docs/shots/011-*.jpg`。
+- 门禁：TDD 先落失败单测（`cargo test` 17 个编译错误）再实现；最终 `cargo test` 195 passed / 0 failed / 1 ignored；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`pnpm --dir frontend build`、完整 `scripts/check.ps1` 退出 0 → `CHECK OK`。
+- 实测（VM release，2258×1360@96 DPI，隔离数据目录，mock AI/规划 + mock Bing RSS/HTML，hosts + 本地自签证书）：
+  - 成功：中文问题发送后顶部先「正在搜索…」（`011-01-searching.jpg`），随后「已完成搜索，找到 3 篇资料」（`011-02-answer.jpg`），正文 3 个行内标题 chip，末尾无统一来源清单；日志 `search: plan ok retry=false queries=2`、两次 `bing-rss hits=2 ms=1235/1217`。
+  - 行内来源：悬停 chip 显示原生 tooltip：标题「Rust 内存占用优化」+ 摘要「Rust 内存占用优化指南，含 WebView2 场景」+ URL `https://example.com/rust-memory-guide`（`011-04-chip-hover.jpg`）；点击 chip 打开 Edge example.com，日志 `ipc: OpenUrl` / `panel: open url host=example.com ok=true`（`011-05-chip-open.jpg`）；Shift+点击复制 URL 到剪贴板且无新 `OpenUrl`（`011-06-copy-url.jpg`，用 guest 端 P/Invoke 模拟 Shift+mouse）。
+  - 历史重开：成功会话重开仍显示状态行与 3 个 chip（`011-08-history-reopen.jpg`）；会话 JSON assistant 含严格 `sources:[{title,url,snippet}]×3`，无检索词；日志 search 行只含规划成功/失败、查询个数、provider、条数、耗时、状态，无问题/检索词/标题/摘要/URL。
+  - 低相关重试：mock 首轮返回低相关/解析失败 → `search: plan ok retry=true queries=2` 换词命中 → 「已完成搜索，找到 2 篇资料」（`011-10-retry-done.jpg`）；mock 日志确认只发生首轮规划与一次重试规划。
+  - 失败：mock 503，约 28 s 后顶部「检索失败，已按已有知识回答」，正文仍生成「本次未检索到可用资料，我按已有知识回答：…」（`011-11-search-failed.jpg`），日志 WARN 检索失败、无查询/URL。
+  - 关闭联网 / 新会话：关闭联网后发送，无状态行，mock 收到 plain 请求（`011-12-search-off.jpg`）。
+  - 退出与内存：面板打开（历史含图 + 待发附件 + 联网成功会话）8 进程 / 6 个 `msedgewebview2`，WS 372.12 / Private 108.74 MB；关闭面板默认 180 s 空闲销毁（`panel: destroying child pid=11216 (idle timeout)` / `panel: exiting`）后 1 进程，WS 18.99 / Private 3.59 MB，`webview2=0`；再从悬浮球右键菜单「退出 FloatLite」正常退出，日志 `shell: shutdown complete` / `shell: exiting`，无 `floatlite-011` 残留（剩余 WebView2 为系统 SearchHost）。同 guest 009 面板 164.43 / 113.63 MB、关闭后 1.86 / 4.41 MB；Private 基本持平（+约 5 MB 内，未精确归因），WS 随 WebView2 进程调度波动；未新增常驻线程/进程。008 host 基线不可直接比。
+- 教训 / 新坑（已写 `TROUBLESHOOTING.md`）：
+  1. VM 里 WinHTTP AUTO_PROXY / WinINet 代理会截走 mock 域名，验收前须临时清两项代理并收尾恢复原值。
+  2. mock Bing RSS 正文须 ≥ `MIN_BODY_BYTES=500`，否则被当空响应进入重试并最终失败；mock 需加 filler。
+  3. mock 503 的失败路径约 28 s（2 查询 × 2 provider × 3 次 × 1.5 s 退避），不要在 5–10 s 判定卡死。
+  4. Shift+点击在 VM 自动化里不生效，需 guest 端同脚本 `keybd_event`+`mouse_event`。
+  5. 含 `sources` 的新会话不能被旧二进制读取（未知键拒绝），不要拿旧 release 直接读新数据目录。
+  6. `mcp__windows_vm__Screenshot` 偶有延迟/错位，证据统一用 `vmctl.ps1 shot -Local`。
+- 遗留：真实 Bing 命中质量未在 VM 验证（网络经代理，验收用 mock 覆盖规划/合并/重试/失败/UI/日志/JSON）；「A」原文缺失，暂按 assistant 可选 `sources` 实现（D033，待用户确认）；规划提示词 ≤40 字 / 解析器截断 80 字；失败或无来源历史重开无状态行按不做项；面板内存仍由 WebView2 主导（ISSUE-0001）。下一片 012 工具调用最小集。

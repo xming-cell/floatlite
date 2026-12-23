@@ -3,11 +3,14 @@ import { computed } from 'vue'
 import { renderMarkdown } from '../lib/markdown'
 import { copyText } from '../lib/clipboard'
 import { sendCommand } from '../lib/ai'
+import type { Source } from '../lib/ai'
 import { showToast } from '../store/ai'
 
-const props = defineProps<{ content: string; streaming?: boolean }>()
+const props = defineProps<{ content: string; streaming?: boolean; sources?: Source[] | null }>()
 const html = computed(
-  () => renderMarkdown(props.content) + (props.streaming ? '<span class="caret" aria-hidden="true"></span>' : ''),
+  () =>
+    renderMarkdown(props.content, props.sources ?? undefined) +
+    (props.streaming ? '<span class="caret" aria-hidden="true"></span>' : ''),
 )
 
 async function copyCode(button: HTMLElement): Promise<void> {
@@ -44,7 +47,7 @@ async function copyLink(link: HTMLElement): Promise<void> {
 }
 
 function findLink(target: HTMLElement): HTMLElement | null {
-  return target.closest<HTMLElement>('.md-link')
+  return target.closest<HTMLElement>('.md-link, .md-cite')
 }
 
 function onClick(event: MouseEvent): void {

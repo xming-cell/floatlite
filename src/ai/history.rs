@@ -23,6 +23,11 @@ const SESSION_KEYS: [&str; 6] = [
 const SESSION_OPTIONAL_KEYS: [&str; 1] = ["origin"];
 const MESSAGE_KEYS: [&str; 4] = ["role", "content", "status", "created_at"];
 const IMAGE_KEYS: [&str; 4] = ["file", "width", "height", "thumbnail"];
+const SOURCE_KEYS: [&str; 3] = ["title", "url", "snippet"];
+const MAX_SOURCES: usize = 5;
+pub(crate) const MAX_SOURCE_TITLE_CHARS: usize = 200;
+pub(crate) const MAX_SOURCE_SNIPPET_CHARS: usize = 600;
+pub(crate) const MAX_SOURCE_URL_CHARS: usize = 2048;
 pub(crate) const MAX_IMAGE_DIMENSION: u32 = 16_000;
 pub(crate) const MAX_IMAGE_THUMBNAIL_CHARS: usize = 2_000_000;
 
@@ -88,6 +93,77 @@ pub(crate) struct Message {
     pub(crate) created_at: u64,
     /// 用户消息附带的图片元数据；图片本体另存于 history/images/<session_id>/<file>。
     pub(crate) image: Option<ImageMeta>,
+    /// 助手消息的联网检索来源（按回答里的 [n] 顺序）；不写日志、不参与上下文。
+    pub(crate) sources: Vec<Source>,
+}
+
+/// 一条检索来源元数据，随助手消息保存以便重开历史后还原行内来源。
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) snippet: String,
+}
+
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Source")
+            .field("title_chars", &self.title.chars().count())
+            .field("url_chars", &self.url.chars().count())
+            .field("snippet_chars", &self.snippet.chars().count())
+            .finish()
+    }
+}
+
+impl Source {
+    pub(crate) fn to_value(&self) -> Value {
+        json!({
+            "title": self.title,
+            "url": self.url,
+            "snippet": self.snippet,
+        })
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let title_len = self.title.chars().count();
+        let url_len = self.url.chars().count();
+        title_len > 0
+            && title_len <= MAX_SOURCE_TITLE_CHARS
+            && !self.title.contains('\0')
+            && self.snippet.chars().count() <= MAX_SOURCE_SNIPPET_CHARS
+            && !self.snippet.contains('\0')
+            && url_len > 0
+            && url_len <= MAX_SOURCE_URL_CHARS
+            && !self.url.contains('\0')
+            && valid_source_url(&self.url)
+    }
+
+    pub(crate) fn from_value(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        if !has_exact_keys(object, &SOURCE_KEYS) {
+            return None;
+        }
+        let source = Self {
+            title: object.get("title")?.as_str()?.to_string(),
+            url: object.get("url")?.as_str()?.to_string(),
+            snippet: object.get("snippet")?.as_str()?.to_string(),
+        };
+        source.is_valid().then_some(source)
+    }
+}
+
+fn valid_source_url(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    match rest {
+        Some(rest) => {
+            !rest.is_empty()
+                && !rest.starts_with('/')
+                && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+        }
+        None => false,
+    }
 }
 
 /// 会话来源；普通会话为 None。`selection_ask` 表示由划词追问创建。
@@ -180,13 +256,19 @@ impl Session {
                     }),
                     None => Value::Null,
                 };
-                json!({
+                let mut value = json!({
                     "role": message.role.as_str(),
                     "content": message.content,
                     "status": message.status.as_str(),
                     "created_at": message.created_at,
                     "image": image,
-                })
+                });
+                if !message.sources.is_empty() {
+                    value["sources"] = Value::Array(
+                        message.sources.iter().map(Source::to_value).collect(),
+                    );
+                }
+                value
             }).collect::<Vec<_>>(),
         });
         if let Some(origin) = self.origin {
@@ -228,7 +310,7 @@ impl Session {
         let mut messages = Vec::with_capacity(raw_messages.len());
         for raw in raw_messages {
             let message = raw.as_object()?;
-            if !has_allowed_keys(message, &MESSAGE_KEYS, &["image"]) {
+            if !has_allowed_keys(message, &MESSAGE_KEYS, &["image", "sources"]) {
                 return None;
             }
             let role = Role::parse(raw.get("role")?.as_str()?)?;
@@ -277,12 +359,29 @@ impl Session {
             if role != Role::User && image.is_some() {
                 return None;
             }
+            if role == Role::User && message.contains_key("sources") {
+                return None;
+            }
+            let sources = match message.get("sources") {
+                None => Vec::new(),
+                Some(value) => {
+                    let items = value.as_array()?;
+                    if items.len() > MAX_SOURCES {
+                        return None;
+                    }
+                    items
+                        .iter()
+                        .map(Source::from_value)
+                        .collect::<Option<Vec<_>>>()?
+                }
+            };
             messages.push(Message {
                 role,
                 content: content.to_string(),
                 status,
                 created_at: raw.get("created_at")?.as_u64()?,
                 image,
+                sources,
             });
         }
         Some(Self {
@@ -640,6 +739,7 @@ mod tests {
                     status: MessageStatus::Done,
                     created_at: 10,
                     image: None,
+                    sources: Vec::new(),
                 },
                 Message {
                     role: Role::Assistant,
@@ -647,6 +747,7 @@ mod tests {
                     status: MessageStatus::Streaming,
                     created_at: 11,
                     image: None,
+                    sources: Vec::new(),
                 },
             ],
             origin: None,
@@ -715,6 +816,7 @@ mod tests {
             status: MessageStatus::Done,
             created_at: 1,
             image: None,
+            sources: Vec::new(),
         });
         a.updated_at = 100;
         store.save(&a).unwrap();
@@ -725,6 +827,7 @@ mod tests {
             status: MessageStatus::Done,
             created_at: 2,
             image: None,
+            sources: Vec::new(),
         });
         b.updated_at = 200;
         store.save(&b).unwrap();
@@ -755,5 +858,85 @@ mod tests {
         assert_eq!(store.list().len(), 1);
         assert_eq!(store.list()[0].id, good.id);
         let _ = fs::remove_dir_all(store.dir());
+    }
+
+    #[test]
+    fn assistant_sources_round_trip_and_are_optional() {
+        let legacy = Session::decode(
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{"role":"assistant","content":"答","status":"done","created_at":3}]}"#,
+        )
+        .unwrap();
+        assert!(legacy.messages[0].sources.is_empty());
+        assert!(!legacy.encode().contains("sources"));
+
+        let source = Source {
+            title: "标题".into(),
+            url: "https://example.com/a".into(),
+            snippet: "摘要".into(),
+        };
+        let session = Session {
+            id: "abc".into(),
+            title: "标题".into(),
+            created_at: 10,
+            updated_at: 20,
+            messages: vec![Message {
+                role: Role::Assistant,
+                content: "答 [1]".into(),
+                status: MessageStatus::Done,
+                created_at: 11,
+                image: None,
+                sources: vec![source.clone()],
+            }],
+            origin: None,
+        };
+        let text = session.encode();
+        assert!(text.contains("sources"));
+        let decoded = Session::decode(&text).unwrap();
+        assert_eq!(decoded, session);
+        assert_eq!(decoded.messages[0].sources[0], source);
+        // Source 的 Debug 不泄漏标题/摘要/URL 正文。
+        let debug = format!("{source:?}");
+        assert!(!debug.contains("标题"));
+        assert!(!debug.contains("example.com"));
+    }
+
+    #[test]
+    fn rejects_invalid_sources() {
+        let message = |extra: &str| {
+            format!(
+                r#"{{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{{"role":"assistant","content":"x","status":"done","created_at":3{extra}}}]}}"#
+            )
+        };
+        let user = r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{"role":"user","content":"x","status":"done","created_at":3,"sources":[{"title":"t","url":"https://example.com","snippet":"s"}]}]}"#;
+        assert!(Session::decode(user).is_none());
+        let valid = r#"{"title":"标题","url":"https://example.com/a","snippet":"摘要"}"#;
+        assert!(Session::decode(&message(&format!(",\"sources\":[{valid}]"))).is_some());
+        let many = (0..6)
+            .map(|i| format!(r#"{{"title":"t{i}","url":"https://example.com/{i}","snippet":"s"}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let title_long = "字".repeat(MAX_SOURCE_TITLE_CHARS + 1);
+        let snippet_long = "字".repeat(MAX_SOURCE_SNIPPET_CHARS + 1);
+        let url_long = format!("https://example.com/{}", "a".repeat(MAX_SOURCE_URL_CHARS));
+        let bad_extras = vec![
+            format!(r#","sources":[{many}]"#),
+            r#","sources":[{"title":"","url":"https://example.com","snippet":"s"}]"#.to_string(),
+            r#","sources":[{"title":"t","url":"javascript:alert(1)","snippet":"s"}]"#.to_string(),
+            r#","sources":[{"title":"t","url":"http://","snippet":"s"}]"#.to_string(),
+            r#","sources":[{"title":"t","url":"https://example.com","snippet":"s","extra":1}]"#
+                .to_string(),
+            r#","sources":[{"title":"t","url":"https://example.com"}]"#.to_string(),
+            r#","sources":{}}"#.to_string(),
+            format!(
+                r#","sources":[{{"title":"{title_long}","url":"https://example.com","snippet":"s"}}]"#
+            ),
+            format!(
+                r#","sources":[{{"title":"t","url":"https://example.com","snippet":"{snippet_long}"}}]"#
+            ),
+            format!(r#","sources":[{{"title":"t","url":"{url_long}","snippet":"s"}}]"#),
+        ];
+        for extra in bad_extras {
+            assert!(Session::decode(&message(&extra)).is_none(), "{extra}");
+        }
     }
 }

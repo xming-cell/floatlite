@@ -733,6 +733,28 @@ textarea,
   cursor: default;
 }
 
+.msg-body .md-cite {
+  display: inline-flex;
+  align-items: center;
+  max-width: 12em;
+  margin: 0 2px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.82em;
+  line-height: 1.7;
+  vertical-align: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.msg-body .md-cite:hover {
+  background: var(--accent-line);
+}
+
 .msg-body .md-image-ref {
   color: var(--muted);
 }

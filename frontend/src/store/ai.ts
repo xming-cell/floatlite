@@ -10,6 +10,7 @@ import type {
   ModelListResult,
   Session,
   SessionSummary,
+  Source,
   TestResult,
   UiError,
   View,
@@ -59,11 +60,12 @@ export interface AiState {
   webSearch: boolean
   searchStatus: {
     sessionId: string
-    ok: boolean
+    phase: 'searching' | 'done' | 'failed'
     provider: string
     hits: number
     elapsed_ms: number
     injectionTokens: number
+    sources: Source[]
   } | null
   pendingSendText: string | null
   failedSendText: string | null
@@ -498,11 +500,16 @@ export function handleAiMessage(value: unknown): boolean {
       if (state.session && value.session_id === state.session.id) {
         state.searchStatus = {
           sessionId: value.session_id,
-          ok: value.ok,
+          phase: value.phase,
           provider: value.provider,
           hits: value.hits,
           elapsed_ms: value.elapsed_ms,
           injectionTokens: value.injection_tokens,
+          sources: value.sources,
+        }
+        if (value.phase === 'done') {
+          const message = lastAssistant()
+          if (message) message.sources = value.sources
         }
       }
       break

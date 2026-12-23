@@ -29,11 +29,11 @@
 - `selection.rs` — 划词限制 / 布局 / 提示词 / 请求体 / 设置；`selection_cards.rs` — 上下文截断、词典/摘要/搜索轻排版解析、追问交接校验、默认目标语言
 
 ### AI `src/ai/`
-- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史；联网检索在 worker 线程先检索再注入（失败不阻断回答）
-- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验（含 `web_search` 开关与 `search_status` 事件）
-- `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验
+- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史；联网检索在现有 `ai-chat` worker 线程内同步执行：同模型轻量规划（1–3 查询、`temperature:0`，失败回退本地）、多路检索合并去重打分、低相关/解析失败换词重试一次；`Source` 仅随 `SearchStatus done` 挂到当前 assistant 消息的 `sources`，失败不阻断回答
+- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验（含 `web_search` 开关与 `search_status` 事件：`phase searching/done/failed` + `provider/hits/elapsed_ms/injection_tokens/sources`，各阶段严格校验条数对应）
+- `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验（assistant 可选 `sources[{title,url,snippet}]` 严格校验 ≤5；user 不得带；旧会话无该键兼容；日志不写检索词与来源）
 - `http.rs` — WinHTTP 流式与错误/超时；`RedirectPolicy` 决定是否跟随 3xx（AI 请求恒 `Never`，搜索用 `Follow`）；`sse.rs` — SSE 解析
-- `search.rs` — 联网搜索：Bing RSS 首选 + Bing HTML 回退、重试、长度与相关性守卫、注入块 / 失败块模板（查询与命中正文只在内存）
+- `search.rs` — 联网搜索：Bing RSS 首选 + Bing HTML 回退、重试、长度与相关性守卫；查询规划响应解析（JSON/编号/引号/空行、每题 ≤80 字、最多 3 条）、多查询合并去重（URL 规范化）与标题/摘要 token 命中打分、低相关换词重试辅助；注入块只要求正文 `[n]`、不再要求末尾来源清单；失败块说明未检索到并提示可重试（查询与命中正文只在内存/会话 JSON）
 - `config.rs` — 配置读写/校验（含可选 `context_limit` / `web_search`，不含密钥）；`context.rs` — token 粗估（运行时供检索注入块计数）、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
 ### 划词 `src/selection/`
@@ -59,9 +59,9 @@
 ### 前端 `frontend/src/`（Vue 3 + Vite + TS，单文件产物）
 - `main.ts` — 入口；`App.vue` — 对话/历史/配置三屏切换与外壳
 - `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史（含联网开关与检索状态、图片预览状态与 URL 校验）；`lib/ai.ts` — WebView2 IPC 封装
-- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
-- `components/MarkdownBody.vue` — Markdown 安全渲染（引用链接交系统浏览器打开）；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
-- `lib/markdown.ts` / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
+- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关、顶部检索状态行（正在搜索 / 已完成搜索 N 篇 / 失败）、行内来源 chip 数据与历史重开状态推导；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
+- `components/MarkdownBody.vue` — Markdown 安全渲染；正文 `[n]` 渲染为截断网站标题 chip（`.md-cite`，原生 `title` 显示标题+摘要+URL，左键/Enter 经 `open_url` 交系统浏览器，Shift+点击复制 URL，可键盘聚焦）；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
+- `lib/markdown.ts`（含正文 `[n]` 引用改写、来源标题截断、`.md-cite` 点击/复制 URL 判定） / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
 
 ### 脚本与文档
 - `scripts/check.ps1` — 门禁（安装→构建→fmt/clippy→测试→build）；`mem.ps1` — 进程树内存；`latency.ps1` — 热键→快窗首帧；`test-launch.ps1` — 临时 LOCALAPPDATA 隔离启动；`gen_icon.py` — 生成图标
@@ -77,7 +77,8 @@
 | 面板白屏 / 点击无响应 / 命令被拒 | `panel_child.rs`, `core/ipc.rs`, `frontend/src/store/ai.ts` |
 | AI 请求失败 / 流式断 / 停止重试 | `ai/http.rs`, `ai/sse.rs`, `ai/engine.rs`, `ai/protocol.rs` |
 | 历史/会话恢复/缺图 | `ai/history.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts` |
-| 联网搜索不触发 / 检索失败 / 引用链接打不开 / 检索资料明细为 0 | `ai/search.rs`, `ai/engine.rs`, `ai/http.rs`, `core/ipc.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/lib/context.ts` |
+| 联网搜索不触发 / 检索失败 / 引用链接打不开 / 检索资料明细为 0 | `ai/search.rs`, `ai/engine.rs`, `ai/http.rs`, `core/ipc.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/ChatView.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/lib/context.ts` |
+| 检索状态行不显示 / 行内来源 chip 不出现 / 悬停或点击不对 / 历史重开无来源 | `ai/engine.rs`, `ai/protocol.rs`, `ai/search.rs`, `ai/history.rs`, `frontend/src/components/ChatView.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/store/ai.ts`, `frontend/src/lib/markdown.ts` |
 | 配置 / 密钥 / 模型列表 | `ai/config.rs`, `ai/credentials.rs`, `frontend/src/components/ConfigView.vue` |
 | 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |
 | 工具条不收起 / 固定无效 / 切窗误收 | `selection/mod.rs`, `selection/capture.rs`, `ui/selection.rs` |

@@ -336,3 +336,12 @@
 - **`SelectionCheck` 过期结果必须复位 `verify_inflight`**：UIA 核对 worker 返回时若 `seq` 已不是当前 `capture_seq`，会被直接丢弃；此时若不把 `verify_inflight` 复位为 `false`，400ms 核对会永久卡住，之后在「同一目标窗口内删除/折叠选区」时工具条不再自动收起。现有防护：新划词 / 关闭 / `cancel_pending_capture` / `SetContext` 都置 `false`；新增丢弃路径时必须同样复位。
 - **UIA 选区核对只在同一目标窗口前台进行**：80ms tick 比较 `GetForegroundWindow` 与选区建立时目标窗口；工具条/结果卡/声音菜单/追问输入等本进程 UI 窗口获焦时先不判定，否则点卡内按钮会把工具条误收。UIA 取不到焦点/无 `TextPattern` 视为未知（`None`）不收起，避免误伤。比较前要 trim 并规整 CRLF，否则带换行的多行选区会被误判为「已变化」。
 - **VM 断网时的验收方式**：guest 访问不到真实模型接口时，请求约 10s 后进入「翻译失败 / 请求超时」卡；可用加载态与失败态验收固定/外部点击/关闭/替换，但「固定后在流式生成中保留」只能由单测 `pin_toggle_keeps_streaming_and_card_content` 覆盖，不要写成 VM 已实测。
+
+## 2026-12-23 · 011 搜索智能化（VM mock 验收坑）
+
+- **VM mock 被系统代理截走**：guest 的 WinHTTP / WinINet 代理指向主机 `169.254.156.119:8888`，app 的 `WinHttpOpen` 用 `WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`，搜索 `www.bing.com` 会被代理接管，本地 mock 443 收不到连接（表现为连接挂起 / 超时）。验收前需临时 `netsh winhttp reset proxy` 与 HKCU `Internet Settings\ProxyEnable=0`，收尾恢复原值（原 WinHTTP bypass `169.254.156.119;169.254.156.220;localhost;127.0.0.1`；WinINet ProxyEnable=1 / ProxyServer=169.254.156.119:8888 / 原 ProxyOverride 保留）。
+- **mock Bing RSS 正文小于 500 字节会被当成空响应**：`search.rs` `fetch_once` 对 `body.len() < MIN_BODY_BYTES(500)` 返回 `Transient reason=empty body`；中文 1–2 条 RSS 很容易不足 500 B，导致 2 provider × 3 次重试后静默失败。mock 里加一段 XML 注释 filler（≥700 B）即可；真实 Bing 正常响应远大于该阈值。
+- **mock 503 的失败路径约 28 秒**：2 个规划查询 × Bing RSS/HTML 两 provider × 3 次尝试 × 1.5 s 退避，别在 5–10 秒就判定「卡死」；等状态行变「检索失败，已按已有知识回答」再取证据。
+- **Shift+点击在 VM 自动化里不生效**：mcp Click 不携带 Shift 修饰键，会重复触发 `OpenUrl`；用 guest 端 P/Invoke `keybd_event(VK_LSHIFT)` + `SetCursorPos` + `mouse_event` 在同一个脚本/桌面里完成按下、点击、抬起，才能验证复制 URL 且不打开浏览器。
+- **含 `sources` 的新会话不能被旧版本读取**：`history.rs` 对 assistant 消息只允许已知键，旧二进制遇到 `sources` 会拒绝加载；不要拿旧 release 直接读新数据目录。返回旧版本验收时先备份并清空测试数据目录。
+- **mcp Screenshot 偶有延迟/错位**：VM 验收证据统一用 `vmctl.ps1 shot -Local <host path>` 取完整桌面，再用显示坐标 × 物理/显示比例换算点击点（本 VM 2258×1360，面板 420×600 位于 x 1738..2158）。

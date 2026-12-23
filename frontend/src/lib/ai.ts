@@ -17,12 +17,19 @@ export interface ImageMeta {
   thumbnail: string
 }
 
+export interface Source {
+  title: string
+  url: string
+  snippet: string
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
   status: MessageStatus
   created_at: number
   image?: ImageMeta | null
+  sources?: Source[] | null
 }
 
 export type SessionOrigin = 'selection_ask'
@@ -111,11 +118,12 @@ export type AiEvent =
   | {
       type: 'search_status'
       session_id: string
-      ok: boolean
+      phase: 'searching' | 'done' | 'failed'
       provider: string
       hits: number
       elapsed_ms: number
       injection_tokens: number
+      sources: Source[]
     }
   | { type: 'session'; session: Session; state: ChatStatus }
   | { type: 'sessions'; sessions: SessionSummary[] }

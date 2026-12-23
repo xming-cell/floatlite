@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use super::config::{MAX_CONTEXT_LIMIT, MAX_MODEL_CHARS, MIN_CONTEXT_LIMIT};
 use super::context::ContextUsage;
 use super::history::{
-    valid_id, Session, SessionOrigin, SessionSummary, MAX_IMAGE_DIMENSION,
+    valid_id, Session, SessionOrigin, SessionSummary, Source, MAX_IMAGE_DIMENSION,
     MAX_IMAGE_THUMBNAIL_CHARS,
 };
 use crate::core::selection_cards::ask_handoff;
@@ -200,6 +200,33 @@ pub(crate) struct TestResult {
     pub(crate) retry_after_seconds: Option<u64>,
 }
 
+/// 联网检索阶段；done 时 sources 与 hits 一致。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchPhase {
+    Searching,
+    Done,
+    Failed,
+}
+
+impl SearchPhase {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Searching => "searching",
+            Self::Done => "done",
+            Self::Failed => "failed",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "searching" => Some(Self::Searching),
+            "done" => Some(Self::Done),
+            "failed" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ModelListResult {
     pub(crate) ok: bool,
@@ -224,15 +251,17 @@ pub(crate) enum AiEvent {
         /// 联网搜索开关当前值。
         web_search: bool,
     },
-    /// 联网检索状态（只含 provider / 条数 / 耗时 / 是否成功 / 注入 token 粗估，不含查询与结果正文）。
+    /// 联网检索状态（含阶段、provider / 条数 / 耗时 / 注入 token 粗估与来源元数据；不含检索词）。
     SearchStatus {
         session_id: String,
-        ok: bool,
+        phase: SearchPhase,
         provider: String,
         hits: usize,
         elapsed_ms: u64,
         /// 本次注入块的 token 粗估（与前端 `context.ts` 同口径），用于 007a「本次检索资料」明细。
         injection_tokens: u32,
+        /// done 时为最终前 5 条来源；searching / failed 时为空。
+        sources: Vec<Source>,
     },
     ContextUsage {
         session_id: String,
@@ -302,19 +331,21 @@ impl std::fmt::Debug for AiEvent {
                 .finish(),
             AiEvent::SearchStatus {
                 session_id,
-                ok,
+                phase,
                 provider,
                 hits,
                 elapsed_ms,
                 injection_tokens,
+                sources,
             } => f
                 .debug_struct("SearchStatus")
                 .field("session_id", session_id)
-                .field("ok", ok)
+                .field("phase", &phase.as_str())
                 .field("provider", provider)
                 .field("hits", hits)
                 .field("elapsed_ms", elapsed_ms)
                 .field("injection_tokens", injection_tokens)
+                .field("source_count", &sources.len())
                 .finish(),
             AiEvent::ContextUsage { session_id, usage } => f
                 .debug_struct("ContextUsage")
@@ -735,19 +766,21 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
         }),
         AiEvent::SearchStatus {
             session_id,
-            ok,
+            phase,
             provider,
             hits,
             elapsed_ms,
             injection_tokens,
+            sources,
         } => json!({
             "type": "search_status",
             "session_id": session_id,
-            "ok": ok,
+            "phase": phase.as_str(),
             "provider": provider,
             "hits": hits,
             "elapsed_ms": elapsed_ms,
             "injection_tokens": injection_tokens,
+            "sources": sources.iter().map(Source::to_value).collect::<Vec<_>>(),
         }),
         AiEvent::ContextUsage { session_id, usage } => json!({
             "type": "context_usage",
@@ -888,11 +921,12 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 &[
                     "type",
                     "session_id",
-                    "ok",
+                    "phase",
                     "provider",
                     "hits",
                     "elapsed_ms",
                     "injection_tokens",
+                    "sources",
                 ],
             )?;
             let session_id = value.get("session_id")?.as_str()?;
@@ -906,17 +940,44 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
             let hits = value.get("hits")?.as_u64()?;
             let elapsed_ms = value.get("elapsed_ms")?.as_u64()?;
             let injection_tokens = value.get("injection_tokens")?.as_u64()?;
+            let phase = SearchPhase::parse(value.get("phase")?.as_str()?)?;
+            let raw_sources = value.get("sources")?.as_array()?;
+            if raw_sources.len() > 5 {
+                return None;
+            }
+            let sources = raw_sources
+                .iter()
+                .map(Source::from_value)
+                .collect::<Option<Vec<_>>>()?;
             // 注入块上限约 5 条摘要（256 KB 响应体封顶），远超此值必是脏数据。
             if hits > 100 || elapsed_ms > 3_600_000 || injection_tokens > 200_000 {
                 return None;
             }
+            match phase {
+                SearchPhase::Done => {
+                    if hits == 0 || sources.len() != hits as usize || injection_tokens == 0 {
+                        return None;
+                    }
+                }
+                SearchPhase::Searching => {
+                    if hits != 0 || !sources.is_empty() {
+                        return None;
+                    }
+                }
+                SearchPhase::Failed => {
+                    if hits != 0 || !sources.is_empty() || injection_tokens == 0 {
+                        return None;
+                    }
+                }
+            }
             Some(AiEvent::SearchStatus {
                 session_id: session_id.to_string(),
-                ok: value.get("ok")?.as_bool()?,
+                phase,
                 provider: provider.to_string(),
                 hits: hits as usize,
                 elapsed_ms,
                 injection_tokens: injection_tokens as u32,
+                sources,
             })
         }
         "context_usage" => {
@@ -1254,6 +1315,7 @@ mod tests {
                 status: MessageStatus::Done,
                 created_at: 1,
                 image: None,
+                sources: Vec::new(),
             }],
             origin: None,
         }
@@ -1506,13 +1568,70 @@ mod tests {
         // 检索状态事件往返。
         let status = AiEvent::SearchStatus {
             session_id: "s1".into(),
-            ok: true,
+            phase: SearchPhase::Done,
             provider: "bing-rss".into(),
-            hits: 5,
+            hits: 1,
             elapsed_ms: 1400,
             injection_tokens: 812,
+            sources: vec![history_source("标题", "https://example.com/1", "摘要")],
         };
         assert_eq!(decode_event(&encode_event(&status)), Some(status));
+    }
+
+    fn history_source(title: &str, url: &str, snippet: &str) -> Source {
+        Source {
+            title: title.into(),
+            url: url.into(),
+            snippet: snippet.into(),
+        }
+    }
+
+    #[test]
+    fn search_status_phases_encode_and_debug_hides_sources() {
+        let searching = AiEvent::SearchStatus {
+            session_id: "s1".into(),
+            phase: SearchPhase::Searching,
+            provider: String::new(),
+            hits: 0,
+            elapsed_ms: 0,
+            injection_tokens: 0,
+            sources: Vec::new(),
+        };
+        assert_eq!(decode_event(&encode_event(&searching)), Some(searching));
+
+        let failed = AiEvent::SearchStatus {
+            session_id: "s1".into(),
+            phase: SearchPhase::Failed,
+            provider: "none".into(),
+            hits: 0,
+            elapsed_ms: 30,
+            injection_tokens: 40,
+            sources: Vec::new(),
+        };
+        assert_eq!(decode_event(&encode_event(&failed)), Some(failed));
+
+        let done = AiEvent::SearchStatus {
+            session_id: "s1".into(),
+            phase: SearchPhase::Done,
+            provider: "bing-rss".into(),
+            hits: 1,
+            elapsed_ms: 100,
+            injection_tokens: 50,
+            sources: vec![history_source(
+                "私密标题",
+                "https://secret.example/x",
+                "私密摘要",
+            )],
+        };
+        let encoded = encode_event(&done);
+        let text = encoded.to_string();
+        assert!(text.contains("\"phase\":\"done\""));
+        assert!(!text.contains("\"ok\""));
+        let debug = format!("{done:?}");
+        assert!(!debug.contains("私密标题"));
+        assert!(!debug.contains("私密摘要"));
+        assert!(!debug.contains("secret.example"));
+        assert_eq!(decode_event(&encoded), Some(done));
     }
 
     #[test]
@@ -1527,11 +1646,19 @@ mod tests {
             assert_eq!(decode_request(&value), None, "{value}");
         }
         for value in [
-            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p" }),
-            json!({ "type": "search_status", "session_id": "../x", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0 }),
-            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 999, "elapsed_ms": 1, "injection_tokens": 0 }),
-            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 999_999 }),
-            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": -1 }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "https://example.com", "snippet": "s" }] }),
+            json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0 }),
+            json!({ "type": "search_status", "session_id": "../x", "phase": "searching", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "nope", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 2, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "https://example.com", "snippet": "s" }] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "failed", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "failed", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "https://example.com", "snippet": "s" }] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "javascript:alert(1)", "snippet": "s" }] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "https://example.com", "snippet": "s", "extra": 1 }] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 999, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "failed", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 999_999, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "failed", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": -1, "sources": [] }),
         ] {
             assert_eq!(decode_event(&value), None, "{value}");
         }

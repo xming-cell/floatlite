@@ -39,6 +39,20 @@ const lastAssistantIndex = computed(() => {
   }
   return -1
 })
+const searchLine = computed<{ kind: 'searching' | 'done' | 'failed'; text: string } | null>(() => {
+  const session = state.session
+  if (!session || messages.value.length === 0) return null
+  const live = state.searchStatus && state.searchStatus.sessionId === session.id ? state.searchStatus : null
+  if (live) {
+    if (live.phase === 'searching') return { kind: 'searching', text: '正在搜索…' }
+    if (live.phase === 'done') return { kind: 'done', text: `已完成搜索，找到 ${live.hits} 篇资料` }
+    return { kind: 'failed', text: '检索失败，已按已有知识回答' }
+  }
+  const last = lastAssistantIndex.value >= 0 ? messages.value[lastAssistantIndex.value] : null
+  const count = last?.sources?.length ?? 0
+  if (count > 0) return { kind: 'done', text: `已完成搜索，找到 ${count} 篇资料` }
+  return null
+})
 const lastMessage = computed(() => messages.value[messages.value.length - 1] ?? null)
 const inlineErrorIndex = computed(() =>
   state.chatErrorKind === 'generate' && lastMessage.value?.role === 'assistant' ? lastAssistantIndex.value : -1,
@@ -242,7 +256,18 @@ onBeforeUnmount(() => {
     </div>
     <div class="empty-spacer"></div>
   </div>
-  <div v-else ref="scroller" class="messages chat-messages" @scroll="onScroll">
+  <template v-else>
+  <div
+    v-if="searchLine"
+    class="search-status"
+    :class="'is-' + searchLine.kind"
+    role="status"
+    aria-live="polite"
+  >
+    <span class="search-dot" aria-hidden="true"></span>
+    <span>{{ searchLine.text }}</span>
+  </div>
+  <div ref="scroller" class="messages chat-messages" @scroll="onScroll">
     <template v-for="row in rows" :key="row.key">
       <div v-if="row.kind === 'day'" class="day-divider">{{ row.label }}</div>
       <div v-else-if="row.data.msg.role === 'user'" class="msg-user">
@@ -269,7 +294,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="msg-ai">
-        <MarkdownBody :content="row.data.msg.content" :streaming="row.data.msg.status === 'streaming'" />
+        <MarkdownBody
+          :content="row.data.msg.content"
+          :streaming="row.data.msg.status === 'streaming'"
+          :sources="row.data.msg.sources"
+        />
         <ChatErrorAlert v-if="inlineErrorIndex === row.data.index" />
         <div class="msg-actions">
           <button
@@ -293,6 +322,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
   </div>
+  </template>
 
   <div class="composer-dock" :class="{ 'empty-composer': messages.length === 0 }">
     <div v-if="standaloneError" class="chat-error-dock"><ChatErrorAlert /></div>
@@ -448,6 +478,41 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.search-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 18px 0;
+  padding: 5px 10px;
+  border: var(--stroke) solid var(--border-soft);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-soft);
+  font-size: var(--fs-xs-l);
+  line-height: var(--lh-snug);
+}
+.search-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.search-status.is-searching .search-dot {
+  background: var(--accent);
+  animation: search-pulse 1s ease-in-out infinite;
+}
+.search-status.is-done .search-dot { background: var(--success); }
+.search-status.is-failed {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.search-status.is-failed .search-dot { background: var(--warn); }
+@keyframes search-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
 .chat-messages {
   overflow-y: auto;
   padding: 18px 18px 10px;

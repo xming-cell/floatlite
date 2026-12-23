@@ -11,10 +11,12 @@ use serde_json::{json, Value};
 use super::config::{self, AiConfig};
 use super::context::{self, ContextUsage};
 use super::credentials;
-use super::history::{self, HistoryStore, ImageMeta, Message, MessageStatus, Role, Session};
+use super::history::{
+    self, HistoryStore, ImageMeta, Message, MessageStatus, Role, Session, Source,
+};
 use super::http::{self, HttpError, HttpErrorKind, HttpTimeouts, ResponseHead};
 use super::protocol::{
-    AiEvent, AiRequest, ImageAttachment, ModelListResult, TestResult, UiError,
+    AiEvent, AiRequest, ImageAttachment, ModelListResult, SearchPhase, TestResult, UiError,
     MAX_MODEL_LIST_ITEMS, MAX_PROMPT_CHARS,
 };
 use super::search;
@@ -25,6 +27,15 @@ const BODY_LIMIT_BYTES: usize = 1024 * 1024;
 const ERROR_BODY_LIMIT: usize = 64 * 1024;
 const ERROR_TEXT_CHARS: usize = 200;
 const SAVE_INTERVAL: Duration = Duration::from_secs(1);
+const PLAN_BODY_LIMIT_BYTES: usize = 64 * 1024;
+const PLAN_CONTEXT_MESSAGES: usize = 4;
+const PLAN_MESSAGE_CHARS: usize = 300;
+const PLAN_TIMEOUTS: HttpTimeouts = HttpTimeouts {
+    resolve_ms: 4_000,
+    connect_ms: 4_000,
+    send_ms: 5_000,
+    receive_ms: 8_000,
+};
 
 /// 进程内缓存：服务端拒绝 `stream_options.include_usage` 后不再携带该字段。
 static INCLUDE_USAGE_UNSUPPORTED: AtomicBool = AtomicBool::new(false);
@@ -47,11 +58,12 @@ pub(crate) enum WorkerEvent {
     /// 联网检索状态（不含查询与结果正文）。
     SearchStatus {
         session_id: String,
-        ok: bool,
+        phase: SearchPhase,
         provider: String,
         hits: usize,
         elapsed_ms: u64,
         injection_tokens: u32,
+        sources: Vec<Source>,
     },
 }
 
@@ -288,19 +300,34 @@ impl AiService {
             }
             WorkerEvent::SearchStatus {
                 session_id,
-                ok,
+                phase,
                 provider,
                 hits,
                 elapsed_ms,
                 injection_tokens,
-            } => vec![AiEvent::SearchStatus {
-                session_id,
-                ok,
-                provider,
-                hits,
-                elapsed_ms,
-                injection_tokens,
-            }],
+                sources,
+            } => {
+                if phase == SearchPhase::Done {
+                    if let Some(active) = self.active.as_mut() {
+                        if active.session.id == session_id {
+                            if let Some(message) =
+                                active.session.messages.get_mut(active.assistant_index)
+                            {
+                                message.sources = sources.clone();
+                            }
+                        }
+                    }
+                }
+                vec![AiEvent::SearchStatus {
+                    session_id,
+                    phase,
+                    provider,
+                    hits,
+                    elapsed_ms,
+                    injection_tokens,
+                    sources,
+                }]
+            }
         }
     }
 
@@ -440,6 +467,7 @@ impl AiService {
             status: MessageStatus::Done,
             created_at: now,
             image: image_meta,
+            sources: Vec::new(),
         });
         session.updated_at = now;
         // 联网搜索开关：请求显式值优先，否则用配置值。
@@ -525,6 +553,7 @@ impl AiService {
             status: MessageStatus::Done,
             created_at: now,
             image: None,
+            sources: Vec::new(),
         });
         session.messages.push(Message {
             role: Role::Assistant,
@@ -532,6 +561,7 @@ impl AiService {
             status: MessageStatus::Done,
             created_at: now,
             image: None,
+            sources: Vec::new(),
         });
         session.messages.push(Message {
             role: Role::User,
@@ -539,6 +569,7 @@ impl AiService {
             status: MessageStatus::Done,
             created_at: now,
             image: None,
+            sources: Vec::new(),
         });
         session.updated_at = now;
         // 划词追问不接联网搜索（006c 的「AI 搜索」仍是一次性请求、不接搜索 API）。
@@ -566,6 +597,7 @@ impl AiService {
             status: MessageStatus::Streaming,
             created_at: now,
             image: None,
+            sources: Vec::new(),
         });
         session.updated_at = now;
         if let Err(err) = self.history.save(&session) {
@@ -930,6 +962,119 @@ pub(crate) fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
     )
 }
 
+/// 用同一模型做一次轻量的检索查询规划；失败或解析为空返回空，由调用方回退本地清洗检索词。
+/// 规划请求只用于当次联网检索，不写入会话历史，也不记录问题或查询文本。
+#[allow(clippy::too_many_arguments)]
+fn plan_search_queries(
+    url: &super::config::HttpUrl,
+    config: &AiConfig,
+    key: &str,
+    messages: &[Message],
+    query: &str,
+    previous: Option<&[String]>,
+    cancel: &AtomicBool,
+) -> Vec<String> {
+    let mut system = String::from(
+        "你是检索查询规划器。根据对话把用户问题改写成 1 到 3 个适合搜索引擎的简短核心查询，每条一行，可用中文或英文；不要编号、不要解释、不要链接，每行不超过 40 个字。",
+    );
+    let mut content_parts = Vec::new();
+    let visible: Vec<&Message> = messages
+        .iter()
+        .filter(|message| !message.content.trim().is_empty())
+        .collect();
+    let start = visible.len().saturating_sub(PLAN_CONTEXT_MESSAGES);
+    for message in &visible[start..] {
+        let label = match message.role {
+            Role::User => "用户",
+            Role::Assistant => "助手",
+        };
+        let text: String = message.content.chars().take(PLAN_MESSAGE_CHARS).collect();
+        content_parts.push(format!("{label}：{text}"));
+    }
+    content_parts.push(format!("当前问题：{query}"));
+    if let Some(previous) = previous {
+        system.push_str(
+            "\n这是第二轮规划：上一轮检索没有找到相关资料，请换用不同的同义词、更具体或更通用的说法，不要重复上一轮查询。",
+        );
+        content_parts.push(format!("上一轮检索词：{}", previous.join("；")));
+    }
+    let body = json!({
+        "model": config.model,
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": content_parts.join("\n") },
+        ],
+        "max_tokens": 120,
+        "temperature": 0,
+        "stream": false,
+    })
+    .to_string();
+    let authorization = format!("Bearer {key}");
+    let headers = [
+        ("Authorization", authorization.as_str()),
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json"),
+    ];
+    let mut response_body = Vec::new();
+    let response = http::request(
+        "POST",
+        url,
+        &headers,
+        Some(body.as_bytes()),
+        PLAN_TIMEOUTS,
+        http::RedirectPolicy::Never,
+        cancel,
+        |head, chunk| {
+            if (200..300).contains(&head.status) {
+                append_limited(&mut response_body, chunk, PLAN_BODY_LIMIT_BYTES);
+            }
+            Ok(())
+        },
+    );
+    let retry = previous.is_some();
+    match response {
+        Ok(head) if (200..300).contains(&head.status) => {
+            let queries = search::parse_plan_response(&response_body);
+            log::info!("search: plan ok retry={retry} queries={}", queries.len());
+            queries
+        }
+        Ok(head) => {
+            log::warn!("search: plan failed retry={retry} status={}", head.status);
+            Vec::new()
+        }
+        Err(error) => {
+            log::warn!("search: plan failed retry={retry} kind={:?}", error.kind);
+            Vec::new()
+        }
+    }
+}
+
+/// 把检索阶段事件送回壳主线程；事件只带来源元数据，不写日志。
+#[allow(clippy::too_many_arguments)]
+fn push_search_status(
+    session_id: &str,
+    phase: SearchPhase,
+    provider: &str,
+    hits: usize,
+    elapsed_ms: u64,
+    injection_tokens: u32,
+    sources: Vec<Source>,
+    main_thread: u32,
+) {
+    push_event_wake(
+        Event::AiWorker(WorkerEvent::SearchStatus {
+            session_id: session_id.to_string(),
+            phase,
+            provider: provider.to_string(),
+            hits,
+            elapsed_ms,
+            injection_tokens,
+            sources,
+        }),
+        main_thread,
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_chat_worker(
     url: super::config::HttpUrl,
@@ -949,19 +1094,97 @@ fn run_chat_worker(
         headers.push((name, value.as_str()));
     }
 
-    // 联网检索：失败不阻断回答，改为注入「未检索到资料」说明。
-    let injection = search_query.as_deref().map(|query| {
+    // 联网检索：规划 -> 多路合并 -> 低相关换词重试一次；失败不阻断回答，改为注入未检索到资料说明。
+    let injection = search_query.as_ref().map(|query| {
+        push_search_status(
+            &session_id,
+            SearchPhase::Searching,
+            "",
+            0,
+            0,
+            0,
+            Vec::new(),
+            main_thread,
+        );
         let started = Instant::now();
-        let (block, ok, provider, hits, elapsed_ms) = match search::search(query, &cancel) {
+        let first_queries = {
+            let planned = plan_search_queries(&url, &config, key, &messages, query, None, &cancel);
+            if planned.is_empty() {
+                vec![query.clone()]
+            } else {
+                planned
+            }
+        };
+        let result = search::search_with_retry(
+            &first_queries,
+            |queries| search::search_queries(queries, &cancel),
+            |_kind| {
+                let planned = plan_search_queries(
+                    &url,
+                    &config,
+                    key,
+                    &messages,
+                    query,
+                    Some(&first_queries),
+                    &cancel,
+                );
+                if !planned.is_empty() {
+                    return planned;
+                }
+                let fallback = search::local_retry_query(query);
+                if fallback.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![fallback]
+                }
+            },
+        );
+        match result {
             Ok(outcome) => {
-                let block = search::build_injection_block(&outcome.hits);
-                (
-                    block,
-                    true,
-                    outcome.provider.to_string(),
-                    outcome.hits.len(),
-                    outcome.elapsed_ms,
-                )
+                let mut hits = Vec::new();
+                let mut sources = Vec::new();
+                for hit in outcome.hits {
+                    let source = Source {
+                        title: hit.title.clone(),
+                        url: hit.url.clone(),
+                        snippet: hit.snippet.clone(),
+                    };
+                    if source.is_valid() {
+                        hits.push(hit);
+                        sources.push(source);
+                    }
+                }
+                if hits.is_empty() {
+                    log::warn!("search: 结果没有可用来源，按未检索到资料继续回答");
+                    let block = search::build_failure_block("检索结果不可用");
+                    let injection_tokens = context::estimate_text_tokens(&block);
+                    push_search_status(
+                        &session_id,
+                        SearchPhase::Failed,
+                        "none",
+                        0,
+                        started.elapsed().as_millis() as u64,
+                        injection_tokens,
+                        Vec::new(),
+                        main_thread,
+                    );
+                    block
+                } else {
+                    let block = search::build_injection_block(&hits);
+                    let injection_tokens = context::estimate_text_tokens(&block);
+                    let count = hits.len();
+                    push_search_status(
+                        &session_id,
+                        SearchPhase::Done,
+                        outcome.provider,
+                        count,
+                        outcome.elapsed_ms,
+                        injection_tokens,
+                        sources,
+                        main_thread,
+                    );
+                    block
+                }
             }
             Err(error) => {
                 log::warn!(
@@ -969,29 +1192,21 @@ fn run_chat_worker(
                     error.kind,
                     error.reason
                 );
-                (
-                    search::build_failure_block(error.reason),
-                    false,
-                    "none".to_string(),
+                let block = search::build_failure_block(error.reason);
+                let injection_tokens = context::estimate_text_tokens(&block);
+                push_search_status(
+                    &session_id,
+                    SearchPhase::Failed,
+                    "none",
                     0,
                     started.elapsed().as_millis() as u64,
-                )
+                    injection_tokens,
+                    Vec::new(),
+                    main_thread,
+                );
+                block
             }
-        };
-        // 注入块 token 粗估回传前端，用于 007a「本次检索资料」明细；正文不出壳。
-        let injection_tokens = context::estimate_text_tokens(&block);
-        push_event_wake(
-            Event::AiWorker(WorkerEvent::SearchStatus {
-                session_id: session_id.clone(),
-                ok,
-                provider,
-                hits,
-                elapsed_ms,
-                injection_tokens,
-            }),
-            main_thread,
-        );
-        block
+        }
     });
 
     // 检索内容只在内存里拼进本次请求，不写历史文件。
@@ -1658,6 +1873,7 @@ mod tests {
                 status: MessageStatus::Done,
                 created_at: 1,
                 image: None,
+                sources: Vec::new(),
             }
         }
 
@@ -1717,6 +1933,7 @@ mod tests {
                     status: MessageStatus::Done,
                     created_at: 1,
                     image: None,
+                    sources: Vec::new(),
                 },
                 Message {
                     role: Role::Assistant,
@@ -1724,6 +1941,7 @@ mod tests {
                     status: MessageStatus::Done,
                     created_at: 2,
                     image: None,
+                    sources: Vec::new(),
                 },
                 Message {
                     role: Role::User,
@@ -1731,6 +1949,7 @@ mod tests {
                     status: MessageStatus::Done,
                     created_at: 3,
                     image: None,
+                    sources: Vec::new(),
                 },
             ],
             origin: None,
@@ -1790,6 +2009,7 @@ mod tests {
                 height: 2,
                 thumbnail: "data:image/png;base64,AA==".into(),
             }),
+            sources: Vec::new(),
         });
         let raw = build_chat_body(&service.history, &config, &session, false, None).unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();
