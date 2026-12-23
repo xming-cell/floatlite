@@ -19,10 +19,10 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, KillTimer, PeekMessageW, PostThreadMessageW, SetTimer,
-    SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_QUIT,
-    WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, GetForegroundWindow, GetMessageW, KillTimer, PeekMessageW, PostThreadMessageW,
+    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
 use crate::core::layout::{scale, Rect};
@@ -52,6 +52,7 @@ pub(crate) const TIMER_SELECTION_UI: usize = 3;
 pub(crate) const TIMER_SELECTION_CAPTURE: usize = 4;
 const UI_TICK_MS: u32 = 80;
 const CAPTURE_DEBOUNCE_MS: u32 = 120;
+const SELECTION_VERIFY_MS: u64 = 400;
 const COPY_RESTORE: Duration = Duration::from_millis(1500);
 const SPEECH_NOTICE: Duration = Duration::from_millis(2400);
 const CF_UNICODETEXT: u32 = 13;
@@ -130,6 +131,10 @@ pub(crate) enum SelectionWorkerEvent {
         seq: u64,
         outcome: SelectionAiOutcome,
     },
+    SelectionCheck {
+        seq: u64,
+        present: Option<bool>,
+    },
 }
 
 impl fmt::Debug for SelectionWorkerEvent {
@@ -149,6 +154,11 @@ impl fmt::Debug for SelectionWorkerEvent {
                 .debug_struct("AiFinished")
                 .field("seq", seq)
                 .field("outcome", outcome)
+                .finish(),
+            SelectionWorkerEvent::SelectionCheck { seq, present } => f
+                .debug_struct("SelectionCheck")
+                .field("seq", seq)
+                .field("present", present)
                 .finish(),
         }
     }
@@ -171,6 +181,7 @@ pub(crate) enum SelectionMouseKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SelectionResultClick {
     Close,
+    TogglePin,
     Retry,
     OpenConfig,
     Copy,
@@ -329,6 +340,8 @@ struct ActiveSelection {
     target: TranslationTarget,
     mode: Mode,
     result_text: String,
+    pinned: bool,
+    toolbar_hidden: bool,
     menu: Option<ResultMenu>,
     ask_error: Option<String>,
     action_started: Option<Instant>,
@@ -370,6 +383,36 @@ impl Mode {
 }
 
 impl ActiveSelection {
+    fn has_card(&self) -> bool {
+        !matches!(self.mode, Mode::Normal | Mode::TooLong)
+    }
+
+    fn toggle_pin(&mut self) {
+        if self.has_card() {
+            self.pinned = !self.pinned;
+        }
+    }
+
+    /// 外部按下：未固定的卡结束整组；固定的卡只收起工具条，保留结果卡。
+    fn outside_click(&mut self) -> bool {
+        if self.pinned && self.has_card() {
+            self.toolbar_hidden = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 选区消失或切换窗口：有结果卡时收起工具条并保留卡；只有工具条时结束本次划词。
+    fn selection_lost(&mut self) -> bool {
+        if self.has_card() {
+            self.toolbar_hidden = true;
+            true
+        } else {
+            false
+        }
+    }
+
     fn effective_context(&self) -> ContextSnippet {
         if self.context_mode == ContextMode::Smart && self.context.is_applied() {
             self.context.clone()
@@ -442,6 +485,7 @@ impl ActiveSelection {
                 .unwrap_or_default(),
             speaking,
             notice,
+            pinned: self.pinned,
         }
     }
 }
@@ -496,6 +540,9 @@ pub(crate) struct SelectionController {
     pointer_down_in_ui: bool,
     ui_timer: bool,
     result_dirty: bool,
+    target_window: Option<HWND>,
+    last_verify: Option<Instant>,
+    verify_inflight: bool,
 }
 
 impl SelectionController {
@@ -535,6 +582,9 @@ impl SelectionController {
             pointer_down_in_ui: false,
             ui_timer: false,
             result_dirty: false,
+            target_window: None,
+            last_verify: None,
+            verify_inflight: false,
         };
         let saved = settings::load(&controller.settings_path);
         controller.context_mode = saved.context_mode;
@@ -627,14 +677,14 @@ impl SelectionController {
             SelectionMouseKind::LeftDown => {
                 self.cancel_pending_capture();
                 self.pointer_down_in_ui = in_ui;
-                if !in_ui && self.active.is_some() {
-                    self.dismiss();
+                if !in_ui {
+                    self.outside_press();
                 }
             }
             SelectionMouseKind::OtherDown => {
                 self.pointer_down_in_ui = false;
-                if !in_ui && self.active.is_some() {
-                    self.dismiss();
+                if !in_ui {
+                    self.outside_press();
                 }
             }
             SelectionMouseKind::LeftUp => {
@@ -650,6 +700,80 @@ impl SelectionController {
                 self.schedule_capture(mouse.x, mouse.y);
             }
         }
+    }
+
+    fn outside_press(&mut self) {
+        let keep = self.active.as_mut().map(|active| active.outside_click());
+        match keep {
+            Some(true) => self.render(),
+            Some(false) => self.dismiss(),
+            None => {}
+        }
+    }
+
+    /// 前台窗口切换时收起工具条；同一窗口前台时定期核对 UIA 选区是否仍在。
+    fn check_selection_alive(&mut self) {
+        let Some(active) = self.active.as_ref() else {
+            return;
+        };
+        if active.toolbar_hidden {
+            return;
+        }
+        let target = self.target_window;
+        let foreground = unsafe { GetForegroundWindow() };
+        let own_ui = self
+            .ui
+            .as_ref()
+            .is_some_and(|ui| ui.owns_window(foreground));
+        if own_ui {
+            return;
+        }
+        if target.is_some() && target != Some(foreground) {
+            self.on_selection_lost();
+            return;
+        }
+        if self.verify_inflight {
+            return;
+        }
+        let now = Instant::now();
+        if self.last_verify.is_some_and(|last| {
+            now.duration_since(last) < Duration::from_millis(SELECTION_VERIFY_MS)
+        }) {
+            return;
+        }
+        let Some(text) = self.active.as_ref().and_then(|active| active.text.clone()) else {
+            return;
+        };
+        self.last_verify = Some(now);
+        self.verify_inflight = true;
+        capture::spawn_selection_check(self.capture_seq, text, self.main_thread);
+    }
+
+    fn on_selection_lost(&mut self) {
+        let keep = if let Some(active) = self.active.as_mut() {
+            if active.toolbar_hidden {
+                return;
+            }
+            active.selection_lost()
+        } else {
+            return;
+        };
+        if keep {
+            self.render();
+        } else {
+            self.dismiss();
+        }
+    }
+
+    fn on_selection_check(&mut self, seq: u64, present: Option<bool>) {
+        if !self.enabled || seq != self.capture_seq {
+            return;
+        }
+        self.verify_inflight = false;
+        if present != Some(false) {
+            return;
+        }
+        self.on_selection_lost();
     }
 
     pub(crate) fn handle_capture_now(&mut self) {
@@ -668,6 +792,9 @@ impl SelectionController {
             SelectionWorkerEvent::Captured { seq, outcome } => self.on_captured(seq, outcome),
             SelectionWorkerEvent::AiDelta { seq, delta } => self.on_delta(seq, &delta),
             SelectionWorkerEvent::AiFinished { seq, outcome } => self.on_finished(seq, outcome),
+            SelectionWorkerEvent::SelectionCheck { seq, present } => {
+                self.on_selection_check(seq, present)
+            }
         }
     }
 
@@ -782,6 +909,12 @@ impl SelectionController {
         }
         match click {
             SelectionResultClick::Close => self.dismiss(),
+            SelectionResultClick::TogglePin => {
+                if let Some(active) = self.active.as_mut() {
+                    active.toggle_pin();
+                }
+                self.render();
+            }
             SelectionResultClick::Retry => {
                 if let Some(action) = self.active.as_ref().and_then(|active| {
                     if matches!(active.mode, Mode::Error { .. } | Mode::Answer { .. }) {
@@ -838,6 +971,7 @@ impl SelectionController {
                     let seq = self.capture_seq.wrapping_add(1);
                     self.capture_seq = seq;
                     self.context_refresh_seq = seq;
+                    self.verify_inflight = false;
                     if let Some(active) = self.active.as_mut() {
                         if let Some(action) = active.mode.action() {
                             active.mode = Mode::Busy { action };
@@ -901,6 +1035,7 @@ impl SelectionController {
             self.stop_ui_timer();
             return;
         }
+        self.check_selection_alive();
         let mut restore_copy = false;
         if self.copy_until.is_some_and(|until| Instant::now() >= until) {
             self.copy_until = None;
@@ -964,6 +1099,7 @@ impl SelectionController {
         }
         self.pending_point = None;
         self.capture_seq = self.capture_seq.wrapping_add(1);
+        self.verify_inflight = false;
     }
 
     fn schedule_capture(&mut self, x: i32, y: i32) {
@@ -1045,6 +1181,7 @@ impl SelectionController {
         let target = TranslationTarget::default_for(text.as_deref().unwrap_or(""));
         let (work, dpi) = monitor_metrics(anchor);
         let toolbar = toolbar_rect(anchor, work, dpi);
+        let target_window = unsafe { GetForegroundWindow() };
         self.active = Some(ActiveSelection {
             anchor,
             work,
@@ -1056,11 +1193,16 @@ impl SelectionController {
             target,
             mode,
             result_text: String::new(),
+            pinned: false,
+            toolbar_hidden: false,
             menu: None,
             ask_error: None,
             action_started: None,
             result_copy_until: None,
         });
+        self.target_window = Some(target_window);
+        self.last_verify = Some(Instant::now());
+        self.verify_inflight = false;
         self.result_dirty = false;
         self.ensure_ui_timer();
         self.render();
@@ -1354,6 +1496,9 @@ impl SelectionController {
         self.context_refresh_seq = 0;
         self.result_dirty = false;
         self.active = None;
+        self.target_window = None;
+        self.last_verify = None;
+        self.verify_inflight = false;
         if let Some(ui) = self.ui.as_mut() {
             ui.hide_all();
         }
@@ -1417,9 +1562,10 @@ impl SelectionController {
         let toolbar_rect = active.toolbar;
         let dpi = active.dpi;
         let work = active.work;
-        let voice_menu = self
-            .voice_menu
-            .filter(|anchor| *anchor == VoiceMenuAnchor::Toolbar || card.is_some());
+        let voice_menu = self.voice_menu.filter(|anchor| {
+            (*anchor == VoiceMenuAnchor::Toolbar && !active.toolbar_hidden)
+                || (*anchor == VoiceMenuAnchor::Result && card.is_some())
+        });
         let voice_view = self.voice_view();
         let voice_position = voice_menu.map(|anchor| {
             voice_menu_rect(
@@ -1436,13 +1582,17 @@ impl SelectionController {
         let Some(ui) = self.ui.as_mut() else {
             return;
         };
-        ui.show_toolbar(
-            toolbar_rect,
-            dpi,
-            toolbar_mode,
-            toolbar_speaking,
-            toolbar_notice,
-        );
+        if active.toolbar_hidden {
+            ui.hide_toolbar();
+        } else {
+            ui.show_toolbar(
+                toolbar_rect,
+                dpi,
+                toolbar_mode,
+                toolbar_speaking,
+                toolbar_notice,
+            );
+        }
         match (result_position, card) {
             (Some(rect), Some(card)) => ui.show_result(rect, dpi, card),
             _ => ui.hide_result(),
@@ -1665,6 +1815,8 @@ mod tests {
             target: TranslationTarget::ChineseSimplified,
             mode,
             result_text: result_text.to_string(),
+            pinned: false,
+            toolbar_hidden: false,
             menu: None,
             ask_error: None,
             action_started: None,
@@ -1794,5 +1946,84 @@ mod tests {
         assert_eq!(rect.left, 1620);
         assert_eq!(rect.top, 800 - 8 - height);
         assert_eq!(rect.bottom, 800 - 8);
+    }
+
+    #[test]
+    fn outside_click_closes_unpinned_and_keeps_pinned_card() {
+        let answer = Mode::Answer {
+            action: SelectionAction::Translate,
+            streaming: false,
+        };
+        let mut active = active_selection(answer, "结果");
+        assert!(active.has_card());
+        assert!(!active.outside_click());
+        assert!(!active.pinned);
+        assert!(!active.toolbar_hidden);
+
+        active.toggle_pin();
+        assert!(active.pinned);
+        assert!(active.outside_click());
+        assert!(active.toolbar_hidden);
+        assert!(active.has_card());
+        assert!(active.card(None, None).is_some());
+
+        active.toggle_pin();
+        assert!(!active.pinned);
+        assert!(!active.outside_click());
+    }
+
+    #[test]
+    fn selection_loss_hides_toolbar_and_keeps_only_existing_card() {
+        let mut bare = active_selection(Mode::Normal, "");
+        assert!(!bare.selection_lost());
+        assert!(!bare.toolbar_hidden);
+
+        let mut too_long = active_selection(Mode::TooLong, "");
+        assert!(!too_long.selection_lost());
+        assert!(!too_long.toolbar_hidden);
+
+        let mut card = active_selection(
+            Mode::Busy {
+                action: SelectionAction::Summarize,
+            },
+            "",
+        );
+        assert!(card.selection_lost());
+        assert!(card.toolbar_hidden);
+        assert!(card.has_card());
+        assert!(card.card(None, None).is_some());
+    }
+
+    #[test]
+    fn pin_toggle_keeps_streaming_and_card_content() {
+        let mut active = active_selection(
+            Mode::Answer {
+                action: SelectionAction::Translate,
+                streaming: true,
+            },
+            "部分结果",
+        );
+        active.toggle_pin();
+        let view = active.card(None, None).expect("card");
+        assert!(view.pinned);
+        assert!(matches!(
+            active.mode,
+            Mode::Answer {
+                streaming: true,
+                ..
+            }
+        ));
+        assert_eq!(active.result_text, "部分结果");
+    }
+
+    #[test]
+    fn selection_check_debug_hides_text() {
+        let check = SelectionWorkerEvent::SelectionCheck {
+            seq: 4,
+            present: Some(false),
+        };
+        let debug = format!("{check:?}");
+        assert!(!debug.contains("机密"));
+        assert!(debug.contains("present"));
     }
 }

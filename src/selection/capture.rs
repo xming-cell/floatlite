@@ -45,6 +45,83 @@ pub(crate) fn spawn_capture(seq: u64, point: POINT, mode: ContextMode, main_thre
     }
 }
 
+/// 在短命线程里核对焦点元素的选区是否仍是划词时那一段；不记录文本，不读剪贴板。
+pub(crate) fn spawn_selection_check(seq: u64, expected: String, main_thread: u32) {
+    let spawned = thread::Builder::new()
+        .name("selection-check".to_string())
+        .spawn(move || {
+            let present = check_selection_text(&expected);
+            push_event_wake(
+                Event::SelectionWorker(SelectionWorkerEvent::SelectionCheck { seq, present }),
+                main_thread,
+            );
+        });
+    if spawned.is_err() {
+        push_event_wake(
+            Event::SelectionWorker(SelectionWorkerEvent::SelectionCheck { seq, present: None }),
+            main_thread,
+        );
+    }
+}
+
+fn check_selection_text(expected: &str) -> Option<bool> {
+    let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    if init.is_err() {
+        return None;
+    }
+    let _guard = ComGuard;
+    let automation: IUIAutomation =
+        unsafe { CoCreateInstance(&CUIAutomation, None::<&IUnknown>, CLSCTX_INPROC_SERVER) }
+            .ok()?;
+    let current = read_focused_selection_text(&automation)?;
+    Some(selection_text_matches(expected, &current))
+}
+
+fn read_focused_selection_text(automation: &IUIAutomation) -> Option<String> {
+    let mut element = unsafe { automation.GetFocusedElement() }.ok()?;
+    let walker = unsafe { automation.ControlViewWalker() }.ok();
+    for _ in 0..MAX_PARENTS {
+        if let Ok(pattern) =
+            unsafe { element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) }
+        {
+            return selection_text(&pattern);
+        }
+        element = walker
+            .as_ref()
+            .and_then(|walker| unsafe { walker.GetParentElement(&element) }.ok())?;
+    }
+    None
+}
+
+fn selection_text(pattern: &IUIAutomationTextPattern) -> Option<String> {
+    let selection = unsafe { pattern.GetSelection() }.ok()?;
+    let count = unsafe { selection.Length() }.ok()?;
+    let mut text = String::new();
+    for index in 0..count.max(0) {
+        let range = unsafe { selection.GetElement(index) }.ok()?;
+        let raw = unsafe { range.GetText(-1) }.ok()?;
+        let piece = raw.display().to_string();
+        if !piece.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&piece);
+        }
+    }
+    Some(text)
+}
+
+fn selection_text_matches(expected: &str, current: &str) -> bool {
+    normalize_selection_text(expected) == normalize_selection_text(current)
+}
+
+fn normalize_selection_text(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .trim()
+        .to_string()
+}
+
 fn log_capture(outcome: &CaptureOutcome) {
     match outcome {
         CaptureOutcome::Captured(snapshot) => {
@@ -321,5 +398,18 @@ fn union(a: Rect, b: Rect) -> Rect {
         top: a.top.min(b.top),
         right: a.right.max(b.right),
         bottom: a.bottom.max(b.bottom),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_text_comparison_normalizes_line_endings_and_whitespace() {
+        assert!(selection_text_matches("  alpha\r\nbeta ", "alpha\nbeta"));
+        assert!(selection_text_matches("alpha", " alpha "));
+        assert!(!selection_text_matches("alpha", "alpha beta"));
+        assert!(!selection_text_matches("alpha", "beta"));
     }
 }

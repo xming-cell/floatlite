@@ -330,3 +330,9 @@
 - **`CONTROL_PREEMPTED: ready`**：Windows MCP 的桌面控制可能因用户接管或开合面板被抢占；先查 `ControlStatus`，不要连续重试点按。证据图改用完整桌面截图 + Pillow 按面板区域裁剪更稳。
 - **host / guest WebView2 内存不可直接比**：host 面板 8 进程 WS 500.33 / Private 247.05 MB，guest 006c 基线 323.24 / 94.55 MB（版本/系统不同）；验收看同一隔离条件（`--panel-idle-seconds 2`）下面板关闭 5s 后回落 1 进程、`webview2=0`。
 - **操作行 hover 隐藏的键盘回退**：`opacity: 0; pointer-events: none` 不影响 Tab 聚焦；`:focus-within` 负责显示。改这段 CSS 后要用 `Shift+Tab` 验证，并保留 `@media (hover: none)` 常显。
+
+## 2026-12-23 · 010 划词工具条收起 / 结果卡固定
+
+- **`SelectionCheck` 过期结果必须复位 `verify_inflight`**：UIA 核对 worker 返回时若 `seq` 已不是当前 `capture_seq`，会被直接丢弃；此时若不把 `verify_inflight` 复位为 `false`，400ms 核对会永久卡住，之后在「同一目标窗口内删除/折叠选区」时工具条不再自动收起。现有防护：新划词 / 关闭 / `cancel_pending_capture` / `SetContext` 都置 `false`；新增丢弃路径时必须同样复位。
+- **UIA 选区核对只在同一目标窗口前台进行**：80ms tick 比较 `GetForegroundWindow` 与选区建立时目标窗口；工具条/结果卡/声音菜单/追问输入等本进程 UI 窗口获焦时先不判定，否则点卡内按钮会把工具条误收。UIA 取不到焦点/无 `TextPattern` 视为未知（`None`）不收起，避免误伤。比较前要 trim 并规整 CRLF，否则带换行的多行选区会被误判为「已变化」。
+- **VM 断网时的验收方式**：guest 访问不到真实模型接口时，请求约 10s 后进入「翻译失败 / 请求超时」卡；可用加载态与失败态验收固定/外部点击/关闭/替换，但「固定后在流式生成中保留」只能由单测 `pin_toggle_keeps_streaming_and_card_content` 覆盖，不要写成 VM 已实测。

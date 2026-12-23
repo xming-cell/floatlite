@@ -37,8 +37,8 @@
 - `config.rs` — 配置读写/校验（含可选 `context_limit` / `web_search`，不含密钥）；`context.rs` — token 粗估（运行时供检索注入块计数）、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
 ### 划词 `src/selection/`
-- `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机、复制、TTS 朗读状态/声音菜单/回退提示、底部追问交接进面板
-- `capture.rs` — UI Automation 选区捕获（不读剪贴板）；`ai.rs` — 一次性流式请求
+- `mod.rs` — 低层钩子、捕获/释放、工具条/结果卡状态机（结果卡固定、选区消失/切窗自动收起、同一时间单卡）、复制、TTS 朗读状态/声音菜单/回退提示、底部追问交接进面板
+- `capture.rs` — UI Automation 选区捕获与选区一致性核对（`spawn_selection_check` 短命线程，只读 UIA、不读剪贴板）；`ai.rs` — 一次性流式请求
 - `settings.rs` — 开关 / 上下文 / 声音 `voice_id` 持久化 `selection.json`（默认关闭、自动选声）
 
 ### 本地朗读 `src/tts/`
@@ -47,7 +47,7 @@
 ### 原生 UI `src/ui/`
 - `orb.rs` — 分层悬浮球（`UpdateLayeredWindow` 自绘，双气泡，五态）
 - `quick.rs` — 原生快窗：QW-1 加载 / QW-3 失败兜底（GDI 自绘，20px 圆角）
-- `selection.rs` — 划词工具条 / 结果卡 / 声音菜单（`FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2` / `FloatLiteSelectionVoiceMenu`，GDI，无焦点；含朗读/停止按钮、喇叭、底部追问输入）
+- `selection.rs` — 划词工具条 / 结果卡 / 声音菜单（`FloatLiteSelectionToolbar2` / `FloatLiteSelectionResult2` / `FloatLiteSelectionVoiceMenu`，GDI，无焦点；含朗读/停止按钮、喇叭、底部追问输入；结果卡固定 Pin 按钮、`hide_toolbar`、`owns_window`）
 - `region.rs` — 005 截图选区覆盖窗（手动框选、8 把手、标签、工具条、缩放预览）
 
 ### 截图与图片
@@ -80,6 +80,7 @@
 | 联网搜索不触发 / 检索失败 / 引用链接打不开 / 检索资料明细为 0 | `ai/search.rs`, `ai/engine.rs`, `ai/http.rs`, `core/ipc.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/lib/context.ts` |
 | 配置 / 密钥 / 模型列表 | `ai/config.rs`, `ai/credentials.rs`, `frontend/src/components/ConfigView.vue` |
 | 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |
+| 工具条不收起 / 固定无效 / 切窗误收 | `selection/mod.rs`, `selection/capture.rs`, `ui/selection.rs` |
 | 追问进面板 / 写历史 / 多轮 | `selection/mod.rs`, `core/selection_cards.rs`, `core/protocol.rs`, `panel_host.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `ai/engine.rs` |
 | 结果卡解析 / 上下文 / 目标语言 / thinking 回退 | `core/selection_cards.rs`, `core/selection.rs`, `selection/capture.rs`, `selection/ai.rs` |
 | 朗读无声 / 声音缺失 / 回退提示 / 朗读不停止 | `src/tts/mod.rs`, `selection/mod.rs`, `ui/selection.rs`, `core/selection.rs` |

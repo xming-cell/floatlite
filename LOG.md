@@ -659,3 +659,25 @@
   2. 遮挡层下的按钮可经 UI Automation Invoke 触发，用于验证预览打开时的自动关闭路径；但物理点击会被遮罩拦截（也验证了点击不穿透）。
   3. 待发附件另存会经规范化 PNG 重新编码，字节与源 PNG 不一定相同，应以回读尺寸与画面一致为准；历史图片另存则字节一致。
 - 遗留：下一片 010（划词工具条收起与结果卡固定/关闭）；本片 VM 仅 96 DPI，未做 150% 缩放实测；预览加载失败/过期响应只做代码与单测覆盖，未做故障注入；新会话路径自动关闭仅代码级验证；面板内存仍由 WebView2 主导（ISSUE-0001）。
+
+## 2026-12-23 · 010 划词工具条收起与结果卡固定/关闭（五项体验改进第 3 项）
+
+- 用时：未精确计时（2026-12-23 实现、门禁、VM 验收与文档收尾）
+- 结果：完成，tag `slice-010`；新增 7 个单测（185 passed / 0 failed / 1 ignored），完整 `scripts/check.ps1` → `CHECK OK`；VM release 交互、隐私日志与内存证据齐全。范围取自 `SLICES.md` 010 行，不扩片。
+- 改动：
+  - `src/selection/mod.rs`：`ActiveSelection` 新增 `pinned` / `toolbar_hidden` 与 `has_card` / `toggle_pin` / `outside_click` / `selection_lost`；`SelectionWorkerEvent::SelectionCheck { seq, present }`；80ms UI tick 比较前台窗口（本进程划词 UI 窗口获焦不判定，其他窗口含面板算切窗）；同一目标窗口前台每 400ms 在短命线程核对一次选区文本；有卡（非 Normal/TooLong）时选区消失只隐藏工具条保留卡，无卡则结束；未固定外部按下 dismiss 整组，固定后外部按下只隐藏工具条且不停止朗读/生成；Close/Esc 始终 dismiss；新 `begin_selection` 清 `pinned`/`toolbar_hidden` 替换旧卡；旧 seq 结果丢弃时复位 `verify_inflight`。
+  - `src/selection/capture.rs`：`spawn_selection_check` 短命线程（`GetFocusedElement` → 父链 `TextPattern.GetSelection()`，`selection_text_matches` trim 并规整 CRLF；UIA 不可用/无 focus 返回 `None` 不误收）；不读剪贴板、不写选区文本到日志。
+  - `src/ui/selection.rs`：所有卡型头部 Close 左侧新增 Pin（`HeaderIcon::Pin` / `SelectionResultClick::TogglePin`；固定态 ACCENT 高亮；`CardView.pinned` 不进入 `card_identity`，切换不重置滚动/hover）；`hide_toolbar`、`owns_window`。
+  - 文档：`SPEC.md` 验收记录、`SLICES.md`、`README.md`、`AGENTS.md`、`docs/FILEMAP.md`、`TROUBLESHOOTING.md`、新增 `docs/shots/010-*.jpg`。
+- 门禁：TDD 先落 7 项失败单测（`cargo test --no-run` 30 个编译错误）再实现；`cargo test` 185 passed / 0 failed / 1 ignored；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、完整 `scripts/check.ps1` 退出 0 → `CHECK OK`（前端未改）。
+- 实测（VM release，2258×1360@96 DPI，记事本 `010.txt`，guest 隔离数据目录）：
+  - 划词工具条出现后 Delete/Ctrl+X、右箭头折叠选区、Alt+Tab 切窗：工具条自动收起，已有结果卡保留（`010-selection-lost.jpg`、`010-delete-keeps-card.jpg`、`010-window-switch.jpg`）。
+  - 未固定外部左键/右键：工具条与卡整组关闭（`010-unpinned-outside.jpg`、`010-rightclick-outside.jpg`）；固定后外部左键：只收工具条、卡保留（`010-pinned-outside.jpg`）；Pin 高亮为强调色（`010-pinned.jpg`）；固定卡 Close/Esc 关闭整组。Esc 关闭整组在加载卡上验证。
+  - 新划词替换旧卡（旧工具条/旧卡消失，只出现新工具条和新卡）；有卡时点工具条「复制」→ 工具条与卡都保留、按钮 hover 可见（`010-toolbar-click.jpg`）；点卡内 Pin/Close 不误收。工具条与加载/失败卡：`010-toolbar.jpg`、`010-loading.jpg`。
+  - 隐私：guest 日志检索 `quick brown` / `toolbar hides promptly` / `additional words` 均 0 命中；日志只记 captured chars、ai translate started/timing/failed 等长度/耗时。
+  - 内存（`scripts/mem.ps1`，重启 fresh 实例，避免多次划词后 allocator 保留干扰）：空闲 1 进程 / 0 WebView2 WS 11.82 / Private 1.98 MB；工具条 20.91 / 4.03 MB；结果卡 28.02 / 8.46 MB。同 guest 006c 基线 11.15/1.68、19.78/3.19、25.80/4.16 MB；工具条 +0.84、卡 +4.3 MB Private，WS 仍低，记观察项（未归因到 400ms UIA 核对线程 COM/allocator 保留或请求缓冲）。
+- 教训 / 新坑（已写 `TROUBLESHOOTING.md`）：
+  1. 过期 `SelectionCheck` 结果被丢弃时若不复位 `verify_inflight`，400ms 核对永久卡住，之后同窗口内删除/折叠选区不再自动收起工具条。
+  2. 前台窗口判断要排除本进程划词 UI 窗口，否则点卡内按钮会误收工具条；UIA 读取失败按未知处理不收起；选区文本比较必须 trim + 规整 CRLF。
+  3. guest 断网时真实模型请求超时进入加载/失败卡，可验收卡片状态，但流式生成中固定仅由单测覆盖；不要把超时卡写成已实测流式。
+- 遗留：VM 仅实测记事本，未测 Edge；固定态在生成中流式期间保留由单测覆盖；Alt+Tab 后记事本仍显示，只验证工具条隐藏与卡保留；结果卡高度随加载/失败状态变化；Private 增量未进一步归因。下一片 011（搜索智能化、检索状态行与行内来源）。

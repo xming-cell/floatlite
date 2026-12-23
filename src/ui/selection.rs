@@ -122,6 +122,7 @@ pub(crate) struct CardView {
     pub(crate) source: String,
     pub(crate) speaking: Option<SpeechMark>,
     pub(crate) notice: Option<String>,
+    pub(crate) pinned: bool,
 }
 
 /// 声音菜单展示给 UI 的一行声音。
@@ -531,6 +532,7 @@ fn line_height(runs: &[Run]) -> f32 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum HeaderIcon {
     Close,
+    Pin,
     Stop,
     Retry,
     Copy,
@@ -1341,14 +1343,20 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
 
     let mut header_buttons = Vec::new();
     let mut bx = width - 14.0 - 28.0;
+    add_header_button(
+        &mut header_buttons,
+        &mut bx,
+        HeaderIcon::Close,
+        SelectionResultClick::Close,
+    );
+    add_header_button(
+        &mut header_buttons,
+        &mut bx,
+        HeaderIcon::Pin,
+        SelectionResultClick::TogglePin,
+    );
     match kind {
         CardKind::Loading => {
-            add_header_button(
-                &mut header_buttons,
-                &mut bx,
-                HeaderIcon::Close,
-                SelectionResultClick::Close,
-            );
             add_header_button(
                 &mut header_buttons,
                 &mut bx,
@@ -1357,12 +1365,6 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
             );
         }
         CardKind::Answer => {
-            add_header_button(
-                &mut header_buttons,
-                &mut bx,
-                HeaderIcon::Close,
-                SelectionResultClick::Close,
-            );
             if streaming {
                 add_header_button(
                     &mut header_buttons,
@@ -1396,14 +1398,7 @@ fn compute_layout(card: &CardView, dpi: u32) -> Layout {
                 );
             }
         }
-        CardKind::Error | CardKind::Unconfigured | CardKind::CopyError => {
-            add_header_button(
-                &mut header_buttons,
-                &mut bx,
-                HeaderIcon::Close,
-                SelectionResultClick::Close,
-            );
-        }
+        CardKind::Error | CardKind::Unconfigured | CardKind::CopyError => {}
     }
     let leftmost_button = bx + 32.0;
 
@@ -2357,6 +2352,13 @@ impl<'a> Draw<'a> {
                 self.stroke(color, sw, &[p(6.0, 6.0), p(18.0, 18.0)]);
                 self.stroke(color, sw, &[p(18.0, 6.0), p(6.0, 18.0)]);
             }
+            Icon::Pin => {
+                self.stroke(color, sw, &[p(8.0, 4.0), p(16.0, 4.0)]);
+                self.stroke(color, sw, &[p(10.0, 4.0), p(10.0, 11.0)]);
+                self.stroke(color, sw, &[p(14.0, 4.0), p(14.0, 11.0)]);
+                self.stroke(color, sw, &[p(8.0, 11.0), p(16.0, 11.0)]);
+                self.stroke(color, sw, &[p(12.0, 11.0), p(12.0, 20.0)]);
+            }
             Icon::Retry => {
                 let mut pts = Vec::new();
                 for step in 0..=28 {
@@ -2464,6 +2466,7 @@ enum Icon {
     Copy,
     Check,
     Close,
+    Pin,
     Retry,
     Stop,
     ArrowUp,
@@ -3154,6 +3157,7 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
     );
     for (index, button) in layout.header_buttons.iter().enumerate() {
         let hovered = r.hover == Some(ResultHit::Header(index));
+        let pinned_here = button.icon == HeaderIcon::Pin && card.pinned;
         let speaking_here = matches!(
             button.click,
             SelectionResultClick::Speak(SpeechMark::Result)
@@ -3161,12 +3165,15 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
         let b = &button.rect;
         if hovered {
             d.round(b.x, b.y, b.w, b.h, 8.0, Some(SURFACE2), None);
+        } else if pinned_here {
+            d.round(b.x, b.y, b.w, b.h, 8.0, Some(ACCENT_SOFT), None);
         }
         let icon = if speaking_here {
             Icon::Stop
         } else {
             match button.icon {
                 HeaderIcon::Close => Icon::Close,
+                HeaderIcon::Pin => Icon::Pin,
                 HeaderIcon::Stop => Icon::Stop,
                 HeaderIcon::Retry => Icon::Retry,
                 HeaderIcon::Copy => Icon::Copy,
@@ -3180,6 +3187,7 @@ fn draw_result_content(d: &Draw, r: &ResultSnapshot) {
             match button.icon {
                 HeaderIcon::Check => SUCCESS,
                 HeaderIcon::Stop => DANGER,
+                HeaderIcon::Pin if pinned_here => ACCENT,
                 _ => {
                     if hovered {
                         TEXT
@@ -4711,6 +4719,7 @@ impl SelectionUi {
             source: String::new(),
             speaking: None,
             notice: None,
+            pinned: false,
         };
         let layout = compute_layout(&placeholder, 96);
         RESULT.with(|cell| {
@@ -5090,6 +5099,13 @@ impl SelectionUi {
         }
         self.hide_voice_menu();
         self.hide_result();
+        self.hide_toolbar();
+    }
+
+    pub(crate) fn hide_toolbar(&mut self) {
+        if !self.alive {
+            return;
+        }
         let was_visible = TOOLBAR.with(|cell| {
             let mut borrow = cell.borrow_mut();
             let Some(state) = borrow.as_mut() else {
@@ -5107,6 +5123,16 @@ impl SelectionUi {
                 let _ = ShowWindow(self.toolbar_hwnd, SW_HIDE);
             }
         }
+    }
+
+    /// 划词 UI 自己拥有的窗口；这些窗口获焦（例如追问输入框）不代表选区消失。
+    pub(crate) fn owns_window(&self, hwnd: HWND) -> bool {
+        self.alive
+            && !hwnd.0.is_null()
+            && (hwnd == self.toolbar_hwnd
+                || hwnd == self.result_hwnd
+                || hwnd == self.voice_hwnd
+                || hwnd == self.edit_hwnd)
     }
 
     pub(crate) fn contains_point(&self, point: POINT) -> bool {
@@ -5308,7 +5334,61 @@ mod tests {
             source: String::new(),
             speaking: None,
             notice: None,
+            pinned: false,
         }
+    }
+
+    #[test]
+    fn every_card_kind_has_pin_button_left_of_close() {
+        let statuses = [
+            CardStatus::Loading,
+            CardStatus::Answer {
+                text: String::new(),
+                streaming: true,
+            },
+            CardStatus::Answer {
+                text: String::new(),
+                streaming: false,
+            },
+            CardStatus::Error {
+                message: "失败".to_string(),
+            },
+            CardStatus::Unconfigured,
+            CardStatus::CopyError {
+                message: "拷贝失败".to_string(),
+            },
+        ];
+        for status in statuses {
+            let mut card = summary_card("");
+            card.status = status;
+            let layout = compute_layout(&card, 96);
+            let pin = layout
+                .header_buttons
+                .iter()
+                .find(|button| button.icon == HeaderIcon::Pin)
+                .expect("pin button");
+            assert_eq!(pin.click, SelectionResultClick::TogglePin);
+            let close = layout
+                .header_buttons
+                .iter()
+                .find(|button| button.icon == HeaderIcon::Close)
+                .expect("close button");
+            assert!(pin.rect.x < close.rect.x);
+            let rightmost = layout
+                .header_buttons
+                .iter()
+                .max_by(|a, b| a.rect.x.total_cmp(&b.rect.x))
+                .expect("rightmost button");
+            assert_eq!(rightmost.icon, HeaderIcon::Close);
+        }
+    }
+
+    #[test]
+    fn card_identity_ignores_pinned_state() {
+        let card = summary_card("hello");
+        let mut pinned = card.clone();
+        pinned.pinned = true;
+        assert_eq!(card_identity(&card), card_identity(&pinned));
     }
 
     #[test]
