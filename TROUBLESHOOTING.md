@@ -352,3 +352,10 @@
 - **中文相关性守卫别按单词切**：新通道若沿用 Bing 的词级规则会误杀合理改写；改为全部结果与查询 token 零命中才判低相关，中文用 bigram，并用真实中文查询集校准（本片 6 条固定查询全部首选相关）。
 - **任务词要两端清洗**：只改规划提示词，模型仍可能输出「简要 / 详细」；本地 `strip_task_words` 必须在 `prepare_query` 末尾与 `parse_plan_response` 每个候选上统一执行，清洗后为空的候选直接丢弃，否则会用纯任务词去搜。
 - **VM 悬浮球点击坐标**：2258×1360 的测试 VM 上实际为 [2200,1255]；旧坐标 [2218,1288] 落在球外，表现为点了没反应。证据截图统一用 `vmctl.ps1 shot -Local`，`mcp Screenshot` 偶有延迟/缩放。
+
+## 2026-12-24 · 012b 对话排版与界面清理（VM 验收坑）
+
+- **`vmctl.ps1 shot` 偶发卡住/超时（约 120 s）并拖累 Windows-MCP connect timeout**：本片两次遇到，表现为命令长时间无返回，随后 MCP 工具短暂连接失败；改用 `mcp__windows_vm__Screenshot` 取图，再把返回的 host 附件复制到 `docs/shots/`。它与 012 的「统一用 vmctl shot」记录并不矛盾：两种方式都备用，vmctl 卡住时切换，不要并发重复调用。
+- **`mcp__windows_vm__Type` 对 WebView2 输入框仍不可靠**：报 `The typed text did not arrive: field reads back ''`；改用 guest PowerShell `Set-Clipboard -Value '...'` + 点击输入框 + `Ctrl+V` + 点击发送按钮。
+- **`vmctl.ps1` 文件传输参数**：上传 `put <host local> -Remote <guest path>`；取回 `get <guest path> -Local <host path>`。
+- **012b 实测坐标（VM 2258×1360）**：面板右上新建/历史/AI 配置/关闭约为 (2035,717)/(2065,717)/(2093,717)/(2132,717)；composer 输入框约 (1900,1216)，发送约 (2112,1233)；悬浮球约 (2205,1258)，右键菜单“退出”约 (2140,1240)；`mcp Screenshot` 预览 1693×1020 到物理坐标乘 1.3333。

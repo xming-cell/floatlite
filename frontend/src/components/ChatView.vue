@@ -19,6 +19,7 @@ import {
 } from '../store/ai'
 import type { Message } from '../lib/ai'
 import { copyText } from '../lib/clipboard'
+import { computeContextStats, formatTokenCount } from '../lib/context'
 import { formatClock, formatDayLabel } from '../lib/format'
 import Icon from './Icon.vue'
 import MarkdownBody from './MarkdownBody.vue'
@@ -34,6 +35,21 @@ interface MessageRow {
 type Row = { kind: 'day'; key: string; label: string } | { kind: 'message'; key: string; data: MessageRow }
 
 const messages = computed(() => state.session?.messages ?? [])
+const hasMessages = computed(() => messages.value.length > 0)
+const contextStats = computed(() => {
+  const usage =
+    state.session && state.contextUsageSessionId === state.session.id ? state.contextUsage : null
+  const searchTokens =
+    state.session && state.searchStatus?.sessionId === state.session.id
+      ? state.searchStatus.injectionTokens
+      : 0
+  return computeContextStats(messages.value, state.draft, state.contextLimit, usage, searchTokens)
+})
+const contextLabel = computed(() => {
+  const stats = contextStats.value
+  const prefix = stats.estimated ? '≈' : ''
+  return `${prefix}${formatTokenCount(stats.totalTokens)} tokens`
+})
 const lastAssistantIndex = computed(() => {
   for (let index = messages.value.length - 1; index >= 0; index -= 1) {
     if (messages.value[index].role === 'assistant') return index
@@ -449,6 +465,9 @@ onBeforeUnmount(() => {
             <span class="web-label">联网</span>
           </button>
         </div>
+        <span v-if="hasMessages" class="composer-token" title="当前会话的上下文用量（粗估）">
+          {{ contextLabel }}
+        </span>
         <button
           v-if="canStop"
           class="send-btn stop"
@@ -633,5 +652,19 @@ onBeforeUnmount(() => {
 .pending-explain {
   align-self: center;
   font-size: var(--fs-base);
+}
+.composer-token {
+  margin-left: auto;
+  flex: none;
+  max-width: 48%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs-l);
+  line-height: 1.4;
+  user-select: none;
 }
 </style>

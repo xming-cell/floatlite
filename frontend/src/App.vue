@@ -13,13 +13,10 @@ import {
   cancelClearHistory,
   closeKeyDialog,
   closeModelDialog,
-  toggleContextPopover,
-  closeContextPopover,
   closeImagePreview,
   handleImagePreview,
   showToast,
 } from './store/ai'
-import { computeContextStats, formatTokenCount } from './lib/context'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
 import ConfigView from './components/ConfigView.vue'
@@ -53,106 +50,9 @@ function startResize(edge: ResizeEdge, event: PointerEvent): void {
   send({ cmd: 'resize', edge })
 }
 
-const brandText = computed(() => {
-  if (loading.value) return '加载中'
-  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? '停止中' : '生成中'
-  if (!state.synced) return '就绪'
-  if (!state.configured) return '未配置'
-  return '就绪'
-})
-
-const brandDot = computed(() => {
-  if (loading.value) return ''
-  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? 'warn' : ''
-  if (!state.synced) return 'muted'
-  if (!state.configured) return 'warn'
-  return ''
-})
-
-const statusLeftText = computed(() => {
-  if (loading.value) return '内容载入中'
-  if (state.view === 'history') return '本地历史'
-  if (state.view === 'config') return '本地配置'
-  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? '正在停止…' : '生成中…'
-  if (!state.synced) return '就绪'
-  if (!state.configured) return '尚未配置 AI'
-  return '就绪'
-})
-
-const statusLeftDot = computed(() => {
-  if (loading.value) return ''
-  if (state.view === 'history' || state.view === 'config') return 'muted'
-  if (state.activeSessionId !== null) return state.activeState === 'stopping' ? 'warn' : ''
-  if (!state.synced) return 'muted'
-  if (!state.configured) return 'warn'
-  return ''
-})
-
-const statusRight = computed(() => {
-  if (loading.value) return 'close'
-  if (state.view === 'chat' && state.activeSessionId !== null) return 'stop'
-  if (state.view === 'history' || state.view === 'config') return 'close'
-  return 'hotkey'
-})
-
 const newChatDisabled = computed(
   () => state.activeSessionId !== null || state.sendPending || state.regeneratePending,
 )
-
-const contextAnchor = ref<HTMLElement | null>(null)
-const hasMessages = computed(() => (state.session?.messages.length ?? 0) > 0)
-const showContextIndicator = computed(
-  () => !loading.value && state.view === 'chat' && hasMessages.value,
-)
-const contextStats = computed(() => {
-  const messages = state.session?.messages ?? []
-  const usage =
-    state.session && state.contextUsageSessionId === state.session.id ? state.contextUsage : null
-  const searchTokens =
-    state.session && state.searchStatus?.sessionId === state.session.id
-      ? state.searchStatus.injectionTokens
-      : 0
-  return computeContextStats(messages, state.draft, state.contextLimit, usage, searchTokens)
-})
-const contextLabel = computed(() => {
-  const stats = contextStats.value
-  const prefix = stats.estimated ? '≈' : ''
-  if (stats.percent !== null) return `上下文 ${prefix}${stats.percent}%`
-  return `${prefix}${formatTokenCount(stats.totalTokens)} tokens`
-})
-const contextSummary = computed(() => {
-  const stats = contextStats.value
-  const prefix = stats.estimated ? '≈ ' : ''
-  const total = stats.totalTokens.toLocaleString('en-US')
-  if (stats.limit !== null) {
-    const limit = stats.limit.toLocaleString('en-US')
-    return `${prefix}${total} / ${limit} tokens（${stats.percent}%）`
-  }
-  return `${prefix}${total} tokens（未设置上限）`
-})
-const contextBarWidth = computed(() => {
-  const pct = contextStats.value.percent ?? 0
-  return `${Math.min(100, Math.max(pct > 0 ? 2 : 0, pct))}%`
-})
-
-function openConfigFromContext(): void {
-  closeContextPopover()
-  openConfig()
-}
-
-function newChatFromContext(): void {
-  if (newChatDisabled.value) return
-  closeContextPopover()
-  newChat()
-}
-
-function onGlobalPointerDown(event: PointerEvent): void {
-  if (!state.contextPopoverOpen) return
-  const root = contextAnchor.value
-  const target = event.target as Node | null
-  if (root && target && root.contains(target)) return
-  closeContextPopover()
-}
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
@@ -174,11 +74,6 @@ function onKeydown(event: KeyboardEvent): void {
   if (state.clearConfirm) {
     event.preventDefault()
     cancelClearHistory()
-    return
-  }
-  if (state.contextPopoverOpen) {
-    event.preventDefault()
-    closeContextPopover()
     return
   }
   if (state.view === 'chat' && state.activeSessionId !== null) {
@@ -211,7 +106,6 @@ onMounted(() => {
     startSelectionAsk(prompt, answer, question)
   window.__floatliteImagePreview = (result) => handleImagePreview(result)
   window.addEventListener('keydown', onKeydown)
-  document.addEventListener('pointerdown', onGlobalPointerDown)
   // 页面挂载完成主动握手；Rust 若处于可见状态会补发显示通知，避免通知早于挂载而丢失。
   // 纯浏览器预览没有 wry IPC，直接退出骨架屏以便查看静态界面。
   if (window.ipc) {
@@ -228,7 +122,6 @@ onBeforeUnmount(() => {
     revealTimer = null
   }
   window.removeEventListener('keydown', onKeydown)
-  document.removeEventListener('pointerdown', onGlobalPointerDown)
   delete window.__floatliteReceive
   delete window.__floatliteToast
   delete window.__floatliteShown
@@ -241,13 +134,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="panel" :aria-label="'FloatLite 面板 · ' + (state.view === 'chat' ? '对话' : state.view === 'history' ? '历史' : 'AI 配置')">
     <header class="titlebar" @mousedown="onTitlebarMouseDown">
-      <div v-if="state.view === 'chat'" class="brand">
-        <span class="mark" aria-hidden="true"><Icon name="mark" /></span>
-        <span class="wordmark">FloatLite</span>
-        <span class="brand-state"><span class="dot" :class="brandDot"></span>{{ brandText }}</span>
-        <span v-if="state.session?.origin === 'selection_ask'" class="brand-origin">划词追问</span>
-      </div>
-      <div v-else class="bar-nav">
+      <div v-if="state.view !== 'chat'" class="bar-nav">
         <button class="icon-btn" type="button" aria-label="返回对话" title="返回对话" @click="backToChat">
           <Icon name="back" />
         </button>
@@ -322,77 +209,6 @@ onBeforeUnmount(() => {
       <ConfigView v-else />
     </div>
 
-    <footer class="statusbar">
-      <span class="status-left">
-        <span class="dot" :class="statusLeftDot"></span>{{ statusLeftText }}
-      </span>
-      <div v-if="showContextIndicator" ref="contextAnchor" class="ctx-anchor">
-        <button
-          class="ctx-pill"
-          :class="'is-' + contextStats.level"
-          type="button"
-          :aria-expanded="state.contextPopoverOpen"
-          aria-haspopup="dialog"
-          title="查看上下文明细"
-          @click="toggleContextPopover"
-        >
-          <span class="ctx-dot" aria-hidden="true"></span>
-          <span>{{ contextLabel }}</span>
-        </button>
-        <div v-if="state.contextPopoverOpen" class="ctx-pop" role="dialog" aria-label="上下文明细">
-          <div class="ctx-pop-head">
-            <b>上下文明细</b>
-            <button class="icon-btn xs" type="button" aria-label="关闭" @click="closeContextPopover">
-              <Icon name="close" />
-            </button>
-          </div>
-          <div class="ctx-summary">{{ contextSummary }}</div>
-          <div v-if="contextStats.limit !== null" class="ctx-bar" aria-hidden="true">
-            <span class="ctx-bar-fill" :class="'is-' + contextStats.level" :style="{ width: contextBarWidth }"></span>
-          </div>
-          <dl class="ctx-list">
-            <div class="ctx-row">
-              <dt>系统提示</dt>
-              <dd>{{ contextStats.systemTokens.toLocaleString('en-US') }}</dd>
-            </div>
-            <div class="ctx-row">
-              <dt>工具定义</dt>
-              <dd>{{ contextStats.toolTokens.toLocaleString('en-US') }}</dd>
-            </div>
-            <div class="ctx-row">
-              <dt>对话消息</dt>
-              <dd>≈ {{ contextStats.messageTokens.toLocaleString('en-US') }}</dd>
-            </div>
-            <div class="ctx-row">
-              <dt>本次检索资料</dt>
-              <dd>{{ contextStats.searchTokens > 0 ? '≈ ' : '' }}{{ contextStats.searchTokens.toLocaleString('en-US') }}</dd>
-            </div>
-            <div v-if="contextStats.serverPromptTokens !== null" class="ctx-row is-meta">
-              <dt>服务端实测（上次请求）</dt>
-              <dd>{{ contextStats.serverPromptTokens.toLocaleString('en-US') }}</dd>
-            </div>
-            <div v-if="contextStats.draftTokens > 0" class="ctx-row is-meta">
-              <dt>输入草稿</dt>
-              <dd>≈ {{ contextStats.draftTokens.toLocaleString('en-US') }}</dd>
-            </div>
-          </dl>
-          <div v-if="contextStats.level !== 'normal'" class="ctx-warn">
-            <span>{{ contextStats.level === 'danger' ? '上下文已接近上限，建议立即新建会话。' : '上下文已超过 70%，可新建会话以保持回复质量。' }}</span>
-            <button class="btn sm secondary" type="button" :disabled="newChatDisabled" @click="newChatFromContext">
-              新建会话
-            </button>
-          </div>
-          <div class="ctx-pop-foot">
-            <span class="ctx-note">不自动截断历史 · 粗估标 ≈</span>
-            <button class="link-btn" type="button" @click="openConfigFromContext">设置上限</button>
-          </div>
-        </div>
-      </div>
-      <span v-if="statusRight === 'stop'" class="status-right"><kbd>Esc</kbd><span>停止</span></span>
-      <span v-else-if="statusRight === 'close'" class="status-right"><kbd>Esc</kbd><span>关闭</span></span>
-      <span v-else class="status-right"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd></span>
-    </footer>
-
     <div v-if="state.toast" class="toast-host" aria-live="polite">
       <div class="toast" :class="'is-' + state.toast.kind"><span class="toast-dot"></span>{{ state.toast.text }}</div>
     </div>
@@ -446,17 +262,6 @@ body {
   height: 100%;
 }
 
-.brand-origin {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: var(--fs-2xs-l);
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
 /* 四边 / 四角拖动缩放手柄：只负责把起点交给 Rust 进入系统缩放循环。 */
 .resize-handle {
   position: absolute;
@@ -504,182 +309,6 @@ textarea,
 
 .dot.success {
   background: var(--success);
-}
-
-.ctx-anchor {
-  position: relative;
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-}
-
-.ctx-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
-  border: var(--stroke) solid transparent;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs-l);
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.ctx-pill:hover {
-  background: var(--surface-2);
-  border-color: var(--border);
-  color: var(--text);
-}
-
-.ctx-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--faint);
-  flex: none;
-}
-
-.ctx-pill.is-warn {
-  color: var(--warn);
-}
-
-.ctx-pill.is-warn .ctx-dot {
-  background: var(--warn);
-}
-
-.ctx-pill.is-danger {
-  color: var(--danger);
-}
-
-.ctx-pill.is-danger .ctx-dot {
-  background: var(--danger);
-}
-
-.ctx-pop {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 10px);
-  z-index: 15;
-  width: 268px;
-  padding: 12px;
-  border: var(--stroke) solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-pop, var(--shadow-window));
-  font-family: var(--font);
-  font-size: var(--fs-xs-l);
-  line-height: var(--lh-snug);
-}
-
-.ctx-pop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.ctx-pop-head b {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold, 600);
-}
-
-.ctx-summary {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs-l);
-  color: var(--text-soft);
-  margin-bottom: 8px;
-}
-
-.ctx-bar {
-  height: 5px;
-  border-radius: 99px;
-  background: var(--surface-3);
-  overflow: hidden;
-  margin-bottom: 10px;
-}
-
-.ctx-bar-fill {
-  display: block;
-  height: 100%;
-  border-radius: 99px;
-  background: var(--accent);
-}
-
-.ctx-bar-fill.is-warn {
-  background: var(--warn);
-}
-
-.ctx-bar-fill.is-danger {
-  background: var(--danger);
-}
-
-.ctx-list {
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ctx-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.ctx-row dt {
-  color: var(--muted);
-}
-
-.ctx-row dd {
-  margin: 0;
-  font-family: var(--font-mono);
-  color: var(--text);
-}
-
-.ctx-row.is-meta {
-  padding-top: 4px;
-  border-top: var(--stroke) solid var(--border-soft);
-}
-
-.ctx-row.is-meta dt {
-  color: var(--text-soft);
-}
-
-.ctx-warn {
-  margin-top: 10px;
-  padding: 8px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--text-soft);
-}
-
-.ctx-warn .btn {
-  align-self: flex-start;
-}
-
-.ctx-pop-foot {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: var(--stroke) solid var(--border-soft);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ctx-note {
-  color: var(--muted);
-  font-size: var(--fs-2xs-l);
 }
 
 .toast-host {

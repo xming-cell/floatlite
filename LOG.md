@@ -741,3 +741,24 @@
 - 改动：`SLICES.md` 拆为 `SLICES/001.md` … `SLICES/013.md` + `SLICES/README.md` 索引（每片独立档案，索引只留状态与一句话）；原 `SPEC.md` 并入 `SLICES/012.md` 后删除；根目录新增 `CURRENT.md`，只记录当前任务/状态/下一任务与入口；`AGENTS.md`、`README.md`、`docs/FILEMAP.md`、`docs/issues/README.md` 同步指向新入口；`src/ai/search.rs` 顶部注释的 `SPEC.md` 引用改为 `SLICES/012.md`。
 - 规则：开工只读 `CURRENT.md` 与其指向的文件；`LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不整读；收工同步 `CURRENT.md`、`SLICES/<编号>.md`、`SLICES/README.md`、`LOG.md`。
 - 验证：本次不改行为，仅文档与一处注释；未重跑完整门禁（合并后已跑 `scripts/check.ps1 -SkipInstall -Fast` → `FAST OK`，204 passed / 2 ignored）。
+
+## 2026-12-24 · 012b 对话排版与界面清理（ISSUE-0026 / 0029）
+
+- 用时：约 1 小时（实现、完整门禁、VM release 真实模型与交互验收、文档收尾）
+- 结果：完成交付，tag `slice-012b`；205 passed / 0 failed / 2 ignored；完整 `scripts/check.ps1 -SkipInstall` 退出码 0 → `CHECK OK`（release 构建 9m12s；Fast 亦为 `FAST OK`）。关闭 ISSUE-0026 / 0029，保留 ISSUE-0030（Skydive 搜索）open；下一片候选 013（工具调用最小集）。`CURRENT.md` 仍为进行中，待人工验收后由用户改为已完成。
+- 改动：
+  - `src/ai/engine.rs`：新增 `ANSWER_STYLE_PROMPT`；`build_chat_body` 始终先插入唯一一条 system 消息（通用回答格式与可选检索注入合并）；只进请求不写历史。要求结论先行、2–5 条加粗短标签 bullet、短问题克制分点、重点加粗、结尾一句通俗总结、资料不足不编造，保留 `[n]`/来源 chip 约束。
+  - `frontend/src/App.vue`：删除对话顶部 `.brand` 与整个 `.statusbar`（状态文案、上下文 pill/弹层、快捷键提示）及关联状态/函数/监听；保留右上按钮与标题栏拖拽。
+  - `frontend/src/components/ChatView.vue`：在输入框底栏发送/停止按钮左边显示 `≈ N tokens`（有消息时；空会话隐藏），沿用 `computeContextStats`/`formatTokenCount`；只显示 token 数，单行截断。
+  - `frontend/src/store/ai.ts`：删除 `contextPopoverOpen` 与 toggle/close 函数及相关重置。
+  - 文档：`SLICES/012b.md` 验收记录、`SLICES/README.md` 索引、`docs/issues` 删除 0026 / 0029、`LOG.md`、`TROUBLESHOOTING.md`、截图 `docs/shots/012b-*.png`；`docs/FILEMAP.md` 未改（无文件增删/职责变化）。`CURRENT.md` 保持“进行中”（等待人工验收）。
+- 验收证据：
+  - 单测：205 passed / 2 ignored；新增/调整 `build_chat_body` 测试（system 置首、回答格式提示与检索注入合并为一条、可见消息顺序数量、无 system 写历史、图片索引不回归）。
+  - VM release 真实模型 5 类样例（默认联网开）：Q1 事实 `量子计算中，量子比特和经典比特最核心的区别是什么？`、Q2 对比 `IPv4 和 IPv6 的主要区别是什么？列 3 个要点。`、Q3 步骤 `如何在 Windows 11 中关闭通知？分步骤说明。`、Q4 概念 `用通俗的话解释一下什么是熵？`、Q5 资料不足 `请告诉我 FloatLite 2026 年 11 月的全球下载量。`；均首句结论/首句直接说明无数据，事实/对比/步骤/概念均有 2–5 条加粗短标签 bullet 与通俗总结，带 `[n]` 来源；Q5 明确无法给出数字、要求补充来源且不编造。历史 `1a2a6c666ea2c140.json`、`1a2a6c7744a2c141.json`、`1a2a6c84db52c142.json`、`1a2a6c8e6d42c143.json`、`1a2a6c9700e2c144.json`；截图 `docs/shots/012b-fact.png`、`012b-compare.png`、`012b-steps.png`、`012b-concept.png`、`012b-insufficient.png`。
+  - 界面交互（VM release）：空会话无 `.brand`/statusbar、底栏仅 +/联网且无 token（`012b-empty.png`）；发送后 composer 底栏显示 `≈2.6K tokens`（`012b-composer-token.png`）；历史重开后 token 仍显示（`≈1.7K tokens`）；配置页可进可返；停止按钮与 Esc 均中断流式并出现“重新生成”；空闲 180s 后 `--panel` 子进程与 WebView2 全部退出；加号菜单、联网开关、全球热键 `Ctrl+Shift+Space`、图片附件与看图描述正常；悬浮球右键退出后无 `floatlite.exe` / FloatLiteTest 相关 `msedgewebview2.exe` 残留（面板开着退出亦无残留）。
+  - 内存（Win32_Process WorkingSet）：面板打开时主进程 10.0 MB + `--panel` 7.7 MB + 6 个 FloatLite WebView2 94.4 MB = 112.1 MB（不含系统 SearchHost 自己的 WebView2）；空闲 180s 后面板销毁仅主进程 3.2 MB；退出后无残留。
+- 教训 / 新坑（已写 `TROUBLESHOOTING.md`）：
+  1. `mcp__windows_vm__Type` 对 WebView 输入框仍报 “The typed text did not arrive: field reads back ''”，改用 guest `Set-Clipboard` + 点击输入框 + `Ctrl+V` + 点击发送。
+  2. 本片 `vmctl.ps1 shot` 两次卡住/超时约 120s 并拖累 Windows-MCP connect timeout；改用 MCP Screenshot 返回的 host 附件复制到 `docs/shots/`。
+  3. `vmctl.ps1 put`/`get` 要用 `-Remote` / `-Local` 指定对端（`put <host local> -Remote <guest>`；`get <guest> -Local <host>`）。
+- 遗留：前端 token 估算未计入新增 system 提示，短时略低估实际请求 token；删除底栏后上下文 70%/90% 提醒与明细入口一并消失（0029 已接受），`contextLimit` 行为与 `context.ts` 估算不变，后续若需提醒另开 issue；配置页仍保留上下文上限选项与旧文案（`contextLimit` 面板，本轮不改）；ISSUE-0030 open。下一片 013（工具调用最小集）。

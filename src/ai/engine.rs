@@ -890,7 +890,7 @@ impl AiService {
 
 /// 组装聊天请求体：带图用户消息从会话目录读取 PNG，以 data URL 发送；图片字节不进入
 /// 会话 JSON 与日志；读图失败时明确报错，不静默降级为纯文本。
-/// `injection` 是联网检索资料块，作为 system 消息插在历史之前，只进当次请求、不写入历史文件。
+/// 通用回答格式提示与联网检索资料块合并为唯一一条 system 消息，只进当次请求、不写入历史文件。
 fn build_chat_body(
     history: &HistoryStore,
     config: &AiConfig,
@@ -899,9 +899,12 @@ fn build_chat_body(
     injection: Option<&str>,
 ) -> Result<String, String> {
     let mut messages = Vec::new();
+    let mut system = String::from(ANSWER_STYLE_PROMPT);
     if let Some(block) = injection.filter(|block| !block.trim().is_empty()) {
-        messages.push(json!({ "role": "system", "content": block }));
+        system.push_str("\n\n");
+        system.push_str(block);
     }
+    messages.push(json!({ "role": "system", "content": system }));
     for message in &session.messages {
         match message.role {
             Role::User => match &message.image {
@@ -950,6 +953,16 @@ fn build_chat_body(
     }
     Ok(payload.to_string())
 }
+
+/// 通用回答格式：结论先行、重点加粗、短标签分点、末尾通俗总结；
+/// 短问题保持简洁，资料不足说明缺口，不为排版编造事实。
+const ANSWER_STYLE_PROMPT: &str = "回答格式要求（适用于所有问题）：\n\
+1. 第一句直接回答问题、给出结论，或明确说明无法确认；不要用“好的”“这是一个好问题”等铺垫。\n\
+2. 需要展开时用 2–5 条短点，每条以加粗的短标签开头（例如 **是什么**：……）；对比、盘点、步骤类问题优先这样组织。\n\
+3. 简短问题直接回答，不要为了格式硬分点、堆标题或重复结论。\n\
+4. 关键结论、重点词用 **加粗** 标出，保持自然易读，不写套话。\n\
+5. 末尾可用一句通俗的话总结结论；如果回答本来只有一两句，可以不写。\n\
+6. 资料不足或不确定时，明确说明缺少什么、哪些是推断；不要为了排版编造事实、来源或链接。若提供了联网资料，按其中的引用规则标注来源。";
 
 pub(crate) fn chat_headers(key: &str) -> (String, Vec<(&'static str, String)>) {
     let authorization = format!("Bearer {key}");
@@ -1964,8 +1977,52 @@ mod tests {
         let body_no_usage: Value = serde_json::from_str(&raw_no_usage).unwrap();
         assert!(body_no_usage.get("stream_options").is_none());
         let messages = body["messages"].as_array().unwrap();
-        assert_eq!(messages.len(), 3);
-        assert_eq!(messages[2]["content"], "再问");
+        assert_eq!(messages.len(), 4);
+        assert_eq!(messages[0]["role"], "system");
+        assert!(messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("回答格式要求"));
+        assert_eq!(messages[1]["role"], "user");
+        assert_eq!(messages[1]["content"], "问");
+        assert_eq!(messages[2]["role"], "assistant");
+        assert_eq!(messages[2]["content"], "答");
+        assert_eq!(messages[3]["content"], "再问");
+    }
+
+    #[test]
+    fn merges_answer_style_and_search_injection_into_one_system_message() {
+        let config = AiConfig {
+            base_url: "https://api.example.com/v1".into(),
+            model: "m".into(),
+            context_limit: None,
+            web_search: true,
+        };
+        let session = Session {
+            id: "s".into(),
+            title: "t".into(),
+            created_at: 1,
+            updated_at: 1,
+            messages: vec![Message {
+                role: Role::User,
+                content: "问".into(),
+                status: MessageStatus::Done,
+                created_at: 1,
+                image: None,
+                sources: Vec::new(),
+            }],
+            origin: None,
+        };
+        let history = HistoryStore::new(std::env::temp_dir());
+        let raw = build_chat_body(&history, &config, &session, false, Some("检索资料块")).unwrap();
+        let body: Value = serde_json::from_str(&raw).unwrap();
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "system");
+        let system = messages[0]["content"].as_str().unwrap();
+        assert!(system.contains("回答格式要求"));
+        assert!(system.contains("检索资料块"));
+        assert_eq!(messages[1]["role"], "user");
     }
 
     #[test]
@@ -2013,7 +2070,8 @@ mod tests {
         });
         let raw = build_chat_body(&service.history, &config, &session, false, None).unwrap();
         let body: Value = serde_json::from_str(&raw).unwrap();
-        let content = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(body["messages"][0]["role"], "system");
+        let content = body["messages"][1]["content"].as_array().unwrap();
         assert_eq!(content.len(), 2);
         assert_eq!(content[0]["type"], "text");
         assert_eq!(content[1]["type"], "image_url");

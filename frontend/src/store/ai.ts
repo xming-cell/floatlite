@@ -37,7 +37,6 @@ export interface AiState {
   contextLimit: number | null
   contextUsage: ContextUsage | null
   contextUsageSessionId: string | null
-  contextPopoverOpen: boolean
   session: Session | null
   chatState: ChatStatus
   chatError: UiError | null
@@ -111,7 +110,6 @@ export const state = reactive<AiState>({
   contextLimit: null,
   contextUsage: null,
   contextUsageSessionId: null,
-  contextPopoverOpen: false,
   session: null,
   chatState: 'idle',
   chatError: null,
@@ -536,7 +534,6 @@ export function handleAiMessage(value: unknown): boolean {
           state.session = null
           state.contextUsage = null
           state.contextUsageSessionId = null
-          state.contextPopoverOpen = false
           state.chatState = 'idle'
           setChatError(null, null)
           closeImagePreview()
@@ -550,7 +547,6 @@ export function handleAiMessage(value: unknown): boolean {
           state.session = null
           state.contextUsage = null
           state.contextUsageSessionId = null
-          state.contextPopoverOpen = false
           state.chatState = 'idle'
           setChatError(null, null)
           closeImagePreview()
@@ -640,7 +636,6 @@ export function openConfig(errorMessage = ''): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
-  state.contextPopoverOpen = false
   state.view = 'config'
   state.configBase = state.baseUrl
   state.configModel = state.model
@@ -675,7 +670,6 @@ export function openHistory(): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
-  state.contextPopoverOpen = false
   state.view = 'history'
   state.clearConfirm = false
   state.historyQuery = ''
@@ -693,7 +687,6 @@ export function newChat(): void {
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
-  state.contextPopoverOpen = false
   state.view = 'chat'
   state.session = null
   state.contextUsage = null
@@ -767,7 +760,6 @@ export function startSelectionAsk(prompt: string, answer: string, question: stri
   if (state.keyDialogOpen) closeKeyDialog(true)
   clearSensitive()
   resetModelPicker()
-  state.contextPopoverOpen = false
   state.view = 'chat'
   state.session = null
   state.contextUsage = null
@@ -1227,14 +1219,6 @@ export async function copyKey(): Promise<void> {
   const ok = await copyText(text)
   if (ok) showToast('success', '已复制密钥')
   else showToast('danger', '复制失败，请手动选择文本')
-}
-
-export function toggleContextPopover(): void {
-  state.contextPopoverOpen = !state.contextPopoverOpen
-}
-
-export function closeContextPopover(): void {
-  state.contextPopoverOpen = false
 }
 
 export function focusChatInput(): void {
