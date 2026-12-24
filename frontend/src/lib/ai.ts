@@ -128,6 +128,7 @@ export type AiEvent =
   | { type: 'session'; session: Session; state: ChatStatus }
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'delta'; session_id: string; index: number; delta: string }
+  | { type: 'delta_reset'; session_id: string; index: number }
   | { type: 'chat_state'; session_id: string; state: ChatStatus; error: UiError | null }
   | { type: 'attachment'; attachment: ImageAttachment | null }
   | { type: 'notice'; level: 'info' | 'error' | 'success'; message: string }
@@ -143,6 +144,7 @@ const EVENT_TYPES = [
   'session',
   'sessions',
   'delta',
+  'delta_reset',
   'chat_state',
   'attachment',
   'notice',

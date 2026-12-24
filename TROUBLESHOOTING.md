@@ -359,3 +359,11 @@
 - **`mcp__windows_vm__Type` 对 WebView2 输入框仍不可靠**：报 `The typed text did not arrive: field reads back ''`；改用 guest PowerShell `Set-Clipboard -Value '...'` + 点击输入框 + `Ctrl+V` + 点击发送按钮。
 - **`vmctl.ps1` 文件传输参数**：上传 `put <host local> -Remote <guest path>`；取回 `get <guest path> -Local <host path>`。
 - **012b 实测坐标（VM 2258×1360）**：面板右上新建/历史/AI 配置/关闭约为 (2035,717)/(2065,717)/(2093,717)/(2132,717)；composer 输入框约 (1900,1216)，发送约 (2112,1233)；悬浮球约 (2205,1258)，右键菜单“退出”约 (2140,1240)；`mcp Screenshot` 预览 1693×1020 到物理坐标乘 1.3333。
+
+## 2026-12-24 · 013a 工具调用与多源搜索（VM 验收确认）
+
+- **Firecrawl / Exa 瞬时失败不阻断**：本轮 VM 真实检索中 Firecrawl 出现 `Transient reason=http status`、Exa 一次返回 0 items，三槽并发（keenable/tavily、firecrawl/exa、bing-rss/bing-html）由补位槽完成，日志只记通道/命中数/耗时/状态/原因。
+- **`mcp__windows_vm__Type` 对 WebView 输入框可用，但需读回确认**：本次两轮均成功读回并 Enter 发送；与 012b 的失败记录并存，失败时仍退回 guest `Set-Clipboard` + `Ctrl+V`。
+- **VM 悬浮球点击仍以 (2200,1255) 为准**：2258×1360 下点 (2182,1283) 不会打开面板；全局热键 `Ctrl+Shift+Space` 可直接打开。
+- **内存统计要按 CommandLine 过滤**：guest 上 `msedgewebview2.exe` 可能混入 Windows SearchHost 的 WebView2 进程，按 CommandLine 含 `FloatLite` 过滤才是本应用；两个抽样：面板打开且两轮后主壳 7.1 MB + `--panel` 3.3 MB + 6 个 webview，面板 suspended 后主壳 6.5 MB + `--panel` 0.8 MB + 6 个 webview（合计约 7.4 MB，低 WorkingSet 口径）。
+- **日志隐私核对方法**：`Get-Content "$env:LOCALAPPDATA\FloatLite\logs\floatlite.log"` 直接查 `search:` 行，应只有 provider/hits/ms/status/reason/round 与 worker 汇总，不含用户问题、检索词、URL、正文。

@@ -763,3 +763,26 @@
   3. `vmctl.ps1 put`/`get` 要用 `-Remote` / `-Local` 指定对端（`put <host local> -Remote <guest>`；`get <guest> -Local <host>`）。
 - 遗留：前端 token 估算未计入新增 system 提示，短时略低估实际请求 token；删除底栏后上下文 70%/90% 提醒与明细入口一并消失（0029 已接受），`contextLimit` 行为与 `context.ts` 估算不变，后续若需提醒另开 issue；配置页仍保留上下文上限选项与旧文案（`contextLimit` 面板，本轮不改）；ISSUE-0030 open。下一片 013（工具调用最小集）。
 - 人工验收（2026-12-24）：用户确认 012b 验收通过；`CURRENT.md` 改为“已完成”，`SLICES/012b.md` 与 `SLICES/README.md` 索引同步；下一片候选 013（待开），ISSUE-0030 待定切片。
+
+## 2026-12-24 · 013a 工具调用循环与联网搜索工具化（web_search）（ISSUE-0030）
+
+- 用时：约 4 小时（实现、真实探测与两轮回归、完整门禁、VM release 验收、文档收尾）
+- 结果：完成交付，tag `slice-013a`；228 passed / 0 failed / 5 ignored；完整 `scripts/check.ps1` 退出码 0 → `CHECK OK`（frontend build、fmt、clippy、release 均通过）。`CURRENT.md` 仍为进行中，待人工验收后由用户改为已完成。
+- 改动：
+  - 新增 `src/ai/tools.rs`：`web_search` 工具定义与参数校验（queries 1–3、freshness、lang）、流式 `tool_calls` 分片合并（按 index）、每回答预算（快档 1 次 + 深档最多 2 次，硬上限 4 次）、400/422 视为工具协议被拒、引用过滤器（只放行 `1..=max` 的 `[n]`，保留 Markdown 链接，不自动补引用）。
+  - `src/ai/engine.rs`：工具循环（模型自决调用 `web_search`，工具结果回填当次请求）、无独立规划模型；原始问句/上下文查询形成；快慢两档与证据充分性判断；联网关闭不提供工具；明确要求搜索但首轮未调用时确定性兜底一次；400/422/参数或名称无效时回退固定管线；停止/关闭取消；`DeltaReset` 清理流式前文；系统提示含日期/引用规则/证据边界；日志只记阶段/通道/命中数/耗时/结束原因。
+  - `src/ai/search.rs`：`SearchFreshness` 时效检测与各通道时间过滤；三槽并发（keenable/tavily、firecrawl/exa、bing-rss/bing-html）与槽内补位；`build_query_plan`（原始问句+模型查询+关键词变体、短追问按上下文还原）；证据充分性（实体共现+时效）；排序综合多渠道共识、官方来源、标题/摘要实体匹配、日期与中文 bigram；内存 LRU 缓存（300 s / 32 条）；每轮候选 10、证据/来源最多 8；注入块含站点/日期/来源通道。
+  - `src/ai/protocol.rs`、`frontend/src/lib/ai.ts`、`frontend/src/store/ai.ts`：新增 `delta_reset` 事件（清空当前 assistant 流式内容）；检索来源上限 5→8。`src/ai/history.rs`：`MAX_SOURCES` 5→8，旧 ≤5 历史兼容。
+  - 文档：`docs/FILEMAP.md`（tools.rs 条目、职责与症状表）、`SLICES/013a.md` 验收记录、`SLICES/README.md` 索引、`TROUBLESHOOTING.md`、截图 `docs/shots/013a-vm-turn1.png` / `013a-vm-turn2.png`；`CURRENT.md` 保持“进行中”。
+- 验收证据：
+  - 单测：新增工具/引用/循环/查询形成/缓存/排序/时效/回退/取消等用例（详见 `SLICES/013a.md` 验收记录）；`cargo test --lib` 228 passed / 5 ignored。
+  - 真实网络固定回归 `live_skydive_regression_manual`：7 例全部 `SUFFICIENT=true ENTITY=true OFFICIAL=true HITS=8`，耗时 2.1–12.1 s；`live_skydive_two_turn_manual`：TURN1 `sources=8 citations=12 valid=12 ms=24494`，TURN2 `sources=8 citations=13 valid=13 ms=26497`，两轮均答出 OpenAI Skydive，未答成跳伞。
+  - VM release（真实端点）：首轮日志 `search: worker status=done rounds=2 calls=1 hits=8 searched=true ms=13874`，回答带 `[1][4]` 引用与 8 条来源、状态行「已完成搜索，找到 8 篇资料」；次轮「skydive呢」日志 `search: worker status=done rounds=2 calls=1 hits=8 searched=true ms=27666`，回答首句定位 OpenAI Skydive 并含 `[1]`–`[8]` 引用。日志未见 query/URL/正文。
+  - 内存（VM 面板打开且两轮完成后）：floatlite 主壳 7.1 MB + `--panel` 3.3 MB + 6 个 FloatLite 相关 `msedgewebview2` 进程；Esc 后面板 hidden → suspended；空闲 180 s 后 webview 与 `--panel` 全部退出，仅剩主壳 3.1 MB。截图 `docs/shots/013a-vm-turn1.png`、`013a-vm-turn2.png`。
+- 教训 / 新坑：
+  1. 匿名通道瞬时波动（Firecrawl `Transient reason=http status`、Exa 一次 0 items）在三槽并发补位下不阻断整轮；日志只留通道/状态/条数，便于排障又不泄露查询。
+  2. 单 token 命中不能放行新通道结果：`skydive` 裸词会命中的跳伞页，必须要求英文实体共现（或混合问句命中词数门槛），否则会重演 ISSUE-0030。
+  3. 短追问规划不能让模型给的精确查询被上下文拼接覆盖；`build_query_plan` 仅首路用上下文还原，模型补充查询原样保留。
+  4. 真实模型在工具轮会先返回 `reasoning_content` 且 content 为空；必须忽略 reasoning 并等待 `finish_reason=tool_calls`，`DeltaReset` 仅在确实先输出正文时发。
+  5. 本片 VM 上 `mcp Type` 对 WebView 输入框可正常读回，与 012b 记录相反：使用时以读回结果为准，失败再用剪贴板粘贴。
+- 遗留：真实 VM 只跑 Skydive 两轮；「无需搜索」「模型不支持工具回退」由 mock 单测覆盖；ISSUE-0030 待人工验收后关闭（当前仍 open）；013b（read_page + 深度补搜 + 完整评测）与 014（本地只读工具与工具卡片）未开。

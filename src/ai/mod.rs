@@ -10,3 +10,4 @@ pub(crate) mod http;
 pub(crate) mod protocol;
 pub(crate) mod search;
 pub(crate) mod sse;
+pub(crate) mod tools;

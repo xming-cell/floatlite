@@ -24,7 +24,7 @@ const SESSION_OPTIONAL_KEYS: [&str; 1] = ["origin"];
 const MESSAGE_KEYS: [&str; 4] = ["role", "content", "status", "created_at"];
 const IMAGE_KEYS: [&str; 4] = ["file", "width", "height", "thumbnail"];
 const SOURCE_KEYS: [&str; 3] = ["title", "url", "snippet"];
-const MAX_SOURCES: usize = 5;
+const MAX_SOURCES: usize = 8;
 pub(crate) const MAX_SOURCE_TITLE_CHARS: usize = 200;
 pub(crate) const MAX_SOURCE_SNIPPET_CHARS: usize = 600;
 pub(crate) const MAX_SOURCE_URL_CHARS: usize = 2048;
@@ -911,7 +911,7 @@ mod tests {
         assert!(Session::decode(user).is_none());
         let valid = r#"{"title":"标题","url":"https://example.com/a","snippet":"摘要"}"#;
         assert!(Session::decode(&message(&format!(",\"sources\":[{valid}]"))).is_some());
-        let many = (0..6)
+        let many = (0..9)
             .map(|i| format!(r#"{{"title":"t{i}","url":"https://example.com/{i}","snippet":"s"}}"#))
             .collect::<Vec<_>>()
             .join(",");

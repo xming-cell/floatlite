@@ -260,7 +260,7 @@ pub(crate) enum AiEvent {
         elapsed_ms: u64,
         /// 本次注入块的 token 粗估（与前端 `context.ts` 同口径），用于 007a「本次检索资料」明细。
         injection_tokens: u32,
-        /// done 时为最终前 5 条来源；searching / failed 时为空。
+        /// done 时为最终最多 8 条来源；searching / failed 时为空。
         sources: Vec<Source>,
     },
     ContextUsage {
@@ -278,6 +278,11 @@ pub(crate) enum AiEvent {
         session_id: String,
         index: usize,
         delta: String,
+    },
+    /// 丢弃当前助手消息已流出的正文（模型改用工具或回退固定管线时）。
+    DeltaReset {
+        session_id: String,
+        index: usize,
     },
     ChatState {
         session_id: String,
@@ -371,6 +376,11 @@ impl std::fmt::Debug for AiEvent {
                 .field("session_id", session_id)
                 .field("index", index)
                 .field("delta_chars", &delta.chars().count())
+                .finish(),
+            AiEvent::DeltaReset { session_id, index } => f
+                .debug_struct("DeltaReset")
+                .field("session_id", session_id)
+                .field("index", index)
                 .finish(),
             AiEvent::ChatState {
                 session_id,
@@ -807,6 +817,11 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "index": index,
             "delta": delta,
         }),
+        AiEvent::DeltaReset { session_id, index } => json!({
+            "type": "delta_reset",
+            "session_id": session_id,
+            "index": index,
+        }),
         AiEvent::ChatState {
             session_id,
             state,
@@ -942,14 +957,14 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
             let injection_tokens = value.get("injection_tokens")?.as_u64()?;
             let phase = SearchPhase::parse(value.get("phase")?.as_str()?)?;
             let raw_sources = value.get("sources")?.as_array()?;
-            if raw_sources.len() > 5 {
+            if raw_sources.len() > 8 {
                 return None;
             }
             let sources = raw_sources
                 .iter()
                 .map(Source::from_value)
                 .collect::<Option<Vec<_>>>()?;
-            // 注入块上限约 5 条摘要（256 KB 响应体封顶），远超此值必是脏数据。
+            // 注入块上限 8 条摘要（256 KB 响应体封顶），远超此值必是脏数据。
             if hits > 100 || elapsed_ms > 3_600_000 || injection_tokens > 200_000 {
                 return None;
             }
@@ -1046,6 +1061,18 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 session_id: session_id.to_string(),
                 index,
                 delta: delta.to_string(),
+            })
+        }
+        "delta_reset" => {
+            exact_keys(value, &["type", "session_id", "index"])?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            let index = value.get("index")?.as_u64()? as usize;
+            Some(AiEvent::DeltaReset {
+                session_id: session_id.to_string(),
+                index,
             })
         }
         "chat_state" => {

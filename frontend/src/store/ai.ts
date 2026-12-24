@@ -561,6 +561,12 @@ export function handleAiMessage(value: unknown): boolean {
       if (message && message.role === 'assistant') message.content += value.delta
       break
     }
+    case 'delta_reset': {
+      if (!state.session || value.session_id !== state.session.id) break
+      const message = state.session.messages[value.index]
+      if (message && message.role === 'assistant') message.content = ''
+      break
+    }
     case 'chat_state':
       applyChatState(value)
       break

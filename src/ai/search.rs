@@ -4,7 +4,9 @@
 //! Bing 实测依据见 `TROUBLESHOOTING.md` 2026-12-22 段：Bing RSS 3.9–5.0 KB / 10 条，
 //! HTML 109 KB / 10 条；360、百度、搜狗撞验证码墙；seznam、naver 结果不在静态 HTML 里。
 //! 免 key 通道的来源、限流与实测见 `docs/decision-log.md` D034/D035 与 `SLICES/012.md`。
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::config::{parse_http_url, HttpUrl};
@@ -20,7 +22,9 @@ const RETRY_DELAY: Duration = Duration::from_millis(1500);
 /// 响应体低于此长度视为空响应（Bing 偶发 0 字节）。
 const MIN_BODY_BYTES: usize = 500;
 /// 单次检索注入的最大条数。
-pub(crate) const MAX_HITS: usize = 5;
+pub(crate) const MAX_HITS: usize = 8;
+/// 排序前的候选池上限。
+const MAX_CANDIDATES: usize = 10;
 /// 查询与单条字段的长度上限。
 pub(crate) const MAX_QUERY_CHARS: usize = 400;
 const MAX_TITLE_CHARS: usize = 200;
@@ -32,7 +36,10 @@ const MAX_PLAN_QUERY_CHARS: usize = 80;
 const API_TIMEOUT_MS: i32 = 8_000;
 const API_BODY_LIMIT_BYTES: usize = 512 * 1024;
 /// 一轮检索（跨多路查询与所有通道）的总预算。
-const SEARCH_BUDGET: Duration = Duration::from_secs(30);
+pub(crate) const SEARCH_BUDGET: Duration = Duration::from_secs(20);
+/// 查询结果缓存：每项 TTL 与总条数上限（重启清空，只在内存）。
+const CACHE_TTL: Duration = Duration::from_secs(300);
+const CACHE_CAPACITY: usize = 32;
 /// provider 标识串长度上限，与 `protocol.rs` 的 `SearchStatus` 校验一致。
 const MAX_PROVIDER_CHARS: usize = 40;
 
@@ -40,12 +47,123 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 const ACCEPT_LANGUAGE: &str = "zh-CN,zh;q=0.9,en;q=0.8";
 const BING_HOST: &str = "www.bing.com";
 
+/// 时效范围；自动模式按查询里的「最近/最新/今年/发布」等词判断。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SearchFreshness {
+    #[default]
+    Any,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl SearchFreshness {
+    pub(crate) fn from_arg(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "day" => Some(Self::Day),
+            "week" => Some(Self::Week),
+            "month" => Some(Self::Month),
+            "year" => Some(Self::Year),
+            "any" => Some(Self::Any),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::Year => "year",
+        }
+    }
+
+    pub(crate) fn is_time_sensitive(self) -> bool {
+        self != Self::Any
+    }
+
+    /// 按查询里的时效词推断范围；「最近/最新/今年/发布」等词至少取一年。
+    pub(crate) fn detect(query: &str) -> Self {
+        let lower = query.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+        if has(&["今天", "今日", "刚刚", "实时", "latest news"]) {
+            Self::Day
+        } else if has(&["本周", "这周", "最近一周", "this week"]) {
+            Self::Week
+        } else if has(&[
+            "最近",
+            "最新",
+            "近期",
+            "发布",
+            "上线",
+            "今年",
+            "本月",
+            "最近新出",
+        ]) {
+            Self::Month
+        } else if has(&["去年", "年度", "2025", "2026", "this year"]) {
+            Self::Year
+        } else {
+            Self::Any
+        }
+    }
+
+    /// Bing `filters=ex1:"ez5_xxxx"` 的时效编码；Any 返回 None。
+    fn bing_filter(self) -> Option<&'static str> {
+        match self {
+            Self::Any => None,
+            Self::Day => Some("ex1%3a%22ez5_1825%22"),
+            Self::Week => Some("ex1%3a%22ez5_1814%22"),
+            Self::Month => Some("ex1%3a%22ez5_1816%22"),
+            Self::Year => Some("ex1%3a%22ez5_1807%22"),
+        }
+    }
+
+    fn firecrawl_tbs(self) -> Option<&'static str> {
+        match self {
+            Self::Any => None,
+            Self::Day => Some("qdr:d"),
+            Self::Week => Some("qdr:w"),
+            Self::Month => Some("qdr:m"),
+            Self::Year => Some("qdr:y"),
+        }
+    }
+
+    fn tavily_time_range(self) -> Option<&'static str> {
+        match self {
+            Self::Any => None,
+            Self::Day => Some("day"),
+            Self::Week => Some("week"),
+            Self::Month => Some("month"),
+            Self::Year => Some("year"),
+        }
+    }
+
+    /// Exa 的 `startPublishedDate`（YYYY-MM-DD）；Any 返回 None。
+    fn exa_start_date(self) -> Option<String> {
+        let days = match self {
+            Self::Any => return None,
+            Self::Day => 0,
+            Self::Week => 6,
+            Self::Month => 29,
+            Self::Year => 364,
+        };
+        Some(format_utc_date(utc_days_now() - days))
+    }
+}
+
 /// 一条检索结果。
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub(crate) struct SearchHit {
     pub(crate) title: String,
     pub(crate) url: String,
     pub(crate) snippet: String,
+    /// 结果自带的发布日期（原文文本，缺省为空）。
+    pub(crate) published: String,
+    /// 命中的通道 id 列表（多通道共识）。
+    pub(crate) channels: Vec<String>,
 }
 
 /// 检索失败分类，决定是否重试与是否回退到下一个 provider。
@@ -80,11 +198,12 @@ impl SearchError {
 
 impl std::fmt::Debug for SearchHit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // 标题与摘要属于检索到的外部内容，不进日志。
+        // 标题、摘要与 URL 都属于检索到的外部内容，不进日志。
         f.debug_struct("SearchHit")
-            .field("url", &self.url)
             .field("title_chars", &self.title.chars().count())
             .field("snippet_chars", &self.snippet.chars().count())
+            .field("published", &self.published)
+            .field("channels", &self.channels)
             .finish()
     }
 }
@@ -96,6 +215,7 @@ pub(crate) trait SearchProvider {
         &self,
         query: &str,
         limit: usize,
+        freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError>;
@@ -131,10 +251,11 @@ impl SearchProvider for BingRssProvider {
         &self,
         query: &str,
         limit: usize,
+        freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError> {
-        let url = bing_url(query, true)?;
+        let url = bing_url(query, true, freshness)?;
         let body = fetch_with_retry(&url, cancel, deadline)?;
         parse_bing_rss_checked(&body, limit)
     }
@@ -152,10 +273,11 @@ impl SearchProvider for BingHtmlProvider {
         &self,
         query: &str,
         limit: usize,
+        freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError> {
-        let url = bing_url(query, false)?;
+        let url = bing_url(query, false, freshness)?;
         let body = fetch_with_retry(&url, cancel, deadline)?;
         parse_bing_html_checked(&body, limit)
     }
@@ -173,6 +295,7 @@ impl SearchProvider for KeenableProvider {
         &self,
         query: &str,
         limit: usize,
+        _freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError> {
@@ -204,17 +327,21 @@ impl SearchProvider for FirecrawlProvider {
         &self,
         query: &str,
         limit: usize,
+        freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError> {
         let url = api_url("https://api.firecrawl.dev/v2/search")?;
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "query": query,
             "limit": limit,
             "sources": ["web"],
             "timeout": API_TIMEOUT_MS,
-        })
-        .to_string();
+        });
+        if let Some(tbs) = freshness.firecrawl_tbs() {
+            payload["tbs"] = serde_json::json!(tbs);
+        }
+        let payload = payload.to_string();
         let headers = [
             ("Content-Type", "application/json"),
             ("Accept", "application/json"),
@@ -236,20 +363,25 @@ impl SearchProvider for ExaProvider {
         &self,
         query: &str,
         limit: usize,
+        freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError> {
         let url = api_url("https://mcp.exa.ai/mcp")?;
+        let mut arguments = serde_json::json!({
+            "query": query,
+            "numResults": limit,
+        });
+        if let Some(start) = freshness.exa_start_date() {
+            arguments["startPublishedDate"] = serde_json::json!(start);
+        }
         let payload = serde_json::json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
             "params": {
                 "name": "web_search_exa",
-                "arguments": {
-                    "query": query,
-                    "numResults": limit,
-                },
+                "arguments": arguments,
             },
         })
         .to_string();
@@ -274,16 +406,20 @@ impl SearchProvider for TavilyProvider {
         &self,
         query: &str,
         limit: usize,
+        freshness: SearchFreshness,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<Vec<SearchHit>, SearchError> {
         let url = api_url("https://api.tavily.com/search")?;
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "query": query,
             "max_results": limit,
             "search_depth": "basic",
-        })
-        .to_string();
+        });
+        if let Some(time_range) = freshness.tavily_time_range() {
+            payload["time_range"] = serde_json::json!(time_range);
+        }
+        let payload = payload.to_string();
         let headers = [
             ("Content-Type", "application/json"),
             ("Accept", "application/json"),
@@ -294,25 +430,285 @@ impl SearchProvider for TavilyProvider {
     }
 }
 
-/// 按固定顺序串行尝试全部通道；返回第一份通过相关性守卫的结果，全部失败时返回最后一个错误。
-///
-/// 日志只记 provider、条数、耗时与失败分类，不记查询与结果正文。
-fn search_within(
-    query: &str,
-    cancel: &AtomicBool,
-    deadline: Instant,
-) -> Result<SearchOutcome, SearchError> {
-    let providers: [&dyn SearchProvider; 6] = [
-        &KeenableProvider,
-        &FirecrawlProvider,
-        &ExaProvider,
-        &TavilyProvider,
-        &BingRssProvider,
-        &BingHtmlProvider,
-    ];
-    run_providers(query, cancel, &providers, deadline)
+type SyncProvider = dyn SearchProvider + Sync;
+
+fn provider_for(id: &str) -> Option<&'static SyncProvider> {
+    static KEENABLE: KeenableProvider = KeenableProvider;
+    static FIRECRAWL: FirecrawlProvider = FirecrawlProvider;
+    static EXA: ExaProvider = ExaProvider;
+    static TAVILY: TavilyProvider = TavilyProvider;
+    static BING_RSS: BingRssProvider = BingRssProvider;
+    static BING_HTML: BingHtmlProvider = BingHtmlProvider;
+    match id {
+        "keenable" => Some(&KEENABLE),
+        "firecrawl" => Some(&FIRECRAWL),
+        "exa" => Some(&EXA),
+        "tavily" => Some(&TAVILY),
+        "bing-rss" => Some(&BING_RSS),
+        "bing-html" => Some(&BING_HTML),
+        _ => None,
+    }
 }
 
+/// 每轮检索并发三个互补槽位：通用中文（Keenable→Tavily）、语义/正文（Firecrawl→Exa）、新鲜度（Bing RSS→HTML）。
+const CHANNEL_SLOTS: [[&str; 2]; 3] = [
+    ["keenable", "tavily"],
+    ["firecrawl", "exa"],
+    ["bing-rss", "bing-html"],
+];
+
+/// 查询结果的内存 LRU 缓存（短 TTL、容量上限、重启清空）。
+struct QueryCache {
+    entries: VecDeque<(String, Instant, Vec<SearchHit>)>,
+}
+
+static QUERY_CACHE: OnceLock<Mutex<QueryCache>> = OnceLock::new();
+
+fn cache_key(query: &str, freshness: SearchFreshness) -> String {
+    let normalized = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    format!("{normalized}\u{1f}{}", freshness.as_str())
+}
+
+fn cache_get(query: &str, freshness: SearchFreshness) -> Option<Vec<SearchHit>> {
+    let key = cache_key(query, freshness);
+    let cache = QUERY_CACHE.get_or_init(|| {
+        Mutex::new(QueryCache {
+            entries: VecDeque::new(),
+        })
+    });
+    let mut guard = cache.lock().ok()?;
+    let now = Instant::now();
+    guard
+        .entries
+        .retain(|(_, stored, _)| now.duration_since(*stored) < CACHE_TTL);
+    let index = guard
+        .entries
+        .iter()
+        .position(|(stored, _, _)| stored == &key)?;
+    let entry = guard.entries.remove(index)?;
+    let hits = entry.2.clone();
+    guard.entries.push_front(entry);
+    Some(hits)
+}
+
+fn cache_put(query: &str, freshness: SearchFreshness, hits: &[SearchHit]) {
+    if hits.is_empty() {
+        return;
+    }
+    let key = cache_key(query, freshness);
+    let cache = QUERY_CACHE.get_or_init(|| {
+        Mutex::new(QueryCache {
+            entries: VecDeque::new(),
+        })
+    });
+    let Ok(mut guard) = cache.lock() else {
+        return;
+    };
+    if let Some(index) = guard
+        .entries
+        .iter()
+        .position(|(stored, _, _)| stored == &key)
+    {
+        guard.entries.remove(index);
+    }
+    guard
+        .entries
+        .push_front((key, Instant::now(), hits.to_vec()));
+    while guard.entries.len() > CACHE_CAPACITY {
+        guard.entries.pop_back();
+    }
+}
+
+fn cancelled_error() -> SearchError {
+    SearchError::new(SearchErrorKind::Transient, "cancelled")
+}
+
+/// 对一条查询并发跑三个互补槽位，槽位内再按备选顺序尝试；单通道失败不阻断其他槽位。
+///
+/// 日志只记 provider、条数、耗时与失败分类，不记查询与结果正文。
+fn fetch_query(
+    query: &str,
+    freshness: SearchFreshness,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<Vec<SearchHit>, SearchError> {
+    let slots = CHANNEL_SLOTS
+        .iter()
+        .map(|slot| slot.iter().filter_map(|id| provider_for(id)).collect())
+        .collect::<Vec<Vec<&'static SyncProvider>>>();
+    fetch_query_with_slots(query, freshness, cancel, deadline, &slots)
+}
+
+#[derive(Default)]
+struct SlotOutcome {
+    hits: Vec<SearchHit>,
+    providers: Vec<String>,
+    error: Option<SearchError>,
+}
+
+/// 并发槽位的执行体；到总预算或取消时立即返回已完成槽位的结果，不等待慢通道。
+///
+/// 这里用分离线程而不是 `thread::scope`，因为 WinHTTP 阻塞调用无法被强行打断：
+/// 边界到来后设置 `abort`，慢线程在下一个读取边界退出，调用方不再被它拖住。
+fn fetch_query_with_slots(
+    query: &str,
+    freshness: SearchFreshness,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    slots: &[Vec<&'static SyncProvider>],
+) -> Result<Vec<SearchHit>, SearchError> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err(SearchError::new(
+            SearchErrorKind::InvalidResponse,
+            "empty query",
+        ));
+    }
+    if query.chars().count() > MAX_QUERY_CHARS {
+        return Err(SearchError::new(
+            SearchErrorKind::InvalidResponse,
+            "query too long",
+        ));
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return Err(cancelled_error());
+    }
+    if let Some(hits) = cache_get(query, freshness) {
+        log::info!("search: query-cache hits={} status=hit", hits.len());
+        return Ok(hits);
+    }
+    let started = Instant::now();
+    let mut last = SearchError::new(SearchErrorKind::InvalidResponse, "no provider");
+    let mut all_hits: Vec<SearchHit> = Vec::new();
+    let mut provider_ids: Vec<String> = Vec::new();
+    let query: std::sync::Arc<str> = std::sync::Arc::from(query);
+    let abort = std::sync::Arc::new(AtomicBool::new(false));
+    let mut results: Vec<std::sync::Arc<Mutex<Option<SlotOutcome>>>> = Vec::new();
+    let remaining = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(slots.len()));
+    for slot in slots {
+        let slot = slot.clone();
+        let query = std::sync::Arc::clone(&query);
+        let abort = std::sync::Arc::clone(&abort);
+        let result = std::sync::Arc::new(Mutex::new(None));
+        results.push(std::sync::Arc::clone(&result));
+        let remaining = std::sync::Arc::clone(&remaining);
+        std::thread::spawn(move || {
+            let mut outcome = SlotOutcome::default();
+            for provider in slot {
+                if abort.load(Ordering::SeqCst) {
+                    outcome.error = Some(cancelled_error());
+                    break;
+                }
+                if !has_budget(deadline) {
+                    outcome.error = Some(SearchError::new(
+                        SearchErrorKind::Transient,
+                        "budget exhausted",
+                    ));
+                    break;
+                }
+                let provider_started = Instant::now();
+                match provider.search(query.as_ref(), MAX_HITS, freshness, &abort, deadline) {
+                    Ok(hits) => {
+                        if is_low_relevance_for(provider.id(), query.as_ref(), &hits) {
+                            log::info!(
+                                "search: provider={} hits={} status=low-relevance",
+                                provider.id(),
+                                hits.len()
+                            );
+                            outcome.error = Some(SearchError::new(
+                                SearchErrorKind::LowRelevance,
+                                "low relevance serp",
+                            ));
+                            continue;
+                        }
+                        let mut tagged = hits;
+                        for hit in &mut tagged {
+                            if !hit.channels.iter().any(|channel| channel == provider.id()) {
+                                hit.channels.push(provider.id().to_string());
+                            }
+                        }
+                        log::info!(
+                            "search: provider={} hits={} ms={} status=ok",
+                            provider.id(),
+                            tagged.len(),
+                            provider_started.elapsed().as_millis() as u64
+                        );
+                        outcome.hits = tagged;
+                        outcome.providers.push(provider.id().to_string());
+                        // 槽内首个通过守卫的通道即停：三个槽位并发，避免把备用通道也串行跑一遍。
+                        outcome.error = None;
+                        break;
+                    }
+                    Err(error) => {
+                        log::info!(
+                            "search: provider={} status={:?} reason={}",
+                            provider.id(),
+                            error.kind,
+                            error.reason
+                        );
+                        outcome.error = Some(error);
+                    }
+                }
+            }
+            if let Ok(mut guard) = result.lock() {
+                *guard = Some(outcome);
+            }
+            remaining.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+    loop {
+        if remaining.load(Ordering::SeqCst) == 0 {
+            break;
+        }
+        if cancel.load(Ordering::SeqCst) || !has_budget(deadline) {
+            abort.store(true, Ordering::SeqCst);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let completed = remaining.load(Ordering::SeqCst) == 0;
+    let collected = results
+        .iter()
+        .filter_map(|result| result.lock().ok().and_then(|mut guard| guard.take()))
+        .collect::<Vec<_>>();
+    for outcome in collected {
+        all_hits.extend(outcome.hits);
+        for id in outcome.providers {
+            append_provider_ids(&mut provider_ids, &id);
+        }
+        if let Some(error) = outcome.error {
+            last = error;
+        }
+    }
+    if all_hits.is_empty() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(cancelled_error());
+        }
+        if !has_budget(deadline) {
+            return Err(SearchError::new(
+                SearchErrorKind::Transient,
+                "budget exhausted",
+            ));
+        }
+        return Err(last);
+    }
+    log::info!(
+        "search: round hits={} providers={} ms={} status=ok",
+        all_hits.len(),
+        provider_ids.len(),
+        started.elapsed().as_millis() as u64
+    );
+    if completed {
+        cache_put(query.as_ref(), freshness, &all_hits);
+    }
+    Ok(all_hits)
+}
+
+#[cfg(test)]
 fn run_providers(
     query: &str,
     cancel: &AtomicBool,
@@ -338,7 +734,7 @@ fn run_providers(
         if !has_budget(deadline) {
             break;
         }
-        match provider.search(query, MAX_HITS, cancel, deadline) {
+        match provider.search(query, MAX_HITS, SearchFreshness::Any, cancel, deadline) {
             Ok(hits) => {
                 // 相关性守卫：Bing 用严格规则识别降级页；新通道只在全零命中时判低相关，避免误杀合理改写。
                 if is_low_relevance_for(provider.id(), query, &hits) {
@@ -377,12 +773,13 @@ fn run_providers(
     Err(last)
 }
 
-/// 串行检索规划出的多路查询，按规范化 URL 合并去重、按相关性打分，取前 `MAX_HITS` 条。
-///
-/// 单路失败不中止；全部失败返回最后一个错误。
-pub(crate) fn search_queries(
+/// 检索多路查询：每条查询并发尝试互补通道，跨查询合并去重排序，取前 `MAX_HITS` 条。
+/// `deadline` 由调用方给定，便于把多轮工具调用限制在总预算内。
+pub(crate) fn search_queries_within(
     queries: &[String],
+    freshness: SearchFreshness,
     cancel: &AtomicBool,
+    deadline: Instant,
 ) -> Result<SearchOutcome, SearchError> {
     let queries = queries
         .iter()
@@ -396,20 +793,24 @@ pub(crate) fn search_queries(
         ));
     }
     let started = Instant::now();
-    let deadline = started + SEARCH_BUDGET;
     let mut batches = Vec::new();
     let mut provider_ids: Vec<String> = Vec::new();
     let mut last = SearchError::new(SearchErrorKind::InvalidResponse, "no query succeeded");
     for query in &queries {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(cancelled_error());
+        }
         if !has_budget(deadline) {
             break;
         }
-        match search_within(query, cancel, deadline) {
-            Ok(outcome) => {
-                if !outcome.provider.is_empty() {
-                    append_provider_ids(&mut provider_ids, &outcome.provider);
+        match fetch_query(query, freshness, cancel, deadline) {
+            Ok(hits) => {
+                for hit in &hits {
+                    for channel in &hit.channels {
+                        append_provider_ids(&mut provider_ids, channel);
+                    }
                 }
-                batches.push(outcome.hits);
+                batches.push(hits);
             }
             Err(error) => last = error,
         }
@@ -417,7 +818,7 @@ pub(crate) fn search_queries(
     if batches.is_empty() {
         return Err(last);
     }
-    let hits = merge_and_rank(&queries, &batches, MAX_HITS);
+    let hits = merge_and_rank(&queries, &batches, MAX_HITS, freshness);
     if hits.is_empty() {
         return Err(SearchError::new(
             SearchErrorKind::InvalidResponse,
@@ -429,6 +830,28 @@ pub(crate) fn search_queries(
         provider: provider_ids.join("+"),
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
+}
+
+/// 兼容旧调用：按查询文本自动判断时效，预算取默认 `SEARCH_BUDGET`。
+#[cfg(test)]
+pub(crate) fn search_queries(
+    queries: &[String],
+    cancel: &AtomicBool,
+) -> Result<SearchOutcome, SearchError> {
+    let joined = queries.join(" ");
+    let freshness = SearchFreshness::detect(&joined);
+    let started = Instant::now();
+    search_queries_within(queries, freshness, cancel, started + SEARCH_BUDGET)
+}
+
+#[cfg(test)]
+fn search_within(
+    query: &str,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<SearchOutcome, SearchError> {
+    let freshness = SearchFreshness::detect(query);
+    search_queries_within(&[query.to_string()], freshness, cancel, deadline)
 }
 
 /// 合并多路查询命中过的 provider：去重保序，整段加入直到 40 字符上限。
@@ -472,7 +895,8 @@ where
     first
 }
 
-/// 解析规划模型返回的查询列表：支持 JSON 字符串数组或逐行文本，去重并限制数量与长度。
+/// 解析历史规划格式的查询列表（仅保留测试以兼容旧格式回归）。
+#[cfg(test)]
 pub(crate) fn parse_plan_response(body: &[u8]) -> Vec<String> {
     let value: serde_json::Value = match serde_json::from_slice(body) {
         Ok(value) => value,
@@ -623,46 +1047,561 @@ pub(crate) fn canonical_url(url: &str) -> Option<String> {
     Some(canonical)
 }
 
-/// 合并多路命中：按 canonical URL 去重（先到先得），以查询 token 命中标题/摘要打分，稳定排序取前 limit 条。
+fn utc_days_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+        / 86_400
+}
+
+/// 当前 UTC 日期（YYYY-MM-DD），用于系统提示与时间过滤。
+pub(crate) fn today_utc() -> String {
+    format_utc_date(utc_days_now())
+}
+
+pub(crate) fn current_year_utc() -> i64 {
+    civil_from_days(utc_days_now()).0
+}
+
+fn format_utc_date(days: i64) -> String {
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Howard Hinnant 的 civil_from_days：Unix 天数 → (年, 月, 日)。
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
+/// 查询形成结果：原始问句保留为一路，模型/规则最多补两路；时效由参数或查询词决定。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct QueryPlan {
+    pub(crate) queries: Vec<String>,
+    pub(crate) freshness: SearchFreshness,
+}
+
+/// 形成检索查询。`context` 是从旧到新的最近对话（true=用户）；追问会带上文实体。
+pub(crate) fn build_query_plan(
+    raw: &str,
+    model_queries: &[String],
+    context: &[(bool, String)],
+    explicit_freshness: Option<SearchFreshness>,
+) -> QueryPlan {
+    let raw = raw.trim();
+    let freshness = explicit_freshness.unwrap_or_else(|| SearchFreshness::detect(raw));
+    let mut queries: Vec<String> = Vec::new();
+    let base = {
+        let prepared = prepare_query(raw);
+        if prepared.is_empty() {
+            raw.to_string()
+        } else {
+            // 追问在清洗前还原指代，因此这里对短追问也重新拼接上下文。
+            if let Some(resolved) = resolve_follow_up(raw, context) {
+                resolved
+            } else {
+                prepared
+            }
+        }
+    };
+    push_plan_query(&mut queries, &base);
+    for candidate in model_queries {
+        let cleaned = prepare_query(candidate);
+        let cleaned = if cleaned.is_empty() {
+            candidate.trim().to_string()
+        } else {
+            cleaned
+        };
+        push_plan_query(&mut queries, &cleaned);
+        if queries.len() >= MAX_PLAN_QUERIES {
+            break;
+        }
+    }
+    if queries.len() < MAX_PLAN_QUERIES {
+        let keyword = keyword_variant(&base);
+        if !keyword.is_empty() {
+            push_plan_query(&mut queries, &keyword);
+        }
+    }
+    if queries.len() < MAX_PLAN_QUERIES {
+        let cleaned = prepare_query(raw);
+        if !cleaned.is_empty() && resolve_follow_up(raw, context).is_none() {
+            push_plan_query(&mut queries, &cleaned);
+        }
+    }
+    if queries.len() < MAX_PLAN_QUERIES && freshness.is_time_sensitive() {
+        let year = current_year_utc();
+        let first = queries.first().cloned().unwrap_or_default();
+        if !first.contains(&year.to_string()) {
+            push_plan_query(&mut queries, &format!("{} {year}", first));
+        }
+    }
+    QueryPlan { queries, freshness }
+}
+
+fn push_plan_query(queries: &mut Vec<String>, candidate: &str) {
+    let cleaned = candidate
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .trim_matches(['"', '\'', '“', '”', '「', '」'])
+        .to_string();
+    if cleaned.is_empty() {
+        return;
+    }
+    let clamped: String = cleaned.chars().take(120).collect();
+    if !queries
+        .iter()
+        .any(|existing| existing.eq_ignore_ascii_case(&clamped))
+    {
+        queries.push(clamped);
+    }
+}
+
+fn strip_time_words(text: &str) -> String {
+    let mut current = text.to_string();
+    for word in [
+        "最近新出的",
+        "最近新出",
+        "最新推出的",
+        "最新发布",
+        "最新的",
+        "最近",
+        "最新",
+        "近期",
+        "今年",
+        "新出的",
+        "推出的",
+    ] {
+        current = current.replace(word, "");
+    }
+    current.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn ascii_terms(text: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '+' | '.') {
+            current.push(ch);
+        } else if !current.is_empty() {
+            let candidate = current.trim_matches(['.', '-', '+', '_']).to_lowercase();
+            if candidate.len() >= 2
+                && !is_generic_ascii_term(&candidate)
+                && !terms.iter().any(|t| t == &candidate)
+            {
+                terms.push(candidate);
+            }
+            current.clear();
+        }
+    }
+    if !current.is_empty() {
+        let candidate = current.trim_matches(['.', '-', '+', '_']).to_lowercase();
+        if candidate.len() >= 2
+            && !is_generic_ascii_term(&candidate)
+            && !terms.iter().any(|t| t == &candidate)
+        {
+            terms.push(candidate);
+        }
+    }
+    terms
+}
+
+fn is_generic_ascii_term(term: &str) -> bool {
+    matches!(
+        term,
+        "the"
+            | "and"
+            | "for"
+            | "with"
+            | "what"
+            | "how"
+            | "latest"
+            | "news"
+            | "search"
+            | "www"
+            | "http"
+            | "https"
+            | "com"
+            | "api"
+            | "new"
+    )
+}
+
+/// 补一路关键词查询：去掉时效词，并在英文/数字与中文之间加空格。
+fn keyword_variant(base: &str) -> String {
+    let stripped = strip_time_words(base);
+    let mut out = String::new();
+    let mut prev_ascii = false;
+    let mut prev_cjk = false;
+    for ch in stripped.chars() {
+        let ascii = ch.is_ascii_alphanumeric();
+        let cjk = is_cjk(ch);
+        if ((ascii && prev_cjk) || (cjk && prev_ascii))
+            && !out.chars().last().is_some_and(char::is_whitespace)
+        {
+            out.push(' ');
+        }
+        out.push(ch);
+        if !ch.is_whitespace() {
+            prev_ascii = ascii;
+            prev_cjk = cjk;
+        }
+    }
+    let normalized = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.eq_ignore_ascii_case(base.trim()) {
+        String::new()
+    } else {
+        normalized
+    }
+}
+
+/// 短追问（「skydive呢」「那它呢」）用最近一条用户消息的主题还原指代。
+fn resolve_follow_up(raw: &str, context: &[(bool, String)]) -> Option<String> {
+    let trimmed = trim_query_punct(raw);
+    if trimmed.is_empty() || trimmed.chars().count() > 24 {
+        return None;
+    }
+    let starts_follow = [
+        "那",
+        "还有",
+        "那么这个",
+        "那这个",
+        "那么",
+        "它",
+        "这个",
+        "那个",
+        "另外",
+    ]
+    .iter()
+    .any(|prefix| trimmed.starts_with(prefix));
+    let ends_follow = trimmed.ends_with('呢') || trimmed.ends_with('吗');
+    if !starts_follow && !ends_follow {
+        return None;
+    }
+    let previous = context
+        .iter()
+        .rev()
+        .find(|(user, text)| *user && !text.trim().is_empty())
+        .map(|(_, text)| text.as_str())?;
+    let anchor = prepare_query(previous);
+    let anchor = strip_time_words(if anchor.is_empty() { previous } else { &anchor });
+    if anchor.is_empty() {
+        return None;
+    }
+    let mut target = trimmed;
+    for suffix in ["呢", "吗"] {
+        if let Some(rest) = target.strip_suffix(suffix) {
+            target = trim_query_punct(rest);
+        }
+    }
+    for prefix in [
+        "那么这个",
+        "那这个",
+        "那",
+        "还有",
+        "那么",
+        "这个",
+        "那个",
+        "另外",
+        "它",
+    ] {
+        if let Some(rest) = target.strip_prefix(prefix) {
+            let rest = trim_query_punct(rest);
+            if !rest.is_empty() {
+                target = rest;
+            }
+            break;
+        }
+    }
+    let combined = if target.is_empty() || target.eq_ignore_ascii_case(&anchor) {
+        anchor
+    } else {
+        format!("{target} {anchor}")
+    };
+    Some(combined.chars().take(120).collect())
+}
+
+/// 用户是否明确要求联网搜索/查一下；否定说法（不用搜/别搜）不算。
+pub(crate) fn explicit_search_requested(raw: &str) -> bool {
+    let text = raw.trim().to_lowercase();
+    if text.is_empty() {
+        return false;
+    }
+    if [
+        "不用搜",
+        "不要搜",
+        "别搜",
+        "不需要搜",
+        "不用联网",
+        "不要联网",
+        "不需要联网",
+        "别联网",
+        "不用查",
+        "不要查",
+        "别查",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
+    {
+        return false;
+    }
+    [
+        "搜索",
+        "搜一下",
+        "搜一搜",
+        "搜下",
+        "查一下",
+        "查一查",
+        "查下",
+        "查询",
+        "联网",
+        "上网",
+        "网上找",
+        "网上查",
+        "帮我找",
+        "帮我搜",
+        "search",
+        "google",
+    ]
+    .iter()
+    .any(|word| text.contains(word))
+}
+
+/// 证据是否足够支撑直接回答；缺关键实体、无相关命中或时效证据陈旧时判为不足，进入深档补搜。
+pub(crate) fn evidence_is_sufficient(
+    queries: &[String],
+    hits: &[SearchHit],
+    freshness: SearchFreshness,
+) -> bool {
+    if hits.is_empty() {
+        return false;
+    }
+    let mut entities: Vec<String> = Vec::new();
+    for query in queries {
+        for term in ascii_terms(query) {
+            if term.len() >= 3
+                && term.chars().any(|c| c.is_ascii_alphabetic())
+                && !entities.iter().any(|existing| existing == &term)
+            {
+                entities.push(term);
+            }
+        }
+    }
+    let corpus = hits
+        .iter()
+        .map(|hit| format!("{} {}", hit.title, hit.snippet).to_lowercase())
+        .collect::<Vec<_>>();
+    if !entities.is_empty() {
+        for entity in &entities {
+            if !corpus.iter().any(|text| text.contains(entity)) {
+                return false;
+            }
+        }
+    } else {
+        let query_terms: Vec<String> = queries
+            .iter()
+            .flat_map(|query| relevance_tokens(query))
+            .collect();
+        if !query_terms.is_empty()
+            && !corpus
+                .iter()
+                .any(|text| query_terms.iter().any(|term| text.contains(term)))
+        {
+            return false;
+        }
+    }
+    if freshness.is_time_sensitive() {
+        let current = current_year_utc();
+        let fresh = hits.iter().any(|hit| {
+            published_year(&hit.published)
+                .map(|year| year >= current - 1)
+                .unwrap_or(false)
+                || hit.snippet.contains("小时前")
+                || hit.snippet.contains("天前")
+                || hit.snippet.contains("分钟前")
+                || hit.snippet.to_lowercase().contains("ago")
+                || hit.snippet.contains(&current.to_string())
+                || hit.title.contains(&current.to_string())
+        });
+        if !fresh {
+            return false;
+        }
+    }
+    true
+}
+
+fn published_year(published: &str) -> Option<i64> {
+    let bytes = published.as_bytes();
+    for start in 0..bytes.len().saturating_sub(3) {
+        let window = &published[start..start + 4];
+        if window.chars().all(|ch| ch.is_ascii_digit()) {
+            if let Ok(year) = window.parse::<i64>() {
+                if (1990..=2200).contains(&year) {
+                    return Some(year);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    authority
+        .split('@')
+        .next_back()
+        .unwrap_or(authority)
+        .split(':')
+        .next()
+        .unwrap_or(authority)
+        .to_lowercase()
+        .trim_start_matches("www.")
+        .to_string()
+}
+
+/// 官方/原始来源判定：查询实体出现在主机名（openai.com），或常见官方/文档/百科域名。
+fn is_official_or_primary(url: &str, queries: &[String]) -> bool {
+    let host = host_of(url);
+    if host.is_empty() {
+        return false;
+    }
+    let official_hosts = [
+        "openai.com",
+        "microsoft.com",
+        "apple.com",
+        "google.com",
+        "anthropic.com",
+        "github.com",
+        "mozilla.org",
+        "rust-lang.org",
+        "python.org",
+        "wikipedia.org",
+        "gov",
+        "edu",
+    ];
+    if official_hosts
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+    {
+        return true;
+    }
+    for query in queries {
+        for term in ascii_terms(query) {
+            if term.len() >= 4 && (host.contains(&term) || host.replace('-', "").contains(&term)) {
+                return true;
+            }
+        }
+    }
+    host.starts_with("docs.") || host.starts_with("developer.") || host.starts_with("blog.")
+}
+
+/// 合并多路命中：按 canonical URL 去重并合并多通道共识；按标题/摘要查询词（含中文 bigram）、
+/// 官方来源、多通道共识、时效日期综合打分，候选池最多 10 条，稳定排序取前 limit（≤8）条。
 pub(crate) fn merge_and_rank(
     queries: &[String],
     batches: &[Vec<SearchHit>],
     limit: usize,
+    freshness: SearchFreshness,
 ) -> Vec<SearchHit> {
     let mut unique_tokens = std::collections::HashSet::new();
     let tokens: Vec<String> = queries
         .iter()
-        .flat_map(|query| query_tokens(query))
+        .flat_map(|query| relevance_tokens(query))
         .map(|token| token.to_lowercase())
-        .filter(|token| unique_tokens.insert(token.clone()))
+        .filter(|token| token.chars().count() >= 2 && unique_tokens.insert(token.clone()))
         .collect();
-    let mut seen = std::collections::HashSet::new();
-    let mut scored: Vec<(usize, SearchHit)> = Vec::new();
+    let current_year = current_year_utc();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut merged: Vec<SearchHit> = Vec::new();
     for hit in batches.iter().flatten() {
         let canonical = match canonical_url(&hit.url) {
             Some(canonical) => canonical,
             None => continue,
         };
-        if !seen.insert(canonical) {
+        if let Some(index) = seen.get(&canonical).copied() {
+            let existing = &mut merged[index];
+            if existing.published.is_empty() && !hit.published.is_empty() {
+                existing.published = hit.published.clone();
+            }
+            if existing.snippet.chars().count() < hit.snippet.chars().count() {
+                existing.snippet = hit.snippet.clone();
+            }
+            if existing.title.chars().count() < hit.title.chars().count() {
+                existing.title = hit.title.clone();
+            }
+            for channel in &hit.channels {
+                if !existing.channels.iter().any(|item| item == channel) {
+                    existing.channels.push(channel.clone());
+                }
+            }
             continue;
         }
+        seen.insert(canonical, merged.len());
+        let mut clone = hit.clone();
+        for channel in &hit.channels {
+            if !clone.channels.iter().any(|item| item == channel) {
+                clone.channels.push(channel.clone());
+            }
+        }
+        merged.push(clone);
+    }
+    let mut scored: Vec<(usize, SearchHit)> = Vec::new();
+    for hit in merged {
         let title = hit.title.to_lowercase();
         let snippet = hit.snippet.to_lowercase();
-        let score = tokens.iter().fold(0usize, |score, token| {
+        let mut score = tokens.iter().fold(0usize, |score, token| {
             score
                 + if title.contains(token) {
-                    3
+                    4
                 } else if snippet.contains(token) {
-                    1
+                    2
                 } else {
                     0
                 }
         });
-        scored.push((score, hit.clone()));
+        if is_official_or_primary(&hit.url, queries) {
+            score += 4;
+        }
+        let channel_count = hit.channels.len();
+        if channel_count >= 2 {
+            score += 4 * (channel_count - 1).min(3);
+        }
+        if freshness.is_time_sensitive() {
+            match published_year(&hit.published) {
+                Some(year) if year >= current_year => score += 6,
+                Some(year) if year == current_year - 1 => score += 2,
+                Some(_) => score = score.saturating_sub(4),
+                None => {
+                    if snippet.contains("小时前")
+                        || snippet.contains("天前")
+                        || snippet.contains(&current_year.to_string())
+                        || snippet.to_lowercase().contains("ago")
+                    {
+                        score += 4;
+                    } else {
+                        score = score.saturating_sub(1);
+                    }
+                }
+            }
+        }
+        scored.push((score, hit));
     }
     scored.sort_by_key(|a| std::cmp::Reverse(a.0));
     scored
         .into_iter()
+        .take(MAX_CANDIDATES)
         .take(limit.min(MAX_HITS))
         .map(|(_, hit)| hit)
         .collect()
@@ -841,6 +1780,15 @@ fn strip_suffix_keep<'a>(text: &'a str, suffixes: &[&str]) -> Option<&'a str> {
 }
 
 const QUERY_PREFIXES: &[&str] = &[
+    "帮我去网上找一下",
+    "帮我去网上查一下",
+    "帮我去网上搜一下",
+    "去网上找一下",
+    "去网上查一下",
+    "去网上搜一下",
+    "上网找一下",
+    "网上找一下",
+    "联网查一下",
     "能不能帮我",
     "可不可以帮我",
     "请你帮我",
@@ -1117,12 +2065,16 @@ fn is_search_meta_clause(clause: &str) -> bool {
         && CAPABILITY.iter().any(|word| normalized.contains(word))
 }
 
-fn bing_url(query: &str, rss: bool) -> Result<HttpUrl, SearchError> {
+fn bing_url(query: &str, rss: bool, freshness: SearchFreshness) -> Result<HttpUrl, SearchError> {
     let encoded = percent_encode(query);
+    let filter = freshness
+        .bing_filter()
+        .map(|filter| format!("&filters={filter}"))
+        .unwrap_or_default();
     let path = if rss {
-        format!("/search?q={encoded}&format=rss&mkt=zh-CN")
+        format!("/search?q={encoded}&format=rss&mkt=zh-CN{filter}")
     } else {
-        format!("/search?q={encoded}&mkt=zh-CN")
+        format!("/search?q={encoded}&mkt=zh-CN{filter}")
     };
     let mut url = parse_http_url(&format!("https://{BING_HOST}{path}"))
         .map_err(|_| SearchError::new(SearchErrorKind::InvalidResponse, "bad url"))?;
@@ -1351,7 +2303,28 @@ fn build_hit(title: &str, url: &str, snippet: &str) -> Option<SearchHit> {
         title,
         url: url.to_string(),
         snippet: clamp_chars(snippet, MAX_SNIPPET_CHARS),
+        published: String::new(),
+        channels: Vec::new(),
     })
+}
+
+fn published_from_json(item: &serde_json::Value) -> String {
+    for key in [
+        "published_date",
+        "publishedDate",
+        "published",
+        "publish_date",
+        "date",
+        "created_at",
+    ] {
+        if let Some(value) = item.get(key).and_then(|value| value.as_str()) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return clamp_chars(trimmed, 64);
+            }
+        }
+    }
+    String::new()
 }
 
 fn collect_json_hits(
@@ -1367,7 +2340,8 @@ fn collect_json_hits(
             .find(|text| !text.trim().is_empty())
             .unwrap_or("");
         if let Some(hit) = build_hit(json_str(item, "title"), json_str(item, "url"), snippet) {
-            hits.push(hit);
+            let published = published_from_json(item);
+            hits.push(SearchHit { published, ..hit });
             if hits.len() >= limit {
                 break;
             }
@@ -1514,11 +2488,12 @@ pub(crate) fn parse_exa_response(body: &[u8], limit: usize) -> Result<Vec<Search
     }
     let combined = texts.join("\n");
     let mut hits = Vec::new();
-    let mut current: Option<(String, String, Vec<String>, bool)> = None;
-    let flush = |state: Option<(String, String, Vec<String>, bool)>, hits: &mut Vec<SearchHit>| {
-        if let Some((title, url, lines, _)) = state {
+    let mut current: Option<(String, String, Vec<String>, bool, String)> = None;
+    let flush = |state: Option<(String, String, Vec<String>, bool, String)>,
+                 hits: &mut Vec<SearchHit>| {
+        if let Some((title, url, lines, _, published)) = state {
             if let Some(hit) = build_hit(&title, &url, &lines.join("\n")) {
-                hits.push(hit);
+                hits.push(SearchHit { published, ..hit });
             }
         }
     };
@@ -1529,12 +2504,24 @@ pub(crate) fn parse_exa_response(body: &[u8], limit: usize) -> Result<Vec<Search
             if hits.len() >= limit {
                 break;
             }
-            current = Some((title.trim().to_string(), String::new(), Vec::new(), false));
+            current = Some((
+                title.trim().to_string(),
+                String::new(),
+                Vec::new(),
+                false,
+                String::new(),
+            ));
             continue;
         }
-        let Some((_, url, snippet, in_highlights)) = current.as_mut() else {
+        let Some((_, url, snippet, in_highlights, published)) = current.as_mut() else {
             continue;
         };
+        if let Some(value) = line.strip_prefix("Published:") {
+            if published.is_empty() {
+                *published = clamp_chars(value, 64);
+            }
+            continue;
+        }
         if let Some(value) = line.strip_prefix("URL:") {
             if url.is_empty() {
                 *url = value.trim().to_string();
@@ -1574,6 +2561,10 @@ pub(crate) fn parse_bing_rss(body: &[u8], limit: usize) -> Result<Vec<SearchHit>
         let snippet = decode_entities(&strip_tags(
             extract_tag(&item, "description").unwrap_or_default(),
         ));
+        let published = clamp_chars(
+            &decode_entities(extract_tag(&item, "pubDate").unwrap_or_default()),
+            64,
+        );
         if !is_http_url(&url) {
             continue;
         }
@@ -1581,6 +2572,8 @@ pub(crate) fn parse_bing_rss(body: &[u8], limit: usize) -> Result<Vec<SearchHit>
             title: clamp_chars(&title, MAX_TITLE_CHARS),
             url,
             snippet: clamp_chars(&snippet, MAX_SNIPPET_CHARS),
+            published,
+            channels: Vec::new(),
         });
         if hits.len() >= limit {
             break;
@@ -1623,6 +2616,8 @@ pub(crate) fn parse_bing_html(body: &[u8], limit: usize) -> Result<Vec<SearchHit
             title: clamp_chars(&title, MAX_TITLE_CHARS),
             url,
             snippet: clamp_chars(&snippet, MAX_SNIPPET_CHARS),
+            published: String::new(),
+            channels: Vec::new(),
         });
         if hits.len() >= limit {
             break;
@@ -1677,7 +2672,7 @@ pub(crate) fn is_low_relevance(query: &str, hits: &[SearchHit]) -> bool {
 /// 按 provider 选择相关性守卫：Bing 保持严格规则，新通道只在全部 token 都零命中时判低相关。
 fn is_low_relevance_for(provider: &str, query: &str, hits: &[SearchHit]) -> bool {
     if provider.starts_with("bing-") {
-        is_low_relevance(query, hits)
+        is_low_relevance(query, hits) || !has_query_overlap(query, hits)
     } else {
         !has_query_overlap(query, hits)
     }
@@ -1688,13 +2683,37 @@ fn has_query_overlap(query: &str, hits: &[SearchHit]) -> bool {
     if tokens.is_empty() {
         return true;
     }
-    hits.iter().any(|hit| {
-        let title = hit.title.to_lowercase();
-        let snippet = hit.snippet.to_lowercase();
-        tokens
-            .iter()
-            .any(|token| title.contains(token.as_str()) || snippet.contains(token.as_str()))
-    })
+    // 关联度不足不得仅凭单个 token 命中放行：多 token 查询至少要命中两个不同 token
+    // （中文 bigram、英文实体都算），避免「skydive 只命中跳伞页」这类误放行。
+    // 只把两个以上「独立词/英文实体」视为多词查询；中文长句由 bigram 兜底，
+    // 不能因为 bigram 数量多就要求英文/中文结果同时命中多个片段。
+    let mut strong: Vec<String> = Vec::new();
+    for term in query_tokens(query) {
+        // 只把纯非中文的独立词算作强词；中英混排整句交给 ascii_terms 提取英文实体，
+        // 否则「OpenAI最近新出的…」会被误当成两个强词。
+        if term.chars().all(|c| !is_cjk(c)) && term.chars().any(|c| c.is_ascii_alphabetic()) {
+            let lower = term.to_lowercase();
+            if !strong.contains(&lower) {
+                strong.push(lower);
+            }
+        }
+    }
+    for term in ascii_terms(query) {
+        let specific = term.len() >= 3 && term.chars().any(|c| c.is_ascii_alphabetic());
+        if specific && !strong.iter().any(|existing| existing == &term) {
+            strong.push(term);
+        }
+    }
+    let required = if strong.len() >= 2 { 2 } else { 1 };
+    let corpus = hits
+        .iter()
+        .map(|hit| format!("{} {}", hit.title, hit.snippet).to_lowercase())
+        .collect::<Vec<_>>();
+    let matched = tokens
+        .iter()
+        .filter(|token| corpus.iter().any(|text| text.contains(token.as_str())))
+        .count();
+    matched >= required
 }
 
 /// 相关性 token：保留空白切分的词，并为中文长句补充相邻二字片段（避免整句匹配过严）。
@@ -1704,6 +2723,11 @@ fn relevance_tokens(query: &str) -> Vec<String> {
         let lower = token.to_lowercase();
         if !tokens.contains(&lower) {
             tokens.push(lower);
+        }
+    }
+    for term in ascii_terms(query) {
+        if !tokens.contains(&term) {
+            tokens.push(term);
         }
     }
     for segment in query.split(|c: char| c.is_whitespace() || is_query_punctuation(c)) {
@@ -1770,6 +2794,20 @@ pub(crate) fn build_injection_block(hits: &[SearchHit]) -> String {
         let number = index + 1;
         block.push_str(&format!("[{number}] {}\n", hit.title));
         block.push_str(&format!("URL: {}\n", hit.url));
+        let host = host_of(&hit.url);
+        let mut meta: Vec<String> = Vec::new();
+        if !host.is_empty() {
+            meta.push(format!("站点: {host}"));
+        }
+        if !hit.published.is_empty() {
+            meta.push(format!("日期: {}", hit.published));
+        }
+        if !hit.channels.is_empty() {
+            meta.push(format!("来源通道: {}", hit.channels.join("/")));
+        }
+        if !meta.is_empty() {
+            block.push_str(&format!("{}\n", meta.join(" | ")));
+        }
         if !hit.snippet.is_empty() {
             block.push_str(&format!("摘要: {}\n", hit.snippet));
         }
@@ -2050,6 +3088,8 @@ mod tests {
             title: "exit code 0xE0000008".into(),
             url: "https://example.com/a".into(),
             snippet: "exit 词典页".into(),
+            published: String::new(),
+            channels: Vec::new(),
         }];
         // 多 token 查询但只有首 token 命中 → 降级。
         assert!(is_low_relevance("rust 语言 教程", &degraded));
@@ -2059,6 +3099,8 @@ mod tests {
             title: "Rust 语言教程".into(),
             url: "https://example.com/b".into(),
             snippet: "Rust 语言入门".into(),
+            published: String::new(),
+            channels: Vec::new(),
         }];
         assert!(!is_low_relevance("rust 语言 教程", &relevant));
         // 单 token 查询无法区分，直接放行。
@@ -2083,11 +3125,15 @@ mod tests {
                 title: "标题一".into(),
                 url: "https://example.com/1".into(),
                 snippet: "摘要一".into(),
+                published: String::new(),
+                channels: Vec::new(),
             },
             SearchHit {
                 title: "标题二".into(),
                 url: "https://example.com/2".into(),
                 snippet: String::new(),
+                published: String::new(),
+                channels: Vec::new(),
             },
         ];
         let block = build_injection_block(&hits);
@@ -2187,13 +3233,13 @@ mod tests {
 
     #[test]
     fn builds_expected_bing_urls() {
-        let rss = bing_url("rust language", true).unwrap();
+        let rss = bing_url("rust language", true, SearchFreshness::Any).unwrap();
         assert_eq!(rss.host, BING_HOST);
         assert!(rss.secure);
         assert!(rss.path.contains("format=rss"));
         assert!(rss.path.contains("mkt=zh-CN"));
         assert!(rss.path.contains("q=rust+language"));
-        let html = bing_url("rust", false).unwrap();
+        let html = bing_url("rust", false, SearchFreshness::Any).unwrap();
         assert!(!html.path.contains("format=rss"));
     }
 
@@ -2203,6 +3249,8 @@ mod tests {
             title: "私密标题内容".into(),
             url: "https://example.com/x".into(),
             snippet: "私密摘要内容".into(),
+            published: String::new(),
+            channels: Vec::new(),
         };
         let text = format!("{hit:?}");
         assert!(!text.contains("私密标题内容"));
@@ -2235,6 +3283,8 @@ mod tests {
             title: "标题".into(),
             url: "https://example.com/1".into(),
             snippet: "摘要".into(),
+            published: String::new(),
+            channels: Vec::new(),
         }];
         let block = build_injection_block(&hits);
         assert!(block.contains("正文"));
@@ -2309,11 +3359,15 @@ mod tests {
                 title: "无关".into(),
                 url: "https://example.com/snippet".into(),
                 snippet: "rust 内存".into(),
+                published: String::new(),
+                channels: Vec::new(),
             },
             SearchHit {
                 title: "Rust 内存".into(),
                 url: "https://example.com/title".into(),
                 snippet: "其他".into(),
+                published: String::new(),
+                channels: Vec::new(),
             },
         ];
         let second = vec![
@@ -2321,14 +3375,18 @@ mod tests {
                 title: "重复".into(),
                 url: "https://WWW.Example.com/title/?utm_source=x".into(),
                 snippet: "rust 内存".into(),
+                published: String::new(),
+                channels: Vec::new(),
             },
             SearchHit {
                 title: "rust 内存 教程".into(),
                 url: "https://example.com/both".into(),
                 snippet: "rust 内存".into(),
+                published: String::new(),
+                channels: Vec::new(),
             },
         ];
-        let merged = merge_and_rank(&queries, &[first, second], 5);
+        let merged = merge_and_rank(&queries, &[first, second], 5, SearchFreshness::Any);
         assert_eq!(merged.len(), 3);
         assert_eq!(merged[0].url, "https://example.com/title");
         assert_eq!(merged[1].url, "https://example.com/both");
@@ -2341,19 +3399,26 @@ mod tests {
                     title: "a".into(),
                     url: "https://example.com/a".into(),
                     snippet: "".into(),
+                    published: String::new(),
+                    channels: Vec::new(),
                 },
                 SearchHit {
                     title: "b".into(),
                     url: "https://example.com/b".into(),
                     snippet: "".into(),
+                    published: String::new(),
+                    channels: Vec::new(),
                 },
                 SearchHit {
                     title: "c".into(),
                     url: "https://example.com/c".into(),
                     snippet: "".into(),
+                    published: String::new(),
+                    channels: Vec::new(),
                 },
             ]],
             2,
+            SearchFreshness::Any,
         );
         assert_eq!(limited.len(), 2);
         assert_eq!(limited[0].url, "https://example.com/a");
@@ -2521,6 +3586,8 @@ mod tests {
             title: "2026 大模型排行榜".into(),
             url: "https://example.com/rank".into(),
             snippet: "模型排名盘点".into(),
+            published: String::new(),
+            channels: Vec::new(),
         }];
         assert!(!is_low_relevance_for(
             "keenable",
@@ -2533,6 +3600,8 @@ mod tests {
             title: "天气预报".into(),
             url: "https://example.com/weather".into(),
             snippet: "明日晴".into(),
+            published: String::new(),
+            channels: Vec::new(),
         }];
         assert!(is_low_relevance_for(
             "keenable",
@@ -2544,12 +3613,199 @@ mod tests {
             title: "rust only".into(),
             url: "https://example.com/rust".into(),
             snippet: String::new(),
+            published: String::new(),
+            channels: Vec::new(),
         }];
         assert!(is_low_relevance_for(
             "bing-rss",
             "rust 语言 教程",
             &bing_like
         ));
+    }
+
+    #[test]
+    fn query_plan_keeps_raw_and_model_queries_and_resolves_follow_up() {
+        let raw = "帮我去网上找一下，OpenAI最近新出的电脑控制工具是什么";
+        let plan = build_query_plan(raw, &[], &[], None);
+        assert_eq!(plan.queries[0], "OpenAI最近新出的电脑控制工具");
+        assert_eq!(plan.freshness, SearchFreshness::Month);
+        assert!(plan.queries.len() <= MAX_PLAN_QUERIES);
+
+        let with_model = build_query_plan(raw, &["Skydive OpenAI".into()], &[], None);
+        assert!(with_model.queries.iter().any(|q| q == "Skydive OpenAI"));
+
+        let context = vec![(true, raw.to_string())];
+        let follow_up = build_query_plan("skydive呢", &["Skydive OpenAI".into()], &context, None);
+        assert!(follow_up.queries[0].to_lowercase().contains("skydive"));
+        assert!(follow_up.queries[0].contains("OpenAI"));
+        assert!(!follow_up.queries[0].contains('呢'));
+        assert!(follow_up.queries.iter().any(|q| q == "Skydive OpenAI"));
+        assert!(follow_up.queries.len() <= MAX_PLAN_QUERIES);
+    }
+
+    #[test]
+    fn explicit_search_request_is_negation_aware() {
+        assert!(explicit_search_requested("帮我搜一下 Skydive"));
+        assert!(explicit_search_requested("去网上查一下 OpenAI 新工具"));
+        assert!(!explicit_search_requested("不用联网搜索，直接回答"));
+        assert!(!explicit_search_requested("别查了，就按已有知识说"));
+        assert!(!explicit_search_requested("今天天气不错"));
+    }
+
+    #[test]
+    fn evidence_requires_entities_and_freshness() {
+        let current = current_year_utc();
+        let queries = vec!["Skydive OpenAI".to_string()];
+        let fresh = SearchHit {
+            title: "OpenAI 发布 Skydive 电脑控制工具".into(),
+            snippet: "Skydive 是 OpenAI 的新工具".into(),
+            published: format!("{current}-12-01"),
+            ..Default::default()
+        };
+        assert!(evidence_is_sufficient(
+            &queries,
+            std::slice::from_ref(&fresh),
+            SearchFreshness::Any
+        ));
+        assert!(evidence_is_sufficient(
+            &queries,
+            std::slice::from_ref(&fresh),
+            SearchFreshness::Month
+        ));
+        assert!(evidence_is_sufficient(
+            &["Skydive OpenAI 2026".to_string()],
+            std::slice::from_ref(&fresh),
+            SearchFreshness::Any
+        ));
+        let stale = SearchHit {
+            published: "2019-01-01".into(),
+            ..fresh.clone()
+        };
+        assert!(evidence_is_sufficient(
+            &queries,
+            std::slice::from_ref(&stale),
+            SearchFreshness::Any
+        ));
+        assert!(!evidence_is_sufficient(
+            &queries,
+            &[stale],
+            SearchFreshness::Month
+        ));
+        let missing_entity = SearchHit {
+            title: "Skydive 跳伞运动".into(),
+            snippet: "从飞机上跳伞".into(),
+            ..Default::default()
+        };
+        assert!(!evidence_is_sufficient(
+            &queries,
+            &[missing_entity],
+            SearchFreshness::Any
+        ));
+    }
+
+    #[test]
+    fn guard_requires_both_english_entities_but_allows_mixed_question() {
+        let skydive_page = vec![SearchHit {
+            title: "What is skydiving".into(),
+            snippet: "Skydive from a plane".into(),
+            ..Default::default()
+        }];
+        assert!(is_low_relevance_for(
+            "keenable",
+            "Skydive OpenAI",
+            &skydive_page
+        ));
+        let openai_page = vec![SearchHit {
+            title: "OpenAI computer use tool".into(),
+            snippet: "OpenAI releases new computer control tool".into(),
+            ..Default::default()
+        }];
+        assert!(!is_low_relevance_for(
+            "keenable",
+            "OpenAI最近新出的电脑控制工具是什么",
+            &openai_page
+        ));
+    }
+
+    #[test]
+    fn merge_and_rank_prefers_recent_when_scores_tie() {
+        let current = current_year_utc();
+        let old = SearchHit {
+            title: "OpenAI Skydive".into(),
+            url: "https://example.com/old".into(),
+            published: "2020-01-01".into(),
+            ..Default::default()
+        };
+        let new = SearchHit {
+            title: "OpenAI Skydive".into(),
+            url: "https://example.com/new".into(),
+            published: format!("{current}-12-01"),
+            ..Default::default()
+        };
+        let merged = merge_and_rank(
+            &["OpenAI Skydive".into()],
+            &[vec![old, new]],
+            5,
+            SearchFreshness::Month,
+        );
+        assert_eq!(merged[0].url, "https://example.com/new");
+    }
+
+    #[test]
+    fn query_cache_separates_freshness_and_skips_empty_results() {
+        let _guard = CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let key = format!("cache-test-{}", std::process::id());
+        assert!(cache_get(&key, SearchFreshness::Any).is_none());
+        let hit = SearchHit {
+            title: "缓存".into(),
+            url: "https://example.com/cache".into(),
+            ..Default::default()
+        };
+        cache_put(&key, SearchFreshness::Any, &[hit]);
+        assert_eq!(cache_get(&key, SearchFreshness::Any).unwrap().len(), 1);
+        assert!(cache_get(&key, SearchFreshness::Week).is_none());
+        cache_put(&key, SearchFreshness::Week, &[]);
+        assert!(cache_get(&key, SearchFreshness::Week).is_none());
+    }
+
+    static CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn query_cache_expires_ttl_and_evicts_least_recent() {
+        let _guard = CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let prefix = format!("lru-test-{}-", std::process::id());
+        let hit = SearchHit {
+            title: "缓存".into(),
+            url: "https://example.com/cache".into(),
+            ..Default::default()
+        };
+        for index in 0..=CACHE_CAPACITY {
+            cache_put(
+                &format!("{prefix}{index}"),
+                SearchFreshness::Any,
+                std::slice::from_ref(&hit),
+            );
+        }
+        assert!(cache_get(&format!("{prefix}0"), SearchFreshness::Any).is_none());
+        assert!(cache_get(&format!("{prefix}{CACHE_CAPACITY}"), SearchFreshness::Any).is_some());
+
+        let expired = format!("{prefix}ttl");
+        cache_put(&expired, SearchFreshness::Any, &[hit]);
+        let cache = QUERY_CACHE.get().expect("cache initialized");
+        {
+            let mut guard = cache.lock().unwrap();
+            let entry = guard
+                .entries
+                .iter_mut()
+                .find(|(key, _, _)| key == &cache_key(&expired, SearchFreshness::Any))
+                .expect("inserted entry");
+            entry.1 = Instant::now() - CACHE_TTL - Duration::from_secs(1);
+        }
+        assert!(cache_get(&expired, SearchFreshness::Any).is_none());
     }
 
     struct MockProvider {
@@ -2568,6 +3824,7 @@ mod tests {
             &self,
             _query: &str,
             _limit: usize,
+            _freshness: SearchFreshness,
             _cancel: &AtomicBool,
             _deadline: Instant,
         ) -> Result<Vec<SearchHit>, SearchError> {
@@ -2587,6 +3844,8 @@ mod tests {
             title: title.into(),
             url: url.into(),
             snippet: snippet.into(),
+            published: String::new(),
+            channels: Vec::new(),
         }
     }
 
@@ -2680,6 +3939,79 @@ mod tests {
     }
 
     #[test]
+    fn fetch_query_returns_at_deadline_and_keeps_finished_slots() {
+        let fast: &'static SyncProvider = Box::leak(Box::new(MockProvider {
+            id: "mock-fast",
+            calls: Arc::new(AtomicUsize::new(0)),
+            outcome: Ok(vec![mock_hit(
+                "OpenAI Skydive",
+                "https://example.com/skydive",
+                "OpenAI 电脑控制工具",
+            )]),
+            delay_ms: 0,
+        }));
+        let slow: &'static SyncProvider = Box::leak(Box::new(MockProvider {
+            id: "mock-slow",
+            calls: Arc::new(AtomicUsize::new(0)),
+            outcome: Ok(vec![mock_hit(
+                "OpenAI Skydive slow",
+                "https://example.com/slow",
+                "OpenAI 电脑控制工具",
+            )]),
+            delay_ms: 400,
+        }));
+        let slots = vec![vec![fast], vec![slow]];
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let hits = fetch_query_with_slots(
+            "OpenAI Skydive",
+            SearchFreshness::Any,
+            &cancel,
+            Instant::now() + Duration::from_millis(80),
+            &slots,
+        )
+        .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "waiting for slow slot: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn fetch_query_reports_budget_exhaustion_without_waiting() {
+        let slow: &'static SyncProvider = Box::leak(Box::new(MockProvider {
+            id: "mock-slow",
+            calls: Arc::new(AtomicUsize::new(0)),
+            outcome: Ok(vec![mock_hit(
+                "OpenAI Skydive",
+                "https://example.com/skydive",
+                "OpenAI 电脑控制工具",
+            )]),
+            delay_ms: 400,
+        }));
+        let slots = vec![vec![slow]];
+        let cancel = AtomicBool::new(false);
+        let started = Instant::now();
+        let error = fetch_query_with_slots(
+            "OpenAI Skydive",
+            SearchFreshness::Any,
+            &cancel,
+            Instant::now() + Duration::from_millis(80),
+            &slots,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, SearchErrorKind::Transient);
+        assert_eq!(error.reason, "budget exhausted");
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "waiting for slow slot: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
     fn provider_ids_are_deduped_ordered_and_clamped() {
         let mut ids = Vec::new();
         append_provider_ids(&mut ids, "keenable");
@@ -2760,6 +4092,82 @@ mod tests {
                         error.kind, error.reason
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual real-network Skydive regression probe"]
+    fn live_skydive_regression_manual() {
+        type LiveCase<'a> = (&'a str, Vec<String>, Vec<(bool, String)>);
+        let first = "帮我去网上找一下，OpenAI最近新出的电脑控制工具是什么";
+        let cases: Vec<LiveCase<'_>> = vec![
+            ("Skydive OpenAI", Vec::new(), Vec::new()),
+            ("OpenAI 电脑控制工具 Skydive", Vec::new(), Vec::new()),
+            ("帮我查一下 Skydive", Vec::new(), Vec::new()),
+            (first, Vec::new(), Vec::new()),
+            (first, vec!["Skydive OpenAI".to_string()], Vec::new()),
+            (
+                "skydive呢",
+                vec!["Skydive OpenAI".to_string()],
+                vec![
+                    (true, first.to_string()),
+                    (
+                        false,
+                        "OpenAI 发布电脑控制工具 Skydive，可以操作电脑。".to_string(),
+                    ),
+                ],
+            ),
+            (
+                "OpenAI 最近新出的电脑控制工具是什么",
+                Vec::new(),
+                Vec::new(),
+            ),
+        ];
+        for (raw, model_queries, context) in cases {
+            let plan = build_query_plan(raw, &model_queries, &context, None);
+            let cancel = AtomicBool::new(false);
+            let started = Instant::now();
+            match search_queries_within(
+                &plan.queries,
+                plan.freshness,
+                &cancel,
+                Instant::now() + SEARCH_BUDGET,
+            ) {
+                Ok(outcome) => {
+                    let sufficient =
+                        evidence_is_sufficient(&plan.queries, &outcome.hits, plan.freshness);
+                    let entity_hit = outcome.hits.iter().any(|hit| {
+                        format!("{} {}", hit.title, hit.snippet)
+                            .to_lowercase()
+                            .contains("skydive")
+                    });
+                    let official_hit = outcome.hits.iter().any(|hit| {
+                        is_official_or_primary(&hit.url, &plan.queries)
+                            || host_of(&hit.url).contains("openai.com")
+                    });
+                    println!(
+                        "RAW={raw} FRESH={:?} QUERIES={:?} PROVIDER={} HITS={} MS={} SUFFICIENT={sufficient} ENTITY={entity_hit} OFFICIAL={official_hit}",
+                        plan.freshness,
+                        plan.queries,
+                        outcome.provider,
+                        outcome.hits.len(),
+                        started.elapsed().as_millis()
+                    );
+                    for (index, hit) in outcome.hits.iter().enumerate().take(5) {
+                        println!(
+                            "  {} {} | {} | {}",
+                            index + 1,
+                            hit.title,
+                            hit.published,
+                            hit.channels.join("/")
+                        );
+                    }
+                }
+                Err(error) => println!(
+                    "RAW={raw} FRESH={:?} QUERIES={:?} ERR={:?} REASON={}",
+                    plan.freshness, plan.queries, error.kind, error.reason
+                ),
             }
         }
     }
