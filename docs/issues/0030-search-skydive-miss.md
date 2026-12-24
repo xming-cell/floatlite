@@ -19,7 +19,21 @@
 
 ## 当前处理
 
-未开始；已按用户要求建档。012 已把免 key 通道改为 Keenable 优先并清洗任务词，但显然仍未覆盖这类新兴专有名词；需要先补到可复现的查询与日志，再决定是检索词、通道覆盖、排序/过滤还是换词重试的问题。
+2026-12-24 晚补到复现证据与初步定位（尚未修复，切片待定）：
+
+- 复现（本机会话 `1a2a62d73d525d80.json`，2026-12-24 11:52；日志同时段）：
+  - 用户问「帮我去网上找一下，OpenAI最近新出的电脑控制工具是什么」：`search: plan ok retry=false queries=3`，随后 Keenable 连续 3 次 `hits=5 status=ok`；最终 sources 全为泛化的 `Computer use | OpenAI API` / `Operator` / `Computer Use | ChatGPT Learn`，回答未提 Skydive。
+  - 用户追问「skydive呢」（8 字）：`search: plan ok retry=false queries=0`（规划未产出，回退本地清洗），Keenable `hits=5 status=ok`；sources 为 `Skydiving | History...`、`Your First Skydive | USPA` 等跳伞运动页，回答成跳伞。
+- 通道实测（2026-12-24 21:30 主机同端点，未走应用）：
+  - Keenable 对原始中文问句 `OpenAI最近新出的电脑控制工具` 与 `OpenAI 电脑控制工具` 均以 `认识 Skydive` 为首条；对裸词 `skydive` 返回跳伞运动。
+  - `Skydive OpenAI` 在 Keenable / Firecrawl / Bing RSS 均命中 Skydive 相关页（OpenAI 官网 `Meet Skydive`、`OpenAI 刚发布的 Skydive 是什么` 等）；Exa 本轮提示匿名限流，Tavily keyless 429。
+  - 说明：名称写对时免 key 通道已能命中；失败主要发生在**检索词形成与判定**，不是通道完全没收录。
+- 初步定位（待修复切片验证）：
+  1. `plan_search_queries` 产出的 3 条查询替换了原始问句，规划模型（同聊天模型、`temperature:0`、`max_tokens:120`，知识截止早于新工具）不知道新专有名词 Skydive，只能改写成泛化的 OpenAI computer use 查询，结果全是旧文档；原始问句本可命中却未被搜索。
+  2. 追问「skydive呢」规划失败（`queries=0`）后回退 `prepare_query`，只保留当前短消息、丢掉上文「OpenAI 电脑控制工具」上下文，于是搜成跳伞。
+  3. 相关性守卫对新通道只要求任意 token / bigram 命中（`has_query_overlap`），跳伞页含 `skydive` 即视为相关；`search_within` 取首个通过守卫的通道即停，不会换通道或换词；`search_with_retry` 只在 LowRelevance/InvalidResponse 时重试。
+  4. 单轮检索：只看标题 + 600 字摘要，不读正文、不根据已命中内容生成第二轮查询，也不对「最近/最新」做时间过滤；`merge_and_rank` 的中文打分按空白切词、无 bigram，长中文查询几乎不加分，排序主要保留 provider 顺序。
+- 下一步候选方案（待用户选）：A. 小切片修查询形成/上下文/相关性（原始问句保留为一路查询、追问带上下文、主实体或上下文词命中才通过、时效词加时间过滤）；B. 多通道并行/合并 + 抓正文；C. 迭代式检索（读正文→据新实体换词再搜，可与 013 工具化合并）。优先建议 A 并用本 issue 的固定查询集验收。
 
 ## 验收 / 关闭条件
 
