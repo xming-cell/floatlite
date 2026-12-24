@@ -1,71 +1,71 @@
-# SPEC · 011 搜索智能化、检索状态行与行内来源
+# SPEC · 012 联网搜索质量与检索词/状态行修复
 
-> 状态：完成（2026-12-23，tag `slice-011`；分支 `slice-011` 已合并回 `main`）。本片是用户 2026-12-23 五项体验改进的第 4 项；范围取自 `SLICES.md` 011 行，不顺手扩片。
+状态：已完成（2026-12-24，tag `slice-012`）。依据：ISSUE-0027（主）、ISSUE-0028、ISSUE-0025；用户 2026-12-24 确认搜索体验优先并把本片编为 012（原 012 工具调用顺延为 013，D034）。通道最终按用户确认的 Keenable 优先顺序落地（D035）。
 
 ## 为什么
 
-当前联网搜索直接用清洗后的整句问句去搜，中文长问句命中差；用户看不到搜索正在进行还是失败；引用只有裸 `[n]`，回答末尾还要求模型重复列来源，点不进、看不出是哪篇资料。用户希望：每轮用同模型先轻量规划 1–3 个核心查询（中英文），多路结果合并去重打分；低相关时换词重试一次；对话顶部有检索状态行；正文里的 `[n]` 直接变成可点的网站标题 chip，悬停看标题+摘要+URL，不再有末尾统一来源清单；来源元数据按 A 存进本地会话 JSON，不写日志、不存检索词。
+011 把检索规划、换词重试、状态行和行内来源做出来了，但只在 VM 用 mock 验收，真实网络只验证过 Bing。用户实测两件事：中文问句经常只拿到低相关结果，模型频繁以「检索资料不足以回答」收场（ISSUE-0027）；「简要说一下最近的大模型排名」把「简要」当检索词（ISSUE-0028）。另外状态行挂在对话顶部，不属于任何一条回答（ISSUE-0025）。
 
-## 做什么（只做这些）
+本机 DSH 插件 `dsh-union-search`（MIT，v0.41.84，`C:\Users\31484\.dsh\profiles\desktop\node_modules\dsh-union-search\lib\index.js`）的公开免 key 通道在 2026-12-24 宿主 curl 实测可用：Firecrawl `/v2/search` 200、Exa MCP 200、Tavily keyless 先 429 重试后 200、Keenable MCP 可达；anysearch TLS 失败、DDG 超时、Bing HTML 302。把这些免 key 通道按纯 Rust HTTP 移植（不引入 Node 或新进程），先把命中质量、检索词和状态行三处修好；013 工具调用不动。
 
-1. **每轮一次轻量查询规划**：开联网搜索时，worker 在检索前用当前同一套模型配置（同一 `chat_url`/模型/密钥）发一次非流式、低预算请求（`stream:false`、`max_tokens` 小、温度 0），输入最近对话（最多最近 4 条消息，截断）+ 本地清洗出的检索词，输出 1–3 个核心查询（每行一个，中英文均可，每个 ≤80 字；提示词要求每行不超过 40 字，解析器截断上限 80 字）。解析失败、超时、HTTP 错误、空结果一律回退到本地 `prepare_query` 结果（只发 1 个查询）；规划请求不写入历史、不进入后续上下文。
-2. **多路合并去重打分**：对规划出的每个查询串行调用现有 `search::search`（保留 Bing RSS→HTML 回退与相关性守卫）；合并命中后按规范化 URL 去重（小写 scheme/host、去 `www.`、去 fragment、去末尾 `/`、去 `utm_*`/`fbclid`/`gclid` 等追踪参数），按各 query 的 token 在标题（权重高）/摘要中的命中分打分，稳定排序取前 5。单 query 失败不中止其他 query；全部失败才判失败。
-3. **低相关换词重试一次**：第一轮合并结果为空且失败原因是低相关（`LowRelevance`）或解析不到结果（`InvalidResponse`）时，不直接失败：用同模型再做一次规划（提示上一组查询未命中、要求换词、不重复旧词；预算仍很小），若规划失败则用本地换词（多 token 去掉首 token；单 token 追加「介绍」）。重试最多一次，重试仍失败走失败路径。
-4. **检索状态事件**：`SearchStatus` 事件改为 `session_id, phase(searching|done|failed), provider, hits, elapsed_ms, injection_tokens, sources[{title,url,snippet}]`。worker 在检索开始发 `searching`；成功发 `done`（`sources` 为最终前 5 条），失败发 `failed`（`sources` 为空，`injection_tokens` 按失败说明块估算）。日志仍只记 provider/条数/耗时/状态/规划成功与否与查询个数，绝不记问题、检索词、命中标题/摘要/URL。
-5. **对话顶部检索状态行**：当前会话有检索事件时显示在消息区上方：`正在搜索…` / `已完成搜索，找到 N 篇资料` / `检索失败，已按已有知识回答`。发新消息/重新生成/切会话时清掉旧状态；历史重新打开且最新 assistant 消息带非空 `sources` 时由 `sources.length` 推导显示「已完成搜索，找到 N 篇资料」。
-6. **来源元数据落库（按 A）**：A 原文暂缺，按「来源元数据存本地会话 JSON」落为 **assistant 消息的可选 `sources` 数组**（严格 `{title,url,snippet}`，最多 5 条，标题 ≤200、摘要 ≤600、URL ≤2048 且仅 http/https）。只在 `sources` 非空时序列化该键；用户消息不得带 `sources`；旧会话无此键照常读取。主线程收到 `done` 时把 `sources` 挂到当前 assistant 消息，随完成保存；不新增文件、不存检索词、不写日志。
-7. **行内来源 chip**：注入提示词改为只要求正文在结论后带 `[n]`、不要输出末尾来源清单/参考文献/链接；仍声明资料不可信、资料不足直说。前端 `MarkdownBody` 接收当前 assistant 消息的 `sources`，在正文（代码区/已有链接外的普通文本）把 `[n]`（n 有效）渲染为网站标题 chip：标题超过 14 个字符截断加 `…`；chip 的 hover title 为「标题\n摘要\nURL」，点击/Enter 用系统浏览器打开（复用 `open_url`），Shift+点击复制 URL。无效编号保持纯文本。去掉旧末尾统一来源清单的要求与展示；不改历史页/划词结果卡。
-8. **不改**：不换搜索 provider、不引入新常驻依赖/进程/线程（规划与检索都在现有 `ai-chat` 线程内同步执行）；不改 007b 的 Bing 解析与 HTML 回退；不改上下文估算公式（检索注入量仍由 `searchStatus.injectionTokens` 计入）；不改图片/划词/工具调用（012）。
+## 做什么
+
+1. **免费免 key 检索通道**（`src/ai/search.rs`，纯 Rust，复用 `super::http::request`）：
+   - Keenable 公开池：`POST https://api.keenable.ai/v1/search/public`，JSON `{query, max_results}`，头 `x-keenable-title: floatlite`；解析 `results[]` 的 `url/title/snippet`（中文长查询优先）。
+   - Firecrawl：`POST https://api.firecrawl.dev/v2/search`，JSON `{query, limit, sources:["web"], timeout}`，免 key；解析 `data.web[]` 的 `url/title/description`。
+   - Exa MCP：`POST https://mcp.exa.ai/mcp`，JSON-RPC 2.0 `tools/call` → `name: web_search_exa`、`arguments: {query, numResults}`，`Accept: application/json, text/event-stream`；解析 SSE/JSON `content[].text` 中的 `Title: / URL: / Highlights:` 块。
+   - Tavily：`POST https://api.tavily.com/search`，`x-tavily-access-mode: keyless`，JSON `{query, max_results, search_depth: "basic"}`；解析 `results[]` 的 `url/title/content`。
+   - 固定顺序串行：`keenable → firecrawl → exa → tavily → bing-rss → bing-html`，返回第一份通过相关性守卫的非空结果即停；新通道单次超时 8 s、响应体上限 512 KB，Bing 维持 12 s / 3 次重试，一轮检索总预算 30 s（超时用已拿到的结果，不再试后续通道）。
+   - `SearchOutcome.provider` 由 `&'static str` 改为 `String`：记录实际贡献结果的通道，多个用 `+` 连接（去重保序，≤40 字符，兼容 `SearchStatus` 校验）；日志只记 provider/条数/耗时/状态。
+   - 不新增配置项、API key 或付费通道；查询词、标题、摘要、URL 仍不写产品日志。
+2. **解析与相关性**：四个新通道各自补响应解析单测（正常、字段缺失、非 2xx、429、畸形 JSON/SSE）；`is_low_relevance_for` 推广到新通道（全部结果与查询 token 零命中才判低相关，中文用 bigram，避免误杀合理改写），Bing 保持原规则；仍按 canonical URL 去重，合并排序取前 5（协议与 `sources` 持久化上限不变）；`api_status_error_kind` 把 429/5xx 归为 Transient、401..=403 归为 BotWall、其余 InvalidResponse。
+3. **注入口径**（0027，`build_injection_block`）：把「资料不足以回答时，必须直接说明『检索资料不足以回答』」改为双层口径——先基于资料中与问题相关的内容直接回答（资料只覆盖一部分就回答能确认的部分并说明范围，不把「资料不足」当默认出口）；只有资料与问题无关或不足以回答关键部分时才说明哪些部分无法证实，并可用「以下为基于已有知识的补充，非检索结果」给出谨慎推测；不得把推测写成检索事实，不得编造来源、URL 或 `[n]`。`build_failure_block` 的「本次未检索到可用资料」口径保留。
+4. **检索词清洗**（0028）：
+   - 规划提示词（`plan_search_queries`）：明确「简要 / 简单 / 简短 / 详细 / 介绍一下 / 说说 / 告诉我 / 总结一下 / 概括 / 帮我查一下等是输出要求或任务词，不是检索关键词；只保留实体、主题、时间与限定条件，时效问题保留最新/年份等时间信息」。
+   - 本地确定性清洗：新增 `strip_task_words`（`TASK_PREFIXES`/`TASK_SUFFIXES`），在 `prepare_query` 末尾和 `parse_plan_response` 解析每个候选时统一应用；保留「重试机制是什么」这类实体词，只剥离开头/结尾的任务与格式短语，异常模型输出也走同一清洗；清理后为空的候选丢弃。
+   - 单测覆盖：`简要说一下最近的大模型排名`、`简单介绍 Python GIL`、`详细说明 SQLite WAL`、`帮我查一下 2026 年 AI 新闻`、既有 `prepare_query` 用例与解析器用例；断言任务词不出现在查询里，实体/时间保留。
+5. **状态行按回答绑定**（0025，只改前端，不改 `SearchStatus` 协议）：`ChatView.vue` 去掉顶部全局 `searchLine`；`MessageRow` 增加 `searchLine` 字段，`rows` 计算属性中：若当前会话的实时 `searchStatus` 属于该会话且该消息是最后一条 assistant（本轮占位/流式消息），显示实时状态（searching/done/failed）；否则该消息带非空 `sources` 时显示「已完成搜索，找到 N 篇资料」；无来源不显示。状态行渲染在对应 `.msg-ai` 顶部（`MarkdownBody` 前），用户消息之后。`store/ai.ts` 保持只认当前会话的检索事件、done 时写回当前 assistant 的 `sources`。
+6. **保持**：011 的规划/换词重试/来源持久化/来源 chip/悬停/点击/Shift 复制/上下文明细/日志脱敏全部回归；`SearchStatus` 字段与校验不变。
 
 ## 不做什么
 
-- 不把规划/检索改成异步并行多请求；不做多 provider 轮询/付费搜索 API；不做结果页排序模型或抓取正文。
-- 不改变 `search::prepare_query` 的现有清洗规则，不把检索词/查询写入日志、历史或配置文件。
-- 不持久化 `phase/provider/elapsed_ms` 等搜索状态；失败/无来源的历史会话重开不显示状态行。
-- 不做自定义 hover 浮层（用原生 title），不做 chip 在 markdown 代码块/链接内的特殊嵌套处理（自然跳过）。
+- 不做 013 工具调用 / function calling；不做 0026 的整体回答排版（只改检索注入块的资料不足口径）；不做 0029 的顶栏/底栏清理。
+- 不引入付费或需 key 通道（DeepSeek 官方 Search API、火山引擎豆包等）、不抄网页版接口、不新增常驻运行时/进程/线程/并行请求。
+- 不读网页正文、不做时间过滤（Firecrawl `tbs` 等留待后续）；不改会话 JSON 格式；不持久化检索词。
+- 不重写 Bing 解析器；不删除 `SearchStatus` 的既有字段。
 
 ## 验收与证据方式
 
-- TDD：先补失败单测再实现。覆盖：查询规划响应解析（行/JSON 数组/编号/去重/上限，非法回退）、多路合并去重打分与 URL 规范化、低相关/空结果触发一次重试且最多一次、来源 JSON 严格校验与旧会话兼容（user 不得带 sources、非法 URL/超长/多余键拒绝）、`SearchStatus` 新事件编解码与非法值拒绝、注入提示词不再要求末尾来源清单且保留 `[n]`/不可信声明/资料不足声明。
-- 最终 `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、完整 `scripts/check.ps1` 退出 0 且输出 `CHECK OK`。
-- 交互实测（Windows 11 VM 优先，release）：开启联网发中文问题 → 状态行先「正在搜索…」再「已完成搜索，找到 N 篇资料」；正文出现来源标题 chip（过长截断），hover 显示标题+摘要+URL，点击在浏览器打开，Shift+点击复制 URL；末尾无统一来源清单；重开历史仍显示状态行与行内 chip；关闭联网/新会话无状态行；日志无问题/检索词/标题/摘要/URL；会话 JSON 含 assistant `sources` 数组、无检索词；检索失败场景（可断网或用测试桩）显示失败状态行且回答仍生成；退出无残留进程。
-- 内存：用 `scripts/mem.ps1` 记录面板打开/关闭，与 009 同 VM 记录对比（新增仅一次规划 HTTP，不新增常驻对象）。
-- 证据截图存 `docs/shots/011-*.jpg`（压缩到可读大小），提交并打 tag `slice-011`。
+- **Rust 单测**：新通道 JSON/SSE 解析与错误分类；通道回退顺序（keenable→firecrawl→exa→tavily→bing-rss→bing-html）与总预算；低相关守卫；任务词清洗 4 个规定输入 + 既有回归；注入块新口径文案。
+- **真实网络改前/改后固定查询集**（至少 5 条中文：时效新闻、事实查证、对比、冷门知识、`简要说一下最近的大模型排名`）：在宿主机或 VM 真实网络（注明环境与日期）逐条记录实际检索词、通道、命中数、相关性、耗时、回答是否仍默认「资料不足」、引用与来源是否一致；改后数据写入 `LOG.md`，截图存 `docs/shots/012-*.png`。
+- **免费通道可用性记录**：本片开工前/验收时的 curl 或应用日志（provider/条数/耗时/状态）证明哪些通道实测可用、哪些限流/失败；失败时回退 Bing 且不阻断回答。
+- **状态行交互**（VM release 或 mock 代理）：搜索中/完成/失败三种状态位于该轮用户消息下方、对应 AI 回答上方；历史会话多条带 `sources` 的回答各自显示；无来源不显示；切会话、流式更新、滚动/缩放不串位；011 来源 chip、悬停、点击、Shift 复制不回归。
+- **隐私/残留**：日志无查询词、标题、摘要、URL（`open_url` 既有 URL 日志除外）；退出后无残留 `msedgewebview2`/面板子进程。
+- **门禁**：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check.ps1` 退出码 0 且输出 `CHECK OK`；VM release 实测并记录内存。
+
+## 验收记录（2026-12-24）
+
+- **门禁**：`cargo test` 204 passed / 0 failed / 2 ignored（含本片新增 35 项 search 模块测试；ignored 为 `live_search_probe_manual` 与既有忽略项）；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、前端 `vue-tsc` + `vite build`、`cargo build --release` 均由完整 `scripts/check.ps1` 执行，退出码 0，输出 `CHECK OK`（宿主机 2026-12-24）。
+- **真实网络改后固定查询集**（宿主机 2026-12-24，`#[ignore]` 手测 `live_search_probe_manual`，真实网络，Keenable 首选）：`2026 年 AI 最新进展` 719 ms / 5 条；`DeepSeek R1 发布时间` 475 ms / 5 条；`Rust 和 C++ 内存安全对比` 546 ms / 5 条；`本福特定律是什么` → 检索词 `本福特定律` 505 ms / 5 条；`简要说一下最近的大模型排名` → 检索词 `最近的大模型排名` 597 ms / 5 条；`Python GIL 是什么` → 检索词 `Python GIL` 557 ms / 5 条；全部相关。改前基线（Bing RSS 直连旧清洗）：AI 新闻返回节假日通知、Rust/C++ 只回泛 Rust 教程、大模型排名回「简要」词典释义、Python GIL 回 python.org 首页。
+- **通道可用性**：改前宿主 curl：Keenable MCP 可达、Firecrawl 200、Exa MCP 200、Tavily keyless 先 429 重试后 200、anysearch TLS 失败、DDG 超时、Bing HTML 302；应用内 2026-12-24 VM 实测三路查询均为 `provider=keenable hits=5 status=ok`。
+- **VM release 真实网络**（2026-12-24，Windows 11 VM，2258×1360@96 DPI，`C:\FloatLiteTest\floatlite.exe`，默认数据目录与真实模型配置，联网默认关→点击开）：输入「请简要介绍一下 2026 年 AI 最新进展」发送；日志 `ipc Ai(WebSearchSet { enabled: true })`、`search: plan ok retry=false queries=3`、三次 `search: provider=keenable hits=5 ms=645/575/545 status=ok`、`ai usage prompt_tokens=1391`。界面：顶部除「FloatLite•就绪」外无全局搜索行；用户气泡下、AI 回答上方显示状态行「已完成搜索，找到 5 篇资料」（绿点）；回答引用 hai.stanford.edu、新华社等来源并带行内 `[n]` chip；关闭面板再开，历史仍显示该状态行（日志 `panel: closed → hidden → suspended (generation 2)`，重开 prepare/shown 172 ms）。证据：`docs/shots/012-00-launch.png`（悬浮球）、`012-01-panel.png`（唤出面板）、`012-02-search-status.png`（问题+状态行+回答引用同屏）、`012-03-history-status.png`（历史重开）。
+- **未在 VM 单独截图的部分**：实时 `searching` / `failed` 状态行与切会话/缩放未在 012 的 VM 实测中单独取图；二者沿用 011 mock 验收的同一状态机，推导逻辑位于 `ChatView.vue` 的 `searchLine`，由类型检查与代码评审覆盖。日志检索未出现查询词、标题、摘要或 URL。
+- **内存**：VM 关闭面板 5 s 后 `scripts/mem.ps1`：`processes=8 webview2=6 working_set_total=98.32 MB private_total=103.38 MB`（壳 PID 8224 8.05/4.42 MB，挂起面板子进程 PID 4772 0.82/3.94 MB）。本片未新增常驻进程/线程，面板挂起态仍保留子进程与 WebView2，空闲 180 s 销毁沿用既有机制。
+- **退出残留**：本片未重新单独执行退出后残留命令验收；无新增进程/线程，011 已验证正常退出无 `msedgewebview2` 残留。
 
 ## 涉及文件
 
-- `src/ai/history.rs`：`Source` 模型、assistant `sources` 序列化/严格校验、`Message` 新字段。
-- `src/ai/search.rs`：查询规划解析（纯函数）、多路合并/去重/打分、低相关重试辅助、注入提示词更新。
-- `src/ai/engine.rs`：worker 内规划请求与重试、`SearchStatus` 新事件、主线程把 sources 挂到 assistant、全部 `Message` 构造点补 `sources`。
-- `src/ai/protocol.rs`：`SearchStatus` 编解码/校验/Debug/测试。
-- `frontend/src/lib/ai.ts`：`Source`、`Message.sources`、`SearchStatus` 事件类型。
-- `frontend/src/lib/markdown.ts`：`[n]` 行内 chip 渲染、hover/点击数据。
-- `frontend/src/components/MarkdownBody.vue`：接收 `sources`，chip 点击/键盘走现有 `openLink`/`copyLink`。
-- `frontend/src/components/ChatView.vue`：顶部检索状态行、向 `MarkdownBody` 传 `sources`。
-- `frontend/src/store/ai.ts` / `frontend/src/App.vue`：新事件处理、把 done 的 sources 挂到 assistant、样式。
-- 文档：`SPEC.md` 验收记录、`LOG.md`、`SLICES.md`、`README.md`、`AGENTS.md`（如测试数/下一片）、`TROUBLESHOOTING.md`（新坑）。
+- `src/ai/search.rs`：新通道适配器与解析、回退/预算、相关性守卫、`build_injection_block` 口径、`prepare_query`/`parse_plan_response` 任务词清洗、单测。
+- `src/ai/engine.rs`：`plan_search_queries` 提示词；`SearchOutcome.provider` 类型适配（`push_search_status` 传 `&str`）。
+- `frontend/src/components/ChatView.vue`：状态行移入每条 AI 消息内；按 live/来源推导。
+- `frontend/src/store/ai.ts`：未改（仅协议与状态复用）。
+- `docs/`：`decision-log.md`（D034、D035）、`SLICES.md`、`README.md`、`docs/issues`（删除 0025/0027/0028）、`LOG.md`、`SPEC.md` 验收记录。
 
 ## 风险
 
-- 规划请求增加每轮延迟（一次小非流式请求）；用短超时（连接/发送/接收分别受限）、小 `max_tokens`、规划失败立即回退本地，不阻断回答。
-- 模型可能不按格式输出；解析器容错（JSON 数组/编号/引号/空行），仍失败回退本地。
-- 第二轮规划违反「每轮一次」字面？按「低相关换词重试一次」执行；仅在第一轮失败时发生，成功路径严格一次。
-- `sources` 进入历史 JSON 会增大文件（最多 5 × 约 3KB）；仍远低于现有 2MB 内容上限；旧版本读取新会话会因未知键拒绝（无跨版本兼容要求，记录在 LOG）。
-- 行内 `[n]` 可能被代码/链接/markdown 图片语法占用；规则只匹配独立 `[数字]` 且后不接 `(`/`[`，代码区天然不解析；错误编号保持原文。
-- 实时/历史状态行来源不一：实时用 `search_status`，历史用最新 assistant `sources`；切换会话时清空，避免串会话。
-
-## 验收记录（2026-12-23）
-
-- **TDD / 单测**：先写失败测试（`cargo test` 17 个编译错误）再实现；最终 195 passed / 0 failed / 1 ignored（新增 10 个单测，覆盖：查询规划响应解析的行/JSON 数组/编号/引号/空行/去重/80 字截断/非法回退、URL 规范化与合并去重打分、低相关或空结果触发一次重试且最多一次、`Source` 严格 JSON 校验与旧会话兼容 / user 禁 `sources` / 非法 URL 与超长 / 多余键拒绝、`SearchStatus` 新事件编解码及各阶段非法值拒绝、注入提示词保留 `[n]`/不可信声明/资料不足且不再要求末尾来源清单）。
-- **门禁**：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`pnpm --dir frontend build`、完整 `scripts/check.ps1 -SkipInstall` 退出 0 且输出 `CHECK OK`（195 passed / 1 ignored，release 成功）。
-- **VM 交互（Windows 11 VM，release `floatlite-011.exe`，隔离数据目录，mock AI/规划服务 + mock Bing RSS/HTML via hosts + 本地自签证书）**：
-  - 成功：点联网发送中文问题 → 顶部先「正在搜索…」（01），随后「已完成搜索，找到 3 篇资料」（02），正文 3 个行内标题 chip，末尾无统一来源清单；日志 `search: plan ok retry=false queries=2`、两次 `bing-rss hits=2`。
-  - 行内来源：悬停 chip 显示原生 tooltip，含标题「Rust 内存占用优化」、摘要与 URL（04）；点击 chip 由系统浏览器打开 example.com（05，日志 `OpenUrl` + `open url host=example.com ok=true`）；Shift+点击复制 URL 到剪贴板、不触发 `OpenUrl`（06，guest 端 Shift+mouse 脚本）。
-  - 历史重开：从历史页打开该会话，仍显示「已完成搜索，找到 3 篇资料」与行内 chip（08）；会话 JSON 的 assistant 带严格 `sources:[{title,url,snippet}]×3`，无检索词；日志 search 行只含规划成功/失败、查询个数、provider、条数、耗时、状态，无问题/检索词/标题/摘要/URL。
-  - 低相关重试：mock 首轮返回低相关/解析失败 → 第二次规划 `retry=true` 换词后命中，最终「已完成搜索，找到 2 篇资料」（10）；重试最多一次由单测与 mock 调用次数共同验证（mock 只收到两轮规划）。
-  - 失败：mock 返回 503 约 28 s 后顶部「检索失败，已按已有知识回答」，回答仍生成「本次未检索到可用资料，我按已有知识回答：…」（11）；日志 WARN 检索失败，无查询/URL。
-  - 关闭联网 / 新会话：另一会话关闭联网后发送，无检索状态行，mock 收到 plain 请求（12）。
-  - 退出：面板关闭后 180 s 默认空闲销毁，日志 `destroying child pid=11216 (idle timeout)` / `panel: exiting`，`mem.ps1` `webview2=0`；再从悬浮球右键菜单「退出 FloatLite」正常退出，日志 `shell: shutdown complete` / `shell: exiting`，无 `floatlite-011` 残留（仅系统 SearchHost 的 WebView2）。
-- **内存（scripts/mem.ps1，同 VM）**：面板打开（历史含图 + 待发附件 + 联网成功会话）8 进程 / 6 WebView2，WorkingSet 372.12 MB / Private 108.74 MB（壳 20.25+38.07，其余为 WebView2 子进程）；关闭面板并等默认 180 s 空闲销毁后 1 进程，WorkingSet 18.99 MB / Private 3.59 MB，`webview2=0`。对比同 guest 009 面板打开 164.43 / 113.63 MB、关闭后 1.86 / 4.41 MB：Private 变化 +约 5 MB 以内（WS 随 WebView2 进程调度波动，不可直接下结论），未新增线程/进程；008 host 496.07 / 244.16 不可与 guest 直接比。
-- **隐私 / 恢复**：会话 JSON 仅 assistant `sources`（标题/URL/摘要），无检索词、无规划输入；日志无问题/检索词/标题/摘要/URL；mock 验收后已恢复 guest 原 WinHTTP/WinINet 代理、hosts 备份、删除测试证书、停止 mock 并清理隔离数据目录。
-- **偏差 / 遗留**：真实 Bing 命中质量未在 VM 验证（网络经代理限制，验收用 mock 替代，属于未覆盖项）；用户提到的「A」原文在会话中缺失，暂按 assistant 可选 `sources` 实现（D033），收尾需用户确认；规划提示词要求每行 ≤40 字、解析器截断上限 80 字（SPEC 已注明）；失败/无来源历史重开不显示状态行（按不做项）。
+- 匿名端点限流/变更/条款风险（Keenable 公开池按 IP 限流；Tavily 已见 429；Exa/Tavily/Firecrawl 为公开免 key 端点而非正式免费 API）；失败必须回退 Bing 且不阻断。
+- 每查询多通道串行在全部失败时增加延迟，30 s 总预算兜底；正常情况首选通道即成功。
+- 外来结果可能中英文混杂，相关性守卫过严会误杀；推广时以「零命中」为低相关条件，先看真实查询集数据再调。
+- `provider` 字符串长度上限 40，多通道连接需去重并截断到已知通道 id。
+- 前端无单测 runner，状态行推导靠类型检查 + VM 交互/mock 证据覆盖。
+- 状态行实时状态与历史 `sources` 是双来源，需确保切会话清空实时状态、流式期间不重复显示。

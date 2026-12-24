@@ -2,12 +2,12 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-## 当前状态（2026-12-23）
+## 当前状态（2026-12-24）
 
-- **已完成**：001–011（tag `slice-001` … `slice-008`、`slice-009`、`slice-010`、`slice-011`，含 `slice-007b-fix`）；011 搜索智能化、检索状态行与行内来源为最新一片。完整 `scripts/check.ps1` → `CHECK OK`，195 个单测通过（1 ignored）。
-- **当前阶段**：011 已收口；当前没有“进行中”的切片，下一片 **012 工具调用最小集** 待开。见 `SLICES.md`。
-- **未决台账**：`docs/issues/README.md`（1 open + 7 deferred）；决策按编号/主题查 `docs/decision-log.md` 顶部索引。
-- **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；011 的查询规划 / 多路检索 / 重试 / 失败路径在 VM 用本地 mock 代理实测，真实供应商命中质量未验证；007b 的检索失败 / HTML 回退只做单测、真实供应商引用质量未验证，部分中文搜索问句只返回通用页；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；无 CI。
+- **已完成**：001–012（tag `slice-001` … `slice-008`、`slice-009`、`slice-010`、`slice-011`、`slice-012`，含 `slice-007b-fix`）；012 联网搜索质量与检索词/状态行修复为最新一片。完整 `scripts/check.ps1` → `CHECK OK`，204 个单测通过（2 ignored）。
+- **当前阶段**：001–012 已收口；**013 工具调用最小集（安全只读）** 待开（原 012 / 原 008）。见 `SLICES.md`。
+- **未决台账**：`docs/issues/README.md`（3 open + 7 deferred）；ISSUE-0025/0027/0028 已随 012 解决并删除。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D035）。
+- **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；无 CI。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 
 2026-12-23 完成 **008 对话视觉重做**（tag `slice-008`，用户五项体验改进第 1 项）：用户消息右对齐气泡、去掉「你」并用更明显的松石浅底；AI 回复无气泡、背景跟随面板画布（不纯白）、去掉每轮标头；正文 15px / 行高 1.7，标题 / 加粗 / 列表 / 代码块 / 表格向豆包看齐；操作行悬停或键盘 `focus-within` 显示，时间移入操作行。完整 `check.ps1` → `CHECK OK`（173 tests / release 28.19s）；视觉证据 `docs/shots/008-*.png`；因 VM 未运行，本片在 host 实测，详见 `SPEC.md` 与 `LOG.md`。
@@ -15,7 +15,10 @@
 2026-12-23 完成 **009 对话图片预览与复制/另存**（tag `slice-009`，用户五项体验改进第 2 项）：对话内图片与待发送附件点击打开面板内全屏预览，显示原图；滚轮以光标为中心缩放、工具栏放大/缩小/百分比、拖拽平移、双击复位、Esc 或点击遮罩关闭（点击不穿透）；「复制图片」写入系统剪贴板（可粘贴到画图，900×600），「另存为」原生保存 PNG；待发附件同样可预览/复制/另存，清除附件或离开对话时自动关闭。不引入常驻依赖或新进程。完整 `check.ps1` → `CHECK OK`（178 passed / 1 ignored，release 33.66s）；VM release 实测与证据 `docs/shots/009-*.jpg`，详见 `SPEC.md` 与 `LOG.md`。
 
 2026-12-23 完成 **010 划词工具条收起与结果卡固定/关闭**（tag `slice-010`，用户五项体验改进第 3 项）：划词后删除/剪切文字、折叠选区或切换窗口时工具条自动收起，已显示的结果卡保留（位置/内容/生成/朗读不受影响）；同窗口前台每 400ms 用 UIA 核对选区文本（不读剪贴板、日志无文本，UIA 未知不误收）；结果卡所有卡型在关闭左侧新增固定按钮（固定态高亮），未固定点外部关闭整组，固定后外部只收工具条、卡保留，Close/Esc 始终关闭；新划词替换旧卡，同一时间只一张卡。完整 `check.ps1` → `CHECK OK`（185 passed / 1 ignored，新增 7 个单测）；VM release 实测与证据 `docs/shots/010-*.jpg`；fresh 内存空闲 11.82/1.98、工具条 20.91/4.03、结果卡 28.02/8.46 MB，详见 `SPEC.md` 与 `LOG.md`。
+
 2026-12-23 完成 **011 搜索智能化、检索状态行与行内来源**（tag `slice-011`，用户五项体验改进第 4 项）：开启联网时在现有 `ai-chat` worker 内先发一次同模型非流式规划（`temperature:0`、`max_tokens:120`，1–3 个中英文核心查询；失败回退本地清洗单查询），多路检索合并去重并按标题/摘要 token 命中打分取前 5；首轮低相关或解析失败时换词重试一次（最多一次）；对话顶部新增检索状态行（正在搜索… / 已完成搜索，找到 N 篇资料 / 检索失败，已按已有知识回答），历史重开由最新 assistant 的非空 `sources` 推导；正文 `[n]` 改为截断标题 chip（悬停显示标题+摘要+URL，点击经系统浏览器打开，Shift+点击复制 URL），去掉回答末尾统一来源清单；来源元数据以严格 `{title,url,snippet}`（≤5）存进 assistant 消息的 `sources`，不写检索词，日志只记规划/检索响应阶段、条数、耗时与查询个数。不新增常驻依赖、线程或进程。完整 `check.ps1` → `CHECK OK`（195 passed / 1 ignored）；VM release（mock AI + mock Bing：成功 / 悬停 / 点击 / Shift+复制 / 历史 / 低相关重试 / 失败 / 关闭联网）与证据 `docs/shots/011-*.jpg`，内存面板打开 WS 372.12 / Private 108.74 MB、默认 180 s 空闲销毁后回到壳，详见 `SPEC.md`、`LOG.md` 与 D033。
+
+2026-12-24 完成 **012 联网搜索质量与检索词/状态行修复**（tag `slice-012`，对应 ISSUE-0027/0028/0025）：每查询固定串行 `keenable → firecrawl → exa → tavily → bing-rss → bing-html`，Keenable 公开池为首选（中文最佳，宿主机真实网络 6 条固定查询全部 0.47–0.72 s 命中 5 条且相关），新通道单次 8 s / 512 KB、Bing 保留 12 s / 3 次重试、一轮总预算 30 s；新通道低相关改为 token 零命中（中文 bigram），429/5xx Transient、401..=403 BotWall；注入块改为先基于资料直接回答能确认的部分，缺口说明无法证实，可标注谨慎补充但不得编造来源/URL/`[n]`；任务词（简要/详细/帮我查一下等）经规划提示词与本地 `strip_task_words` 双重清洗；检索状态行移入对应 AI 消息顶部（实时按最后 assistant + 当前会话状态，历史按自身 `sources`），`SearchStatus` 协议与 store 未改。不新增 API key、付费通道或常驻进程/线程。完整 `check.ps1` → `CHECK OK`（204 passed / 2 ignored）；VM release 真实网络实测（三路 `provider=keenable hits=5`、答案引用与行内来源、状态行与历史重开，证据 `docs/shots/012-*.png`），关闭面板 5 s 内存 WS 98.32 / Private 103.38 MB（8 进程含挂起面板与 6 WebView2），详见 `SPEC.md`、`LOG.md` 与 D035。
 
 
 ## 技术栈

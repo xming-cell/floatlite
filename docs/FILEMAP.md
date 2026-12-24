@@ -33,7 +33,7 @@
 - `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验（含 `web_search` 开关与 `search_status` 事件：`phase searching/done/failed` + `provider/hits/elapsed_ms/injection_tokens/sources`，各阶段严格校验条数对应）
 - `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验（assistant 可选 `sources[{title,url,snippet}]` 严格校验 ≤5；user 不得带；旧会话无该键兼容；日志不写检索词与来源）
 - `http.rs` — WinHTTP 流式与错误/超时；`RedirectPolicy` 决定是否跟随 3xx（AI 请求恒 `Never`，搜索用 `Follow`）；`sse.rs` — SSE 解析
-- `search.rs` — 联网搜索：Bing RSS 首选 + Bing HTML 回退、重试、长度与相关性守卫；查询规划响应解析（JSON/编号/引号/空行、每题 ≤80 字、最多 3 条）、多查询合并去重（URL 规范化）与标题/摘要 token 命中打分、低相关换词重试辅助；注入块只要求正文 `[n]`、不再要求末尾来源清单；失败块说明未检索到并提示可重试（查询与命中正文只在内存/会话 JSON）
+- `search.rs` — 联网搜索：固定串行 `keenable → firecrawl → exa → tavily → bing-rss → bing-html`（Keenable/Firecrawl/Exa MCP/Tavily keyless 纯 Rust 适配器与解析，新通道 8 s / 512 KB，Bing 保留 12 s / 3 次重试，一轮 30 s 总预算）、`provider` 去重拼接 ≤40、错误分类（429/5xx Transient、401..=403 BotWall）、新通道 token 零命中（中文 bigram）相关性守卫、多查询合并去重（URL 规范化）与标题/摘要命中打分；`build_injection_block` 双层口径（先答能确认部分，缺口说明无法证实，可谨慎补充但不编造来源/URL/`[n]`）、`build_failure_block`；查询规划响应解析（JSON/编号/引号/空行、每题 ≤80 字、最多 3 条）与 `strip_task_words` 任务词清洗（`prepare_query` 与候选解析统一应用）；失败块说明未检索到并提示可重试（查询与命中正文只在内存/会话 JSON）
 - `config.rs` — 配置读写/校验（含可选 `context_limit` / `web_search`，不含密钥）；`context.rs` — token 粗估（运行时供检索注入块计数）、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
 ### 划词 `src/selection/`
@@ -59,7 +59,7 @@
 ### 前端 `frontend/src/`（Vue 3 + Vite + TS，单文件产物）
 - `main.ts` — 入口；`App.vue` — 对话/历史/配置三屏切换与外壳
 - `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史（含联网开关与检索状态、图片预览状态与 URL 校验）；`lib/ai.ts` — WebView2 IPC 封装
-- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关、顶部检索状态行（正在搜索 / 已完成搜索 N 篇 / 失败）、行内来源 chip 数据与历史重开状态推导；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
+- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关、每条 AI 消息顶部的检索状态行（实时按最后 assistant + 当前会话状态，历史按自身 `sources` 推导）、行内来源 chip 数据；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
 - `components/MarkdownBody.vue` — Markdown 安全渲染；正文 `[n]` 渲染为截断网站标题 chip（`.md-cite`，原生 `title` 显示标题+摘要+URL，左键/Enter 经 `open_url` 交系统浏览器，Shift+点击复制 URL，可键盘聚焦）；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
 - `lib/markdown.ts`（含正文 `[n]` 引用改写、来源标题截断、`.md-cite` 点击/复制 URL 判定） / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
 

@@ -710,3 +710,25 @@
   5. 含 `sources` 的新会话不能被旧二进制读取（未知键拒绝），不要拿旧 release 直接读新数据目录。
   6. `mcp__windows_vm__Screenshot` 偶有延迟/错位，证据统一用 `vmctl.ps1 shot -Local`。
 - 遗留：真实 Bing 命中质量未在 VM 验证（网络经代理，验收用 mock 覆盖规划/合并/重试/失败/UI/日志/JSON）；「A」原文缺失，暂按 assistant 可选 `sources` 实现（D033，待用户确认）；规划提示词 ≤40 字 / 解析器截断 80 字；失败或无来源历史重开无状态行按不做项；面板内存仍由 WebView2 主导（ISSUE-0001）。下一片 012 工具调用最小集。
+
+## 2026-12-24 · 012 联网搜索质量与检索词/状态行修复
+
+- 用时：约 1 小时（2026-12-24 实现、门禁、真实网络与 VM 验收、文档收尾）
+- 结果：完成，tag `slice-012`；204 passed / 0 failed / 2 ignored（search 模块 35 项）；完整 `scripts/check.ps1` 退出码 0 → `CHECK OK`。关闭 ISSUE-0025/0027/0028；下一片 013（工具调用最小集）。
+- 改动：
+  - `src/ai/search.rs`：新增 Keenable 公开池（`POST https://api.keenable.ai/v1/search/public`，`x-keenable-title: floatlite`）、Firecrawl v2 `/search`、Exa MCP `tools/call: web_search_exa`（SSE/JSON）、Tavily `/search` + `x-tavily-access-mode: keyless` 四个纯 Rust 适配器与解析器；`SearchProvider::search` 接收取消标志与 deadline；`search_within`/`run_providers` 固定顺序 `keenable→firecrawl→exa→tavily→bing-rss→bing-html`，第一份通过守卫的结果即停；`SEARCH_BUDGET=30s`、`API_TIMEOUT_MS=8000`、`API_BODY_LIMIT_BYTES=512KB`、`MAX_PROVIDER_CHARS=40`；`api_status_error_kind`（429/5xx Transient、401..=403 BotWall）；`is_low_relevance_for`（新通道全部 token 零命中才低相关，中文 bigram；Bing 保留旧规则）；`SearchOutcome.provider` 改 `String` + `append_provider_ids` 去重保序 ≤40；`build_injection_block` 双层口径；`strip_task_words` + `TASK_PREFIXES/TASK_SUFFIXES` 在 `prepare_query` 末尾与 `parse_plan_response` 候选上统一应用，清理为空的候选丢弃；新增解析/错误分类/回退/预算/清洗/注入块单测（模块共 35 项）与 `#[ignore]` 手测 `live_search_probe_manual`。
+  - `src/ai/engine.rs`：`plan_search_queries` 提示词声明任务词/输出要求不是检索词；Ok 分支传 `&outcome.provider`。
+  - `frontend/src/components/ChatView.vue`：删除顶部全局 `searchLine`；`MessageRow` 增加 `searchLine`，`rows` 计算属性按「当前会话实时 `searchStatus` + 最后一条 assistant」推导实时状态，其余消息按自身非空 `sources` 显示历史完成状态；状态行渲染在 `.msg-ai` 顶部（`MarkdownBody` 前），`margin: 0 0 8px`。`store/ai.ts` 与 `SearchStatus` 协议未改。
+  - 文档：`SPEC.md` 验收记录、`SLICES.md`、`README.md`、`AGENTS.md`、`docs/FILEMAP.md`、`docs/decision-log.md`（D035，并修正顶部最大编号为 D035）、`docs/issues` 删除 0025/0027/0028 并更新索引、`docs/shots/012-*.png`、`TROUBLESHOOTING.md`。
+- 门禁：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（204 passed / 2 ignored）、前端 `vue-tsc` + `vite build`、`cargo build --release` 均通过；完整 `scripts/check.ps1` 退出码 0 → `CHECK OK`（宿主机 2026-12-24）。
+- 真实网络改后固定查询集（宿主机 2026-12-24，`#[ignore]` 手测，真实网络，Keenable 首选全部成功，各 5 条且相关）：`2026 年 AI 最新进展` 719 ms；`DeepSeek R1 发布时间` 475 ms；`Rust 和 C++ 内存安全对比` 546 ms；`本福特定律是什么` → `本福特定律` 505 ms；`简要说一下最近的大模型排名` → `最近的大模型排名` 597 ms；`Python GIL 是什么` → `Python GIL` 557 ms。改前基线（Bing RSS 直连旧清洗）：AI 新闻返回节假日通知、Rust/C++ 只回泛 Rust 教程、大模型排名回「简要」词典释义、Python GIL 回 python.org 首页。
+- 通道可用性：改前宿主 curl：Keenable MCP 可达、Firecrawl 200、Exa MCP 200、Tavily keyless 先 429 重试后 200、anysearch TLS 失败、DDG 超时、Bing HTML 302；应用 VM 实测三路查询均 `provider=keenable hits=5 status=ok`。
+- VM release 真实网络（2026-12-24，Windows 11 VM，2258×1360@96 DPI，`C:\FloatLiteTest\floatlite.exe`，默认数据目录与真实模型配置，联网默认关→点击开）：输入「请简要介绍一下 2026 年 AI 最新进展」并发送；日志 `ipc Ai(WebSearchSet { enabled: true })`、`search: plan ok retry=false queries=3`、三次 `search: provider=keenable hits=5 ms=645/575/545 status=ok`、`ai usage prompt_tokens=1391`。界面：顶部除「FloatLite•就绪」无全局搜索行；用户气泡下、AI 回答上方显示状态行「已完成搜索，找到 5 篇资料」（绿点）；回答引用 hai.stanford.edu、新华社等来源并带行内 `[n]` chip；回答可滚动看到正文。关闭面板再开，历史仍显示该状态行（日志 `panel: closed → hidden → suspended (generation 2)`，重开 `prepare/shown` 172 ms）。证据 `docs/shots/012-00-launch.png`、`012-01-panel.png`、`012-02-search-status.png`、`012-03-history-status.png`。
+- 内存（VM，关闭面板 5 s 后 `scripts/mem.ps1`）：`processes=8 webview2=6 working_set_total=98.32 MB private_total=103.38 MB`（壳 PID 8224 8.05/4.42 MB，挂起面板子进程 PID 4772 0.82/3.94 MB）。未新增常驻进程/线程；挂起态仍保留子进程与 WebView2，空闲 180 s 销毁沿用既有机制。
+- 教训 / 新坑（已写 `TROUBLESHOOTING.md`）：
+  1. 匿名免 key 端点会 429/限流与变更；必须保留 Bing 兜底与总预算，失败不阻断回答。
+  2. 中文相关性守卫如果按单词切分容易误杀，改为 token 零命中（中文 bigram）判低相关，并用真实中文查询集校准。
+  3. 任务词清洗必须在规划提示词和本地解析两端都做，否则模型仍可能输出「简要」；纯任务词清洗为空时直接丢弃候选。
+  4. VM 证据截图统一用 `vmctl.ps1 shot -Local`；`mcp Screenshot` 偶有延迟/缩放。点击悬浮球坐标按实际 VM 布局为 [2200,1255]（旧 [2218,1288] 在球外）。
+  5. `edit`/`apply_patch` 偶发 `ReplaceFileW` EIO（Win32 1175），重试即可；`br#` 不接受非 ASCII，中文测试夹具用 `r#"…"` + `.as_bytes()`。
+- 遗留：实时 `searching`/`failed` 状态行与切会话/缩放未在 012 的 VM 实测中单独取图（沿用 011 mock 验收的同一状态机，类型检查覆盖）；退出后残留未在本片重新单独执行验收（无新增进程/线程，011 已验证）；面板内存仍由 WebView2 主导（ISSUE-0001）；匿名通道稳定性与条款风险记入 D035 重审触发。下一片 013 工具调用最小集。

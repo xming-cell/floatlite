@@ -975,7 +975,7 @@ fn plan_search_queries(
     cancel: &AtomicBool,
 ) -> Vec<String> {
     let mut system = String::from(
-        "你是检索查询规划器。根据对话把用户问题改写成 1 到 3 个适合搜索引擎的简短核心查询，每条一行，可用中文或英文；不要编号、不要解释、不要链接，每行不超过 40 个字。",
+        "你是检索查询规划器。根据对话把用户问题改写成 1 到 3 个适合搜索引擎的简短核心查询，每条一行，可用中文或英文；不要编号、不要解释、不要链接，每行不超过 40 个字。\n注意：「简要」「简单」「简短」「详细」「介绍一下」「说说」「告诉我」「总结一下」「概括」「帮我查一下」等是输出要求或任务词，不是检索关键词；只保留实体、主题、时间与限定条件，时效问题保留最新、年份等时间信息。",
     );
     let mut content_parts = Vec::new();
     let visible: Vec<&Message> = messages
@@ -1176,7 +1176,7 @@ fn run_chat_worker(
                     push_search_status(
                         &session_id,
                         SearchPhase::Done,
-                        outcome.provider,
+                        &outcome.provider,
                         count,
                         outcome.elapsed_ms,
                         injection_tokens,

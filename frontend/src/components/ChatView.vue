@@ -29,6 +29,7 @@ interface MessageRow {
   msg: Message
   index: number
   isLastMessage: boolean
+  searchLine: { kind: 'searching' | 'done' | 'failed'; text: string } | null
 }
 type Row = { kind: 'day'; key: string; label: string } | { kind: 'message'; key: string; data: MessageRow }
 
@@ -38,20 +39,6 @@ const lastAssistantIndex = computed(() => {
     if (messages.value[index].role === 'assistant') return index
   }
   return -1
-})
-const searchLine = computed<{ kind: 'searching' | 'done' | 'failed'; text: string } | null>(() => {
-  const session = state.session
-  if (!session || messages.value.length === 0) return null
-  const live = state.searchStatus && state.searchStatus.sessionId === session.id ? state.searchStatus : null
-  if (live) {
-    if (live.phase === 'searching') return { kind: 'searching', text: '正在搜索…' }
-    if (live.phase === 'done') return { kind: 'done', text: `已完成搜索，找到 ${live.hits} 篇资料` }
-    return { kind: 'failed', text: '检索失败，已按已有知识回答' }
-  }
-  const last = lastAssistantIndex.value >= 0 ? messages.value[lastAssistantIndex.value] : null
-  const count = last?.sources?.length ?? 0
-  if (count > 0) return { kind: 'done', text: `已完成搜索，找到 ${count} 篇资料` }
-  return null
 })
 const lastMessage = computed(() => messages.value[messages.value.length - 1] ?? null)
 const inlineErrorIndex = computed(() =>
@@ -63,6 +50,8 @@ const rows = computed<Row[]>(() => {
   const out: Row[] = []
   let previousDay = ''
   const list = messages.value
+  const session = state.session
+  const live = state.searchStatus && session && state.searchStatus.sessionId === session.id ? state.searchStatus : null
   for (let index = 0; index < list.length; index += 1) {
     const msg = list[index]
     const day = formatDayLabel(msg.created_at)
@@ -70,10 +59,20 @@ const rows = computed<Row[]>(() => {
       previousDay = day
       out.push({ kind: 'day', key: 'day-' + index + '-' + day, label: day })
     }
+    let searchLine: MessageRow['searchLine'] = null
+    if (msg.role === 'assistant') {
+      if (index === lastAssistantIndex.value && live) {
+        if (live.phase === 'searching') searchLine = { kind: 'searching', text: '正在搜索…' }
+        else if (live.phase === 'done') searchLine = { kind: 'done', text: `已完成搜索，找到 ${live.hits} 篇资料` }
+        else searchLine = { kind: 'failed', text: '检索失败，已按已有知识回答' }
+      } else if (msg.sources && msg.sources.length > 0) {
+        searchLine = { kind: 'done', text: `已完成搜索，找到 ${msg.sources.length} 篇资料` }
+      }
+    }
     out.push({
       kind: 'message',
       key: 'msg-' + index,
-      data: { key: 'msg-' + index, msg, index, isLastMessage: index === list.length - 1 },
+      data: { key: 'msg-' + index, msg, index, isLastMessage: index === list.length - 1, searchLine },
     })
   }
   return out
@@ -257,16 +256,6 @@ onBeforeUnmount(() => {
     <div class="empty-spacer"></div>
   </div>
   <template v-else>
-  <div
-    v-if="searchLine"
-    class="search-status"
-    :class="'is-' + searchLine.kind"
-    role="status"
-    aria-live="polite"
-  >
-    <span class="search-dot" aria-hidden="true"></span>
-    <span>{{ searchLine.text }}</span>
-  </div>
   <div ref="scroller" class="messages chat-messages" @scroll="onScroll">
     <template v-for="row in rows" :key="row.key">
       <div v-if="row.kind === 'day'" class="day-divider">{{ row.label }}</div>
@@ -294,6 +283,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="msg-ai">
+        <div
+          v-if="row.data.searchLine"
+          class="search-status"
+          :class="'is-' + row.data.searchLine.kind"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="search-dot" aria-hidden="true"></span>
+          <span>{{ row.data.searchLine.text }}</span>
+        </div>
         <MarkdownBody
           :content="row.data.msg.content"
           :streaming="row.data.msg.status === 'streaming'"
@@ -483,7 +482,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin: 10px 18px 0;
+  margin: 0 0 8px;
   padding: 5px 10px;
   border: var(--stroke) solid var(--border-soft);
   border-radius: var(--r-pill);

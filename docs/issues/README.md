@@ -19,17 +19,14 @@
 | 编号 | 问题 | 状态 | 来源 | 关联切片 |
 |---|---|---|---|---|
 | [0001](0001-panel-open-memory.md) | 打开面板内存仍以 WebView2 为主（008 host 面板 Private 244.16–247.05 MB，未达 ≤80 MB 初始预算；按 D019/D031 视为已知代价） | open | 003 遗留；D031 复审 | 无（仅用户提出 ≤80 MB 硬指标时重开评估） |
-| [0011](0011-symbolic-math-worker.md) | 通用符号计算（化简/因式分解/微积分）按需 SymPy worker 未决 | deferred | 方向讨论 2026-12-18（D020） | 012（原 008）/ 后续 |
+| [0011](0011-symbolic-math-worker.md) | 通用符号计算（化简/因式分解/微积分）按需 SymPy worker 未决 | deferred | 方向讨论 2026-12-18（D020） | 013（原 012 / 原 008）/ 后续 |
 | [0012](0012-ocr-screenshot-actions.md) | OCR / 截图动作条（旧 005 剩余范围；一次性翻译已由 006c 划词翻译覆盖） | deferred | 005 需求重定 2026-12-18（D020 / D024） | 005 已删除项 / 后续 |
 | [0013](0013-local-asr-llm-worker.md) | 本地 ASR / 本地 LLM worker（旧 005 范围；TTS 已由 006d 实现） | deferred | 005 需求重定 2026-12-18（D024） | 005 已删除项 / 后续 |
 | [0017](0017-non-image-upload-formats.md) | 文件上传后续支持文档等非图片格式 | deferred | 用户规划 2026-12-18 | 后续 |
 | [0019](0019-selection-clipboard-compat.md) | 划词选区捕获的可选「兼容模式」（剪贴板）待评估；006a 已实测记事本 / Edge UIA 可用，006b 追问路径 VM 剪贴板哨兵实测不读不写，仍默认不读剪贴板 | deferred | 006a 决策 2026-12-18（D026） | 006a / 006b 后续 / 后续 |
 | [0020](0020-window-pin.md) | 面板窗口固定（always-on-top / pin）开关 | deferred | 用户反馈 2026-12-18（D026） | 后续 |
 | [0021](0021-overlay-quickwindow-visual.md) | 框选覆盖层与原生快窗视觉打磨（006c 工具条 / 结果卡已验收关闭） | deferred | 用户反馈 2026-12-19（D027） | 005 覆盖层 / 原生快窗 |
-| [0025](0025-search-status-placement.md) | 检索状态行显示在用户消息上方，未对齐对应 AI 回答（历史多条来源回答也无各自状态行） | open | 用户反馈 2026-12-23 | 待定 |
 | [0026](0026-answer-format-hierarchy.md) | 回答结构层次弱，未达到豆包式「结论先行 + 加粗标签分点 + 通俗总结」 | open | 用户反馈 2026-12-23 | 待定 |
-| [0027](0027-search-quality-insufficient.md) | 联网搜索质量弱，模型频繁直接回复「检索资料不足以回答」；先尝试免费方案，不足时不得编造 | open | 用户反馈 2026-12-23 | 待定 |
-| [0028](0028-query-understanding-task-words.md) | 问题理解/检索词规划把「简要」等任务词当搜索词（如「简要说一下最近的大模型排名」） | open | 用户反馈 2026-12-23 | 待定 |
 | [0029](0029-chrome-cleanup-token-placement.md) | 去掉顶部品牌/状态与底部整条状态栏，仅保留 `≈ N tokens` 并移到输入框底栏右侧、发送按钮左边 | open | 用户反馈 2026-12-23 | 待定 |
 
 ## 编号水位
