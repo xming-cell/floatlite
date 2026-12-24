@@ -66,7 +66,7 @@
 ### 脚本与文档
 - `scripts/check.ps1` — 门禁（安装→构建→fmt/clippy→测试→build）；`mem.ps1` — 进程树内存；`latency.ps1` — 热键→快窗首帧；`test-launch.ps1` — 临时 LOCALAPPDATA 隔离启动；`gen_icon.py` — 生成图标
 - `docs/FILEMAP.md` — 本表；`docs/decision-log.md` — 不可逆决策；`docs/issues/` — 问题台账；`docs/shots/` — 验收截图
-- `README.md` — 用户向概览/实测；`SLICES.md` — 切片队列；`SPEC.md` — 仅当前切片；`LOG.md` — 各片记录；`TROUBLESHOOTING.md` — 实测坑；`DEV.md` — dev 模式速查；`frontend/design/` — 002 视觉基线
+- `CURRENT.md` — 当前任务/状态唯一入口；`SLICES/` — 每片档案与 `README.md` 索引；`README.md` — 用户向概览/实测；`LOG.md` — 各片记录；`TROUBLESHOOTING.md` — 实测坑；`DEV.md` — dev 模式速查；`frontend/design/` — 002 视觉基线
 
 ## 症状 → 先看哪里
 

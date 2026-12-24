@@ -132,7 +132,7 @@ docs/shots/
 - Vite dev server + Edge headless（CDP）在 420×600 实测：5 张主稿（含 AI 配置）`scrollWidth/Height = 420/600`，无越界元素，控制台错误 0。
 - 初版展示板实测：`states.html` 宽 1380 / 高 1719（8 个状态），`native.html` 宽 1380 / 高 1105，无横向溢出，控制台错误 0。
 - 初版 `index.html` 在 1440 宽实测：页面 1440×2165，11 张图片全部加载（`naturalWidth > 0`），16 个链接可用，无失败请求，控制台错误 0。
-- 完整门禁（2026-12-16）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build；验收记录见 `SPEC.md` / `LOG.md`）。
+- 完整门禁（2026-12-16）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 typecheck/build、cargo fmt/clippy、18 tests passed、release build；验收记录见 `SLICES/002.md` / `LOG.md`）。
 - 修订后复跑完整门禁（2026-12-17）：`scripts/check.ps1` 退出码 0 且输出 `CHECK OK`（前端 dist/index.html 68.65 kB、18 tests passed、release build 7.26 s）。
 - 补充设计复测（2026-12-17，Edge headless CDP，file://）：`settings.html` 840×1200（420×600，DPR2）；`native.html` 1380×1501；`selection` 1380×1282；`content` 1380×966；`input` 1380×1298；`feedback` 1380×1070；`history-more` 1380×1600；`settings-more` 1380×1620；`onboarding` 1380×1130；`menus` 1380×965；`quick-window` 1380×1216；`icon-lab` 1380×1166；`index.html` 1440×5454，21 张图片全部加载、27 个链接、0 控制台错误、`scrollWidth = 1440`。
 - 应用图标复测（2026-12-17，双气泡）：`scripts/gen_icon.py` 输出 `assets/icon.ico` 119335 bytes / 9 entries / SHA-256 `B49E7A1192A272DF673D8106CE0281AECD57E8FB00D044A9E120AEEF60047090` 与 `preview/app-icon/*.png`；旧稿备份 `preview/app-icon-v1/`，4 套候选在 `preview/app-icon-candidates/`。

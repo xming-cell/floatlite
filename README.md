@@ -5,7 +5,8 @@
 ## 当前状态（2026-12-24）
 
 - **已完成**：001–012（tag `slice-001` … `slice-008`、`slice-009`、`slice-010`、`slice-011`、`slice-012`，含 `slice-007b-fix`）；012 联网搜索质量与检索词/状态行修复为最新一片。完整 `scripts/check.ps1` → `CHECK OK`，204 个单测通过（2 ignored）。
-- **当前阶段**：001–012 已收口；**013 工具调用最小集（安全只读）** 待开（原 012 / 原 008）。见 `SLICES.md`。
+- **当前阶段**：001–012 已收口；**013 工具调用最小集（安全只读）** 待开（原 012 / 原 008）。入口见 `CURRENT.md`，切片档案在 `SLICES/`。
+- **开工入口**：只读根目录 `CURRENT.md` 与它指向的 `SLICES/<编号>.md`（或 issue）；每片档案在 `SLICES/`。历史 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；旧条目中的 `SPEC.md` 验收记录已迁入 `SLICES/<编号>.md`。
 - **未决台账**：`docs/issues/README.md`（3 open + 7 deferred）；ISSUE-0025/0027/0028 已随 012 解决并删除。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D035）。
 - **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；无 CI。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
@@ -190,7 +191,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\latency.ps1 -Direc
 
 ## 文档怎么读
 
-`docs/FILEMAP.md`（唯一文件地图 / 链路 / 排障路由）→ `AGENTS.md`（规则与命令）→ `SLICES.md`（顶部当前阶段与切片队列）→ `SPEC.md`（最近一片；新片开工时重写）→ 本文件 `当前状态` 与实测数据；需要时再查 `LOG.md`（历史）、`TROUBLESHOOTING.md`（坑）。决策按 `docs/decision-log.md` 顶部索引查；问题编号规则与水位见 `docs/issues/README.md`。`DEV.md` 是本地 dev 模式速查，`frontend/design/README.md` 是 002 视觉基线。
+`CURRENT.md`（唯一开工入口：当前任务/状态与指向）→ 它指向的 `SLICES/<编号>.md`（当前片一页纸/验收记录）或 `docs/issues/…` → 改代码时 `docs/FILEMAP.md`（唯一文件地图 / 链路 / 排障路由）→ `AGENTS.md`（规则与命令）。`SLICES/README.md` 是切片索引；`LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；本文件的“当前状态”与实测数据用于概览。问题编号规则与水位见 `docs/issues/README.md`。`DEV.md` 是本地 dev 模式速查，`frontend/design/README.md` 是 002 视觉基线。
 
 ## 目录
 
@@ -202,5 +203,7 @@ floatlite/
 ├── frontend/   Vue 3 + Vite 面板（单 HTML 产物）
 ├── assets/     图标
 ├── scripts/    门禁与实测脚本
+├── CURRENT.md  当前任务/状态唯一入口
+├── SLICES/     每片档案与索引（README.md）
 └── docs/       文件地图、决策、问题台账、验收截图
 ```

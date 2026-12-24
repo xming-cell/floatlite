@@ -15,9 +15,9 @@
 
 ## 开工阅读（按需，不全读）
 
-1. `docs/FILEMAP.md` —— 唯一文件地图、端到端链路、症状 → 先看哪里
-2. `SLICES.md` + `SPEC.md` —— 顶部当前阶段、选片与当前切片范围
-3. 需要时再查：`README.md`（概览/实测）、`LOG.md`（历史记录）、`TROUBLESHOOTING.md`（实测坑）、`docs/decision-log.md`（顶部按编号/主题查不可逆决策）
+1. `CURRENT.md` —— 当前任务/状态与它指向的文件（当前切片或 issue），开工只读这一个入口
+2. 需要改代码时：`docs/FILEMAP.md` —— 唯一文件地图、端到端链路、症状 → 先看哪里
+3. 需要历史细节时只按关键字查：`README.md`（概览/实测）、`LOG.md`（历史记录）、`TROUBLESHOOTING.md`（实测坑）、`docs/decision-log.md`（按编号/主题查不可逆决策）；不要整读
 
 ## 常用命令
 
@@ -51,14 +51,14 @@ cargo run -- --devtools
 
 ## 一次会话一个切片
 
-- 开工：在 `SLICES.md` 选一片 → 重写 `SPEC.md` 为这一片的一页纸（为什么 / 做什么 / 不做什么 / 验收与证据方式 / 涉及文件 / 风险）。
-- 干活：只做 SPEC 里的事；遇到新坑先记 `TROUBLESHOOTING.md`。
-- 收工：逐条验收并留证据 → 更新 `SPEC.md` 验收记录、`LOG.md`、`SLICES.md` → `git commit` + tag（如 `slice-001`）。`LOG.md` 记用时、结果、教训、遗留。
-- 未解决事项只认两处台账：待开 / 进行中的切片在 `SLICES.md`，暂不做的问题在 `docs/issues/`。`SPEC.md` 只放当前片，完成后不另存 archive；历史看 `LOG.md` 与 git 标签。
+- 开工：看 `CURRENT.md` → 打开它指向的 `SLICES/<编号>.md`（或 `docs/issues/`）；选片后在 `SLICES/<编号>.md` 写这一片的一页纸（为什么 / 做什么 / 不做什么 / 验收与证据方式 / 涉及文件 / 风险），并把 `CURRENT.md` 指向它、状态改为“进行中”。
+- 干活：只做当前片文件里的事；遇到新坑先记 `TROUBLESHOOTING.md`。
+- 收工：逐条验收并留证据 → 更新 `SLICES/<编号>.md` 验收记录、`LOG.md`、`SLICES/README.md` 索引，并把 `CURRENT.md` 改为已完成/空闲与下一候选 → `git commit` + tag（如 `slice-001`）。`LOG.md` 记用时、结果、教训、遗留。
+- 未解决事项只认两处台账：待开 / 进行中的切片在 `SLICES/README.md` 与 `CURRENT.md`，暂不做的问题在 `docs/issues/`；已完成片只留档案，历史看 `LOG.md` 与 git 标签。
 
 ## 当前状态
 
 - 已完成切片 001–006d、007a、007b、008、009、010、011 与 012（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`、`slice-008`、`slice-009`、`slice-010`、`slice-011`、`slice-012`），204 个单元测试通过 / 2 ignored，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用含 2026-12-23 搜索返修；008 对话视觉重做；009 对话图片预览与复制/另存；010 划词工具条收起与结果卡固定/关闭；011 搜索智能化、检索状态行与行内来源；012 免 key 搜索通道 Keenable 优先、检索词清洗与状态行绑定回答）。
-- **当前无进行中切片，下一片 013 工具调用最小集（安全只读）待开**（原 012 / 原 008，见 `SLICES.md` 顶部）；已完成片不另存 archive，最新验收记录在 `SPEC.md` 与 `LOG.md`。
+- **当前无进行中切片（012 已合并到 main），下一片 013 工具调用最小集（安全只读）待开**（原 012 / 原 008，入口见 `CURRENT.md` 与 `SLICES/013.md`）；已完成片档案在 `SLICES/`，最新验收记录在 `SLICES/012.md` 与 `LOG.md`。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

@@ -60,7 +60,7 @@
 ## 面板打开时内存或启动延迟超预算
 
 - 现象（001 实测）：面板打开时私有工作集合计 114.28 MB、PrivateBytes 188–221 MB、WorkingSet 388–408 MB；热键→面板可见 1.3–2.0 s；关闭后宿主 PrivateBytes 仍 ~36 MB。
-- 这是已知缺口，不是故障：记录在 `SPEC.md` 风险与 `LOG.md` 遗留，输入到 003（WebView2 启动参数、独立 panel host 进程、加载占位等）。
+- 这是已知缺口，不是故障：记录在 `LOG.md` 遗留，输入到 003（WebView2 启动参数、独立 panel host 进程、加载占位等）。
 
 ## 发送到 wry IPC 的中文/特殊字符异常
 

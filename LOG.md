@@ -1,6 +1,8 @@
 # LOG
 
 > 切片编号说明（2026-12-16）：原 002（面板架构重构与启动/内存优化）现为 003；002 现为界面视觉设计。历史条目中的“002”若指架构重构，按现 003 理解（见 `SLICES.md` / `docs/decision-log.md` D010）。
+>
+> 文档入口说明（2026-12-24）：原 `SLICES.md` 已拆为 `SLICES/<编号>.md`，原 `SPEC.md` 并入 `SLICES/012.md`；本文件历史条目中的 `SLICES.md` / `SPEC.md` 为旧路径。
 
 ## 2026-12-14 · 001 · 原生壳 + 可销毁面板（骨架）
 
@@ -732,3 +734,10 @@
   4. VM 证据截图统一用 `vmctl.ps1 shot -Local`；`mcp Screenshot` 偶有延迟/缩放。点击悬浮球坐标按实际 VM 布局为 [2200,1255]（旧 [2218,1288] 在球外）。
   5. `edit`/`apply_patch` 偶发 `ReplaceFileW` EIO（Win32 1175），重试即可；`br#` 不接受非 ASCII，中文测试夹具用 `r#"…"` + `.as_bytes()`。
 - 遗留：实时 `searching`/`failed` 状态行与切会话/缩放未在 012 的 VM 实测中单独取图（沿用 011 mock 验收的同一状态机，类型检查覆盖）；退出后残留未在本片重新单独执行验收（无新增进程/线程，011 已验证）；面板内存仍由 WebView2 主导（ISSUE-0001）；匿名通道稳定性与条款风险记入 D035 重审触发。下一片 013 工具调用最小集。
+
+## 2026-12-24 · 文档入口重构（非切片）
+
+- 起因：用户提出开工阅读过重，担心 AI 每次干活先读大量无关文档。
+- 改动：`SLICES.md` 拆为 `SLICES/001.md` … `SLICES/013.md` + `SLICES/README.md` 索引（每片独立档案，索引只留状态与一句话）；原 `SPEC.md` 并入 `SLICES/012.md` 后删除；根目录新增 `CURRENT.md`，只记录当前任务/状态/下一任务与入口；`AGENTS.md`、`README.md`、`docs/FILEMAP.md`、`docs/issues/README.md` 同步指向新入口；`src/ai/search.rs` 顶部注释的 `SPEC.md` 引用改为 `SLICES/012.md`。
+- 规则：开工只读 `CURRENT.md` 与其指向的文件；`LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不整读；收工同步 `CURRENT.md`、`SLICES/<编号>.md`、`SLICES/README.md`、`LOG.md`。
+- 验证：本次不改行为，仅文档与一处注释；未重跑完整门禁（合并后已跑 `scripts/check.ps1 -SkipInstall -Fast` → `FAST OK`，204 passed / 2 ignored）。

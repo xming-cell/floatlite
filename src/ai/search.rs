@@ -3,7 +3,7 @@
 //! 检索内容是不可信外部数据：只作为资料注入当次请求，不写入历史、日志或配置。
 //! Bing 实测依据见 `TROUBLESHOOTING.md` 2026-12-22 段：Bing RSS 3.9–5.0 KB / 10 条，
 //! HTML 109 KB / 10 条；360、百度、搜狗撞验证码墙；seznam、naver 结果不在静态 HTML 里。
-//! 免 key 通道的来源、限流与实测见 `docs/decision-log.md` D034/D035 与 `SPEC.md` 012。
+//! 免 key 通道的来源、限流与实测见 `docs/decision-log.md` D034/D035 与 `SLICES/012.md`。
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
