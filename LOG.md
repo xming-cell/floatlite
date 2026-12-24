@@ -762,3 +762,4 @@
   2. 本片 `vmctl.ps1 shot` 两次卡住/超时约 120s 并拖累 Windows-MCP connect timeout；改用 MCP Screenshot 返回的 host 附件复制到 `docs/shots/`。
   3. `vmctl.ps1 put`/`get` 要用 `-Remote` / `-Local` 指定对端（`put <host local> -Remote <guest>`；`get <guest> -Local <host>`）。
 - 遗留：前端 token 估算未计入新增 system 提示，短时略低估实际请求 token；删除底栏后上下文 70%/90% 提醒与明细入口一并消失（0029 已接受），`contextLimit` 行为与 `context.ts` 估算不变，后续若需提醒另开 issue；配置页仍保留上下文上限选项与旧文案（`contextLimit` 面板，本轮不改）；ISSUE-0030 open。下一片 013（工具调用最小集）。
+- 人工验收（2026-12-24）：用户确认 012b 验收通过；`CURRENT.md` 改为“已完成”，`SLICES/012b.md` 与 `SLICES/README.md` 索引同步；下一片候选 013（待开），ISSUE-0030 待定切片。
