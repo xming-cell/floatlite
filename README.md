@@ -4,12 +4,12 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-## 当前状态（2026-12-24）
+## 当前状态（2026-12-25）
 
-- **已完成**：001–012（tag `slice-001` … `slice-008`、`slice-009`、`slice-010`、`slice-011`、`slice-012`，含 `slice-007b-fix`）；012 为最新已完成片。**012b 对话排版与界面清理** 已交付、AI 验收通过，待人工验收（tag `slice-012b`）。当前代码完整 `scripts/check.ps1` → `CHECK OK`，205 个单测通过（2 ignored）。
-- **当前阶段**：**012b 对话排版与界面清理** 待人工验收（入口 `CURRENT.md` / `SLICES/012b.md`）；**013 工具调用最小集（安全只读）** 待开（原 012 / 原 008）。切片档案在 `SLICES/`。
+- **已完成**：001–012b、013a（tag `slice-001` … `slice-013a`）；013a 为最新已完成片（2026-12-25 人工验收通过）。当前代码完整 `scripts/check.ps1` → `CHECK OK`，228 个单测通过（5 ignored）。
+- **当前阶段**：无进行中切片；下一片按 D036 为 **013b 按需读正文与深度补搜（`read_page`）**，待开（入口 `CURRENT.md` / `SLICES/013b.md`），其后为 014 本地只读工具。切片档案在 `SLICES/`。
 - **开工入口**：只读根目录 `CURRENT.md` 与它指向的 `SLICES/<编号>.md`（或 issue）；每片档案在 `SLICES/`。历史 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；旧条目中的 `SPEC.md` 验收记录已迁入 `SLICES/<编号>.md`。
-- **未决台账**：`docs/issues/README.md`（2 open + 7 deferred）；ISSUE-0026/0029 已随 012b 解决并删除，0025/0027/0028 已随 012 解决并删除。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D035）。
+- **未决台账**：`docs/issues/README.md`（1 open + 7 deferred）；ISSUE-0030 已随 013a 解决并删除，ISSUE-0026/0029 已随 012b 解决并删除，0025/0027/0028 已随 012 解决并删除。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D037）。
 - **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 

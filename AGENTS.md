@@ -58,7 +58,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–006d、007a、007b、008、009、010、011 与 012（tag `slice-001` … `slice-006d`、`slice-007a`、`slice-007b`、`slice-008`、`slice-009`、`slice-010`、`slice-011`、`slice-012`），205 个单元测试通过 / 2 ignored，完整 `check.ps1` → `CHECK OK`（007b 联网搜索与引用含 2026-12-23 搜索返修；008 对话视觉重做；009 对话图片预览与复制/另存；010 划词工具条收起与结果卡固定/关闭；011 搜索智能化、检索状态行与行内来源；012 免 key 搜索通道 Keenable 优先、检索词清洗与状态行绑定回答）。
-- **012b 对话排版与界面清理已交付并人工验收通过（tag `slice-012b`）**；下一片按 D036 做 013a「工具调用循环与联网搜索工具化（`web_search`）」（含 open 的 ISSUE-0030；013b `read_page` + 完整评测随后，原 013 本地只读工具顺延 014，见 `SLICES/013b.md` / `SLICES/014.md`）。已完成片档案在 `SLICES/`，最新验收记录在 `SLICES/012b.md` 与 `LOG.md`。
+- 已完成切片 001–012b、013a（tag `slice-001` … `slice-013a`），228 个单元测试通过 / 5 ignored，完整 `check.ps1` → `CHECK OK`（013a 工具调用循环与 `web_search` 工具化，2026-12-25 人工验收通过；ISSUE-0030 已按约定删除）。
+- 下一片按 D036 为 013b「按需读正文与深度补搜（`read_page`）+ 完整评测」，待开；之后为 014 本地只读工具与工具卡片（见 `SLICES/013b.md` / `SLICES/014.md`）。已完成片档案在 `SLICES/`，最新验收记录在 `SLICES/013a.md` 与 `LOG.md`。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

@@ -26,7 +26,6 @@
 | [0019](0019-selection-clipboard-compat.md) | 划词选区捕获的可选「兼容模式」（剪贴板）待评估；006a 已实测记事本 / Edge UIA 可用，006b 追问路径 VM 剪贴板哨兵实测不读不写，仍默认不读剪贴板 | deferred | 006a 决策 2026-12-18（D026） | 006a / 006b 后续 / 后续 |
 | [0020](0020-window-pin.md) | 面板窗口固定（always-on-top / pin）开关 | deferred | 用户反馈 2026-12-18（D026） | 后续 |
 | [0021](0021-overlay-quickwindow-visual.md) | 框选覆盖层与原生快窗视觉打磨（006c 工具条 / 结果卡已验收关闭） | deferred | 用户反馈 2026-12-19（D027） | 005 覆盖层 / 原生快窗 |
-| [0030](0030-search-skydive-miss.md) | 联网搜索对新兴/专有名词（如 Skydive）仍搜不到 | open | 用户反馈 2026-12-24 | 013a（D036） |
 
 ## 编号水位
 

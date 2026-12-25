@@ -786,10 +786,16 @@
   4. 真实模型在工具轮会先返回 `reasoning_content` 且 content 为空；必须忽略 reasoning 并等待 `finish_reason=tool_calls`，`DeltaReset` 仅在确实先输出正文时发。
   5. 本片 VM 上 `mcp Type` 对 WebView 输入框可正常读回，与 012b 记录相反：使用时以读回结果为准，失败再用剪贴板粘贴。
 - 遗留：真实 VM 只跑 Skydive 两轮；「无需搜索」「模型不支持工具回退」由 mock 单测覆盖；ISSUE-0030 待人工验收后关闭（当前仍 open）；013b（read_page + 深度补搜 + 完整评测）与 014（本地只读工具与工具卡片）未开。
+- 人工验收（2026-12-25）：用户确认真人测试已完成，013a 验收通过；`CURRENT.md` 改为“已完成”，`SLICES/013a.md` 与 `SLICES/README.md` 索引同步，按约定删除 `docs/issues/0030-search-skydive-miss.md`。下一片按 D036 为 013b（待开）。
 
 ## 2026-12-25 · CI 门禁（GitHub Actions）
 
 - 结果：新增 `.github/workflows/ci.yml`（D037）：`windows-latest`，push `main` / PR / 手动触发；pnpm 12.16.1 + Node 24 + stable Rust（rustfmt、clippy）+ pnpm / Rust 缓存；先 `pnpm --dir frontend install --frozen-lockfile`、`pnpm --dir frontend build`，再 `scripts/check.ps1 -SkipInstall -Fast`。不跑 release build、VM 真机与发布；不改常驻运行时与依赖。README 加 CI badge 并更新“无 CI”限制。
 - 验证：workflow YAML 解析通过；本地按同步骤跑通 → `FAST OK`（228 passed / 0 failed / 5 ignored，`check.ps1 -SkipInstall -Fast` 退出码 0）。尚未 push，GitHub 上首次真实运行待推送后确认；branch protection / required check 未开，当前仍只红绿不拦截合并。
 - 下一步判断：等 013a 人工验收；验收后按 D036 先开 013b；内存另立「内存体检」小片（只测量不改代码）再做优化决策，不新建泛化的“内存优化”大片（参见 `docs/issues/0001-panel-open-memory.md`）。
+- 2026-12-25 补记：CI 首次运行变绿；用户确认继续直接 push，不开 PR 拦截 / branch protection。GitHub 出现 Node.js 20 deprecated 警告，原因是 `pnpm/action-setup@v4` 的 action 运行时声明为 node20；已升至 `pnpm/action-setup@v6`（v6.1.1 的 `runs.using` 为 node24），pnpm 版本 12.16.1 不变。
 
+## 2026-12-25 · 内存体检暂缓（非切片）
+
+- 用户判断：功能还要继续做，此刻单独立“只测量不改代码”的内存体检 / 预算片，基线会与后续功能不符，暂不单开该片。
+- 处理：`docs/issues/0001-panel-open-memory.md` 追加处理记录；各片继续保留内存实测证据；等用户给出硬指标或出现具体症状（常驻增长、销毁后残留等）再评估（D019 / D031 不变）。
