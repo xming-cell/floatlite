@@ -78,7 +78,10 @@ const rows = computed<Row[]>(() => {
     let searchLine: MessageRow['searchLine'] = null
     if (msg.role === 'assistant') {
       if (index === lastAssistantIndex.value && live) {
-        if (live.phase === 'searching') searchLine = { kind: 'searching', text: '正在搜索…' }
+        if (msg.status === 'interrupted') searchLine = null
+        else if (live.phase === 'searching') searchLine = { kind: 'searching', text: '正在搜索…' }
+        else if (live.phase === 'supplementing') searchLine = { kind: 'searching', text: '正在补充搜索…' }
+        else if (live.phase === 'reading') searchLine = { kind: 'searching', text: '正在阅读网页…' }
         else if (live.phase === 'done') searchLine = { kind: 'done', text: `已完成搜索，找到 ${live.hits} 篇资料` }
         else searchLine = { kind: 'failed', text: '检索失败，已按已有知识回答' }
       } else if (msg.sources && msg.sources.length > 0) {

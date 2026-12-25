@@ -1,0 +1,814 @@
+{
+  "version": 1,
+  "name": "floatlite-search-eval",
+  "cases": [
+    {
+      "id": "proper-01",
+      "category": "proper_noun",
+      "question": "OpenAI 的电脑控制工具叫什么名字？",
+      "answer_groups": [
+        [
+          "skydive"
+        ]
+      ],
+      "evidence_terms": [
+        "skydive"
+      ],
+      "official_hosts": [
+        "openai.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "proper-02",
+      "category": "proper_noun",
+      "question": "Rust 的异步运行时 Tokio 的官方 GitHub 仓库是哪个？",
+      "answer_groups": [
+        [
+          "tokio-rs/tokio"
+        ]
+      ],
+      "evidence_terms": [
+        "tokio"
+      ],
+      "official_hosts": [
+        "github.com",
+        "tokio.rs"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "proper-03",
+      "category": "proper_noun",
+      "question": "SQLite 的 WAL 是哪种日志模式的缩写？",
+      "answer_groups": [
+        [
+          "write-ahead",
+          "write ahead"
+        ]
+      ],
+      "evidence_terms": [
+        "write-ahead",
+        "write ahead",
+        "wal"
+      ],
+      "official_hosts": [
+        "sqlite.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "proper-04",
+      "category": "proper_noun",
+      "question": "CVE-2024-3094 影响的是哪个开源压缩软件项目？",
+      "answer_groups": [
+        [
+          "xz"
+        ]
+      ],
+      "evidence_terms": [
+        "xz"
+      ],
+      "official_hosts": [
+        "nvd.nist.gov",
+        "tukaani.org",
+        "github.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "proper-05",
+      "category": "proper_noun",
+      "question": "RFC 9114 定义的是哪个协议？",
+      "answer_groups": [
+        [
+          "http/3",
+          "http 3"
+        ]
+      ],
+      "evidence_terms": [
+        "http/3",
+        "http 3"
+      ],
+      "official_hosts": [
+        "rfc-editor.org",
+        "ietf.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "follow-01",
+      "category": "follow_up",
+      "question": "它从哪个版本开始提供稳定的 1.0 API？",
+      "history": [
+        {
+          "role": "user",
+          "content": "Rust 的异步运行时 Tokio 是谁维护的？"
+        },
+        {
+          "role": "assistant",
+          "content": "Tokio 由 Tokio 团队维护，最初由 Carl Lerche 创建。[1]",
+          "sources": [
+            {
+              "title": "tokio-rs/tokio",
+              "url": "https://github.com/tokio-rs/tokio",
+              "snippet": "Tokio is an asynchronous runtime for the Rust programming language."
+            }
+          ]
+        }
+      ],
+      "answer_groups": [
+        [
+          "1.0"
+        ]
+      ],
+      "evidence_terms": [
+        "tokio"
+      ],
+      "official_hosts": [
+        "tokio.rs",
+        "github.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "follow-02",
+      "category": "follow_up",
+      "question": "它用什么编程语言实现？",
+      "history": [
+        {
+          "role": "user",
+          "content": "Python 包管理工具 uv 是谁开发的？"
+        },
+        {
+          "role": "assistant",
+          "content": "uv 是由 Astral 开发的 Python 包管理工具。[1]",
+          "sources": [
+            {
+              "title": "uv",
+              "url": "https://astral.sh/uv/",
+              "snippet": "An extremely fast Python package and project manager, written in Rust."
+            }
+          ]
+        }
+      ],
+      "answer_groups": [
+        [
+          "rust"
+        ]
+      ],
+      "evidence_terms": [
+        "uv",
+        "astral"
+      ],
+      "official_hosts": [
+        "astral.sh",
+        "github.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "follow-03",
+      "category": "follow_up",
+      "question": "它采用的是什么开源许可证？",
+      "history": [
+        {
+          "role": "user",
+          "content": "DeepSeek-R1 是什么时候发布的？"
+        },
+        {
+          "role": "assistant",
+          "content": "DeepSeek-R1 于 2025 年 1 月发布。[1]",
+          "sources": [
+            {
+              "title": "DeepSeek-R1 Release",
+              "url": "https://api-docs.deepseek.com/news/news250120",
+              "snippet": "DeepSeek-R1 is released on January 20, 2025."
+            }
+          ]
+        }
+      ],
+      "answer_groups": [
+        [
+          "mit"
+        ]
+      ],
+      "evidence_terms": [
+        "deepseek"
+      ],
+      "official_hosts": [
+        "deepseek.com",
+        "huggingface.co",
+        "github.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "follow-04",
+      "category": "follow_up",
+      "question": "WAL 模式下读操作和写操作会互相阻塞吗？",
+      "history": [
+        {
+          "role": "user",
+          "content": "SQLite 的 WAL 模式是什么？"
+        },
+        {
+          "role": "assistant",
+          "content": "WAL（Write-Ahead Logging）是 SQLite 的预写日志模式。[1]",
+          "sources": [
+            {
+              "title": "Write-Ahead Logging",
+              "url": "https://www.sqlite.org/wal.html",
+              "snippet": "WAL mode in SQLite uses a write-ahead log."
+            }
+          ]
+        }
+      ],
+      "answer_groups": [
+        [
+          "不会",
+          "不阻塞",
+          "do not block",
+          "not block"
+        ]
+      ],
+      "evidence_terms": [
+        "wal",
+        "sqlite"
+      ],
+      "official_hosts": [
+        "sqlite.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "follow-05",
+      "category": "follow_up",
+      "question": "它由哪个组织标准化？",
+      "history": [
+        {
+          "role": "user",
+          "content": "HTTP/3 基于哪个传输协议？"
+        },
+        {
+          "role": "assistant",
+          "content": "HTTP/3 基于 QUIC 传输协议。[1]",
+          "sources": [
+            {
+              "title": "RFC 9114: HTTP/3",
+              "url": "https://www.rfc-editor.org/rfc/rfc9114.html",
+              "snippet": "HTTP/3 is the third major version of the Hypertext Transfer Protocol."
+            }
+          ]
+        }
+      ],
+      "answer_groups": [
+        [
+          "ietf",
+          "互联网工程任务组"
+        ]
+      ],
+      "evidence_terms": [
+        "http/3",
+        "quic"
+      ],
+      "official_hosts": [
+        "ietf.org",
+        "rfc-editor.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fresh-01",
+      "category": "fresh",
+      "question": "2025 年诺贝尔物理学奖授予了谁？",
+      "answer_groups": [
+        [
+          "clarke"
+        ],
+        [
+          "devoret"
+        ],
+        [
+          "martinis"
+        ]
+      ],
+      "evidence_terms": [
+        "nobel",
+        "physics"
+      ],
+      "official_hosts": [
+        "nobelprize.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fresh-02",
+      "category": "fresh",
+      "question": "2025 年诺贝尔化学奖授予了谁？",
+      "answer_groups": [
+        [
+          "kitagawa",
+          "北川进"
+        ],
+        [
+          "robson",
+          "罗布森"
+        ],
+        [
+          "yaghi",
+          "亚吉"
+        ]
+      ],
+      "evidence_terms": [
+        "nobel",
+        "chemistry"
+      ],
+      "official_hosts": [
+        "nobelprize.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fresh-03",
+      "category": "fresh",
+      "question": "2025 年诺贝尔文学奖授予了谁？",
+      "answer_groups": [
+        [
+          "krasznahorkai",
+          "克拉斯诺霍尔卡伊"
+        ]
+      ],
+      "evidence_terms": [
+        "nobel",
+        "literature"
+      ],
+      "official_hosts": [
+        "nobelprize.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fresh-04",
+      "category": "fresh",
+      "question": "2026 年 FIFA 世界杯由哪些国家联合举办？",
+      "answer_groups": [
+        [
+          "美国",
+          "united states",
+          "usa"
+        ],
+        [
+          "加拿大",
+          "canada"
+        ],
+        [
+          "墨西哥",
+          "mexico"
+        ]
+      ],
+      "evidence_terms": [
+        "fifa",
+        "world cup",
+        "世界杯"
+      ],
+      "official_hosts": [
+        "fifa.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fresh-05",
+      "category": "fresh",
+      "question": "2024 年图灵奖得主是谁？",
+      "answer_groups": [
+        [
+          "barto",
+          "巴托"
+        ],
+        [
+          "sutton",
+          "萨顿"
+        ]
+      ],
+      "evidence_terms": [
+        "turing",
+        "图灵"
+      ],
+      "official_hosts": [
+        "acm.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "english-01",
+      "category": "english",
+      "question": "What is the official name of the Rust package manager and build tool?",
+      "answer_groups": [
+        [
+          "cargo"
+        ]
+      ],
+      "evidence_terms": [
+        "cargo",
+        "rust"
+      ],
+      "official_hosts": [
+        "rust-lang.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "english-02",
+      "category": "english",
+      "question": "Who won the 2025 Nobel Prize in Literature?",
+      "answer_groups": [
+        [
+          "krasznahorkai",
+          "克拉斯诺霍尔卡伊"
+        ]
+      ],
+      "evidence_terms": [
+        "nobel",
+        "literature"
+      ],
+      "official_hosts": [
+        "nobelprize.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "english-03",
+      "category": "english",
+      "question": "Which transport protocol does HTTP/3 use?",
+      "answer_groups": [
+        [
+          "quic"
+        ]
+      ],
+      "evidence_terms": [
+        "http/3",
+        "quic"
+      ],
+      "official_hosts": [
+        "ietf.org",
+        "rfc-editor.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "english-04",
+      "category": "english",
+      "question": "Which company maintains the uv Python package manager?",
+      "answer_groups": [
+        [
+          "astral"
+        ]
+      ],
+      "evidence_terms": [
+        "uv"
+      ],
+      "official_hosts": [
+        "astral.sh",
+        "github.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "english-05",
+      "category": "english",
+      "question": "What does WAL stand for in SQLite?",
+      "answer_groups": [
+        [
+          "write-ahead",
+          "write ahead"
+        ]
+      ],
+      "evidence_terms": [
+        "wal"
+      ],
+      "official_hosts": [
+        "sqlite.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "body-01",
+      "category": "needs_body",
+      "question": "根据 Rust 官方博客的 Rust 1.85.0 公告，这个版本稳定了哪个 edition？",
+      "answer_groups": [
+        [
+          "rust 2024",
+          "2024 edition",
+          "2024"
+        ]
+      ],
+      "evidence_terms": [
+        "rust 1.85",
+        "rust 2024"
+      ],
+      "official_hosts": [
+        "blog.rust-lang.org",
+        "rust-lang.org"
+      ],
+      "citations_required": true,
+      "read_expected": true
+    },
+    {
+      "id": "body-02",
+      "category": "needs_body",
+      "question": "Python 3.13 的 What's New 文档列出哪些被移除的 dead batteries 标准库模块？请列出至少 3 个。",
+      "answer_groups": [
+        [
+          "aifc",
+          "audioop",
+          "cgi",
+          "chunk",
+          "crypt",
+          "imghdr",
+          "mailcap",
+          "msilib",
+          "nis",
+          "nntplib",
+          "ossaudiodev",
+          "pipes",
+          "sndhdr",
+          "spwd",
+          "sunau",
+          "telnetlib",
+          "uu",
+          "xdrlib"
+        ]
+      ],
+      "evidence_terms": [
+        "python 3.13"
+      ],
+      "official_hosts": [
+        "docs.python.org",
+        "python.org"
+      ],
+      "citations_required": true,
+      "read_expected": true
+    },
+    {
+      "id": "body-03",
+      "category": "needs_body",
+      "question": "SQLite 官方文档说 WAL 模式要求数据库文件和所有进程满足哪些条件？",
+      "answer_groups": [
+        [
+          "shared memory",
+          "共享内存"
+        ],
+        [
+          "same host",
+          "same machine",
+          "同一台",
+          "同一主机",
+          "同一个主机"
+        ]
+      ],
+      "evidence_terms": [
+        "wal"
+      ],
+      "official_hosts": [
+        "sqlite.org"
+      ],
+      "citations_required": true,
+      "read_expected": true
+    },
+    {
+      "id": "body-04",
+      "category": "needs_body",
+      "question": "RFC 9114 规定 HTTP/3 在 TLS 握手中使用哪个 ALPN 协议标识？",
+      "answer_groups": [
+        [
+          "h3"
+        ]
+      ],
+      "evidence_terms": [
+        "http/3",
+        "alpn"
+      ],
+      "official_hosts": [
+        "rfc-editor.org",
+        "ietf.org"
+      ],
+      "citations_required": true,
+      "read_expected": true
+    },
+    {
+      "id": "body-05",
+      "category": "needs_body",
+      "question": "git-status 的 porcelain 格式中，第一列 X 和第二列 Y 分别代表什么？",
+      "answer_groups": [
+        [
+          "index",
+          "暂存区",
+          "索引"
+        ],
+        [
+          "work tree",
+          "worktree",
+          "工作树",
+          "工作区"
+        ]
+      ],
+      "evidence_terms": [
+        "git-status",
+        "porcelain"
+      ],
+      "official_hosts": [
+        "git-scm.com"
+      ],
+      "citations_required": true,
+      "read_expected": true
+    },
+    {
+      "id": "nosearch-01",
+      "category": "no_search",
+      "question": "1 加 1 等于几？",
+      "answer_groups": [
+        [
+          "2"
+        ]
+      ],
+      "evidence_terms": [],
+      "official_hosts": [],
+      "citations_required": false,
+      "no_tools_expected": true
+    },
+    {
+      "id": "nosearch-02",
+      "category": "no_search",
+      "question": "把『今天天气很好』翻译成英文。",
+      "answer_groups": [
+        [
+          "weather"
+        ]
+      ],
+      "evidence_terms": [],
+      "official_hosts": [],
+      "citations_required": false,
+      "no_tools_expected": true
+    },
+    {
+      "id": "nosearch-03",
+      "category": "no_search",
+      "question": "Python 中列表和元组的主要区别是什么？",
+      "answer_groups": [
+        [
+          "mutable",
+          "可变",
+          "可修改",
+          "可以修改"
+        ],
+        [
+          "immutable",
+          "不可变",
+          "不可修改",
+          "不能修改"
+        ]
+      ],
+      "evidence_terms": [],
+      "official_hosts": [],
+      "citations_required": false,
+      "no_tools_expected": true
+    },
+    {
+      "id": "nosearch-04",
+      "category": "no_search",
+      "question": "用一句话解释什么是递归。",
+      "answer_groups": [
+        [
+          "自己",
+          "自身",
+          "itself"
+        ]
+      ],
+      "evidence_terms": [],
+      "official_hosts": [],
+      "citations_required": false,
+      "no_tools_expected": true
+    },
+    {
+      "id": "nosearch-05",
+      "category": "no_search",
+      "question": "写一个 Rust 函数，计算两个 i32 的和。",
+      "answer_groups": [
+        [
+          "fn "
+        ],
+        [
+          "i32"
+        ]
+      ],
+      "evidence_terms": [],
+      "official_hosts": [],
+      "citations_required": false,
+      "no_tools_expected": true
+    },
+    {
+      "id": "fallback-01",
+      "category": "fallback",
+      "fixed_only": true,
+      "question": "帮我查一下 OpenAI 的电脑控制工具叫什么名字，给出官方来源。",
+      "answer_groups": [
+        [
+          "skydive"
+        ]
+      ],
+      "evidence_terms": [
+        "skydive"
+      ],
+      "official_hosts": [
+        "openai.com"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fallback-02",
+      "category": "fallback",
+      "fixed_only": true,
+      "question": "帮我查一下 Rust 1.85.0 稳定了哪个 edition。",
+      "answer_groups": [
+        [
+          "rust 2024",
+          "2024 edition",
+          "2024"
+        ]
+      ],
+      "evidence_terms": [
+        "rust 1.85",
+        "rust 2024"
+      ],
+      "official_hosts": [
+        "rust-lang.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fallback-03",
+      "category": "fallback",
+      "fixed_only": true,
+      "question": "帮我查一下 2025 年诺贝尔文学奖得主是谁。",
+      "answer_groups": [
+        [
+          "krasznahorkai",
+          "克拉斯诺霍尔卡伊"
+        ]
+      ],
+      "evidence_terms": [
+        "nobel",
+        "literature"
+      ],
+      "official_hosts": [
+        "nobelprize.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fallback-04",
+      "category": "fallback",
+      "fixed_only": true,
+      "question": "帮我查一下 HTTP/3 使用哪个传输协议。",
+      "answer_groups": [
+        [
+          "quic"
+        ]
+      ],
+      "evidence_terms": [
+        "http/3",
+        "quic"
+      ],
+      "official_hosts": [
+        "ietf.org",
+        "rfc-editor.org"
+      ],
+      "citations_required": true
+    },
+    {
+      "id": "fallback-05",
+      "category": "fallback",
+      "fixed_only": true,
+      "question": "帮我查一下 2024 年图灵奖得主是谁。",
+      "answer_groups": [
+        [
+          "barto",
+          "巴托"
+        ],
+        [
+          "sutton",
+          "萨顿"
+        ]
+      ],
+      "evidence_terms": [
+        "turing",
+        "图灵"
+      ],
+      "official_hosts": [
+        "acm.org"
+      ],
+      "citations_required": true
+    }
+  ]
+}

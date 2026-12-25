@@ -118,7 +118,7 @@ export type AiEvent =
   | {
       type: 'search_status'
       session_id: string
-      phase: 'searching' | 'done' | 'failed'
+      phase: 'searching' | 'supplementing' | 'reading' | 'done' | 'failed'
       provider: string
       hits: number
       elapsed_ms: number

@@ -59,6 +59,6 @@ cargo run -- --devtools
 ## 当前状态
 
 - 已完成切片 001–012b、013a（tag `slice-001` … `slice-013a`），228 个单元测试通过 / 5 ignored，完整 `check.ps1` → `CHECK OK`（013a 工具调用循环与 `web_search` 工具化，2026-12-25 人工验收通过；ISSUE-0030 已按约定删除）。
-- 下一片按 D036 为 013b「按需读正文与深度补搜（`read_page`）+ 完整评测」，待开；之后为 014 本地只读工具与工具卡片（见 `SLICES/013b.md` / `SLICES/014.md`）。已完成片档案在 `SLICES/`，最新验收记录在 `SLICES/013a.md` 与 `LOG.md`。
+- **013b 已交付待人工验收（2026-12-25）**：「按需读正文与深度补搜（`read_page`）+ 完整固定评测」，当前代码完整 `check.ps1` → `CHECK OK`（254 passed / 6 ignored）；验收后下一片为 014 本地只读工具与工具卡片（见 `SLICES/013b.md` / `SLICES/014.md`）。`CURRENT.md` 保持“进行中”，待人工验收后由用户改为“已完成”；最新交付记录在 `SLICES/013b.md` 与 `LOG.md`。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

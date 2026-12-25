@@ -6,11 +6,11 @@
 
 ## 当前状态（2026-12-25）
 
-- **已完成**：001–012b、013a（tag `slice-001` … `slice-013a`）；013a 为最新已完成片（2026-12-25 人工验收通过）。当前代码完整 `scripts/check.ps1` → `CHECK OK`，228 个单测通过（5 ignored）。
-- **当前阶段**：无进行中切片；下一片按 D036 为 **013b 按需读正文与深度补搜（`read_page`）**，待开（入口 `CURRENT.md` / `SLICES/013b.md`），其后为 014 本地只读工具。切片档案在 `SLICES/`。
+- **已完成**：001–012b、013a（tag `slice-001` … `slice-013a`）；013a 为最新已人工验收片（2026-12-25 验收通过）。**013b 已交付，待人工验收**。当前代码完整 `scripts/check.ps1` → `CHECK OK`，254 个单测通过（6 ignored）。
+- **当前阶段**：**013b 按需读正文与深度补搜（`read_page`）** 已交付待人工验收（入口 `CURRENT.md` / `SLICES/013b.md`），待人工验收后由用户更新状态；其后为 014 本地只读工具。切片档案在 `SLICES/`。
 - **开工入口**：只读根目录 `CURRENT.md` 与它指向的 `SLICES/<编号>.md`（或 issue）；每片档案在 `SLICES/`。历史 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；旧条目中的 `SPEC.md` 验收记录已迁入 `SLICES/<编号>.md`。
 - **未决台账**：`docs/issues/README.md`（1 open + 7 deferred）；ISSUE-0030 已随 013a 解决并删除，ISSUE-0026/0029 已随 012b 解决并删除，0025/0027/0028 已随 012 解决并删除。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D037）。
-- **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
+- **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；`read_page` 只读公开 http/https（不执行 JS、不解析 PDF、不走浏览器），长页定位依赖模型 `find`，固定评测 `needs_body` 5 题中仅 2 题主动读页（调用读页的两题均通过）；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 
 2026-12-23 完成 **008 对话视觉重做**（tag `slice-008`，用户五项体验改进第 1 项）：用户消息右对齐气泡、去掉「你」并用更明显的松石浅底；AI 回复无气泡、背景跟随面板画布（不纯白）、去掉每轮标头；正文 15px / 行高 1.7，标题 / 加粗 / 列表 / 代码块 / 表格向豆包看齐；操作行悬停或键盘 `focus-within` 显示，时间移入操作行。完整 `check.ps1` → `CHECK OK`（173 tests / release 28.19s）；视觉证据 `docs/shots/008-*.png`；因 VM 未运行，本片在 host 实测，详见 `SPEC.md` 与 `LOG.md`。
@@ -22,6 +22,8 @@
 2026-12-23 完成 **011 搜索智能化、检索状态行与行内来源**（tag `slice-011`，用户五项体验改进第 4 项）：开启联网时在现有 `ai-chat` worker 内先发一次同模型非流式规划（`temperature:0`、`max_tokens:120`，1–3 个中英文核心查询；失败回退本地清洗单查询），多路检索合并去重并按标题/摘要 token 命中打分取前 5；首轮低相关或解析失败时换词重试一次（最多一次）；对话顶部新增检索状态行（正在搜索… / 已完成搜索，找到 N 篇资料 / 检索失败，已按已有知识回答），历史重开由最新 assistant 的非空 `sources` 推导；正文 `[n]` 改为截断标题 chip（悬停显示标题+摘要+URL，点击经系统浏览器打开，Shift+点击复制 URL），去掉回答末尾统一来源清单；来源元数据以严格 `{title,url,snippet}`（≤5）存进 assistant 消息的 `sources`，不写检索词，日志只记规划/检索响应阶段、条数、耗时与查询个数。不新增常驻依赖、线程或进程。完整 `check.ps1` → `CHECK OK`（195 passed / 1 ignored）；VM release（mock AI + mock Bing：成功 / 悬停 / 点击 / Shift+复制 / 历史 / 低相关重试 / 失败 / 关闭联网）与证据 `docs/shots/011-*.jpg`，内存面板打开 WS 372.12 / Private 108.74 MB、默认 180 s 空闲销毁后回到壳，详见 `SPEC.md`、`LOG.md` 与 D033。
 
 2026-12-24 完成 **012 联网搜索质量与检索词/状态行修复**（tag `slice-012`，对应 ISSUE-0027/0028/0025）：每查询固定串行 `keenable → firecrawl → exa → tavily → bing-rss → bing-html`，Keenable 公开池为首选（中文最佳，宿主机真实网络 6 条固定查询全部 0.47–0.72 s 命中 5 条且相关），新通道单次 8 s / 512 KB、Bing 保留 12 s / 3 次重试、一轮总预算 30 s；新通道低相关改为 token 零命中（中文 bigram），429/5xx Transient、401..=403 BotWall；注入块改为先基于资料直接回答能确认的部分，缺口说明无法证实，可标注谨慎补充但不得编造来源/URL/`[n]`；任务词（简要/详细/帮我查一下等）经规划提示词与本地 `strip_task_words` 双重清洗；检索状态行移入对应 AI 消息顶部（实时按最后 assistant + 当前会话状态，历史按自身 `sources`），`SearchStatus` 协议与 store 未改。不新增 API key、付费通道或常驻进程/线程。完整 `check.ps1` → `CHECK OK`（204 passed / 2 ignored）；VM release 真实网络实测（三路 `provider=keenable hits=5`、答案引用与行内来源、状态行与历史重开，证据 `docs/shots/012-*.png`），关闭面板 5 s 内存 WS 98.32 / Private 103.38 MB（8 进程含挂起面板与 6 WebView2），详见 `SPEC.md`、`LOG.md` 与 D035。
+
+2026-12-25 交付 **013b 按需读正文与深度补搜（`read_page`）**（待人工验收，D036）：新增 `src/ai/web_page.rs`（仅公开 http/https、拦截本机/私网与重定向、2 MiB 响应/6000 字抽取/取消与截止、主文与标题/日期抽取、`find` 全词/部分词/2400 字节选回退、120 s/16 条 LRU 缓存、无本地 DNS 时 `223.5.5.5` JSON DoH 回退）；工具循环新增每回答最多 3 次读页，与 4 次搜索共享 20 s 预算，证据 `[n]` 跨轮稳定 ≤8、读页后可按新实体补搜 1–2 轮、引用校验不编造、协议失败/DSML 标记回退固定管线；状态行新增阅读/补搜阶段。固定评测 35 题（7 类）以 tools / search_only / fixed 三模式共 95 次真实运行：tools pass 21/30、answer 29/30、evidence 19/25、citation 21/25、读页 2/5；search_only pass 27/30；fixed（含 fallback 5 题）pass 10/35；引用全部在证据内（153/153、158/158、46/46）。真实 VM release 验收读正文、来源冲突、Skydive 两轮、时效英文、无需搜索、历史重开、停止/Esc、无残留与内存（面板打开 WS 157.8 MB / Private 120.7 MB，空闲 180 s 销毁后壳 5.0 MB）；完整 `check.ps1` → `CHECK OK`（254 passed / 6 ignored）。详见 `SLICES/013b.md`、`LOG.md` 与 `eval/search-eval-report.json`。
 
 
 ## 技术栈

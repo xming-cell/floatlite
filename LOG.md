@@ -799,3 +799,28 @@
 
 - 用户判断：功能还要继续做，此刻单独立“只测量不改代码”的内存体检 / 预算片，基线会与后续功能不符，暂不单开该片。
 - 处理：`docs/issues/0001-panel-open-memory.md` 追加处理记录；各片继续保留内存实测证据；等用户给出硬指标或出现具体症状（常驻增长、销毁后残留等）再评估（D019 / D031 不变）。
+
+## 2026-12-25 · 013b 按需读正文与深度补搜（read_page）（D036）
+
+- 用时：约 4.5 小时（实现、读页/DoH/提示词修复、三轮固定评测、VM release 验收、门禁与文档）
+- 结果：交付完成，tag `slice-013b`；254 passed / 0 failed / 6 ignored；完整 `scripts/check.ps1` 退出码 0 → `CHECK OK`（frontend build、fmt、clippy、release 均通过）。`CURRENT.md` 仍为“进行中”，待人工验收后由用户改为已完成。
+- 改动：
+  - 新增 `src/ai/web_page.rs`：仅公开 http/https，解析前及每次重定向前后校验本机/私网 IP 与域名；最多 5 次重定向、响应体 2 MiB、抽取 6000 字、单次读取有截止时间与取消；拒绝 PDF/图片/JSON 等非文本；去脚本/导航后抽主文（article/main 优先）与标题/站点/发布日期；`find` 先找同时含全部关键词的句子，找不到回退含部分关键词的句子，仍无命中回退正文开头 2400 字节选；内存 TTL 缓存 120 s / 16 条（LRU）；系统 DNS 为空/失败时走 `https://223.5.5.5/resolve` JSON DoH（A 不行再 AAAA，4 s 超时、32 KiB 上限，仍做私网校验；仅代理环境无法复核代理解析出的真实目标 IP，为已知边界）。
+  - `src/ai/http.rs`：暴露响应头 `Location` / `Content-Type` 供重定向与类型判断。
+  - `src/ai/tools.rs`：新增 `read_page`（url ≤2048、find ≤100）工具定义与参数校验、每回答读页硬上限 3 次；`CitationFilter` 只放行 `1..=证据数` 的 `[n]`，保留 Markdown 链接、不自动补引用/不编造。
+  - `src/ai/engine.rs`：`web_search` + `read_page` 工具循环（每回答最多 4 次搜索、3 次读页，共享 20 s 预算与取消；按剩余额度动态提供工具；证据池 ≤8 且 `[n]` 跨轮稳定；读页后证据不足/冲突时可由模型补搜 1–2 轮）；读页完成/失败与补搜阶段发 `SearchStatus`（`reading`/`supplementing`）；`run_chat_worker_with` 新增 `allow_tools`/`allow_read` 支持固定管线回退与基线评测；模型把工具调用写进正文（DSML 全角竖线标记）时清屏回退固定管线，额度撤回后再次出现也回退一次、再次出现则改为错误提示，避免标记外泄；系统提示要求具体产品/标准/版本/奖项先检索、官方文档条件需读正文、有工具资料时关键事实必须带 `[n]`。
+  - `src/ai/protocol.rs`、`frontend/src/lib/ai.ts`、`frontend/src/store/ai.ts`、`frontend/src/components/ChatView.vue`：检索状态行新增 `reading`/`supplementing` 阶段；`msg.status === 'interrupted'` 时隐藏检索状态行，停止后不再误显“检索失败，已按已有知识回答”。
+  - 评测：新增 `eval/search-eval.json`（35 题，7 类各 5：proper_noun/follow_up/fresh/english/needs_body/no_search/fallback；needs_body 5 题要求读页+引用）与 `eval/search-eval-report.json`；`engine.rs` 新增 ignored `live_search_eval_manual`，支持 `FLOATLITE_EVAL_FILTER` / `FLOATLITE_EVAL_MODES` 子集调试，三模式 tools/search_only/fixed 共 95 次真实运行，记录搜索/读页调用数（闭包计数）、worker 日志解析的模型轮数、耗时与命中指标。
+  - 文档：`docs/FILEMAP.md` 更新 web_page/engine/tools/http 条目；`TROUBLESHOOTING.md` 新增“只有系统代理、没有本地 DNS 的机器上 read_page 报 dns”；`SLICES/013b.md` 验收记录；`SLICES/README.md` 索引；截图 `docs/shots/013b-read-page.png`、`013b-conflict.png`、`013b-skydive-1.png`、`013b-skydive-2.png`、`013b-fresh-english.png`、`013b-no-search.png`、`013b-history-reopen.png`、`013b-stop.png`。
+- 验收证据：
+  - 单测：`cargo test --lib` 254 passed / 0 failed / 6 ignored；新增 `web_page` 17 测试（抽取/标题/实体、私网与重定向拦截、坏 URL/userinfo、重定向循环、非文本拒绝、响应上限、取消/deadline、find 全词/部分词/正文回退、缓存 TTL/LRU、抽取失败降级、DoH 解析与编码）；engine 新增读页证据复用/补搜/3 次上限/证据编号稳定/取消/DSML 回退/额度撤回回退，tools 新增 read_page 参数解析。
+  - 固定评测（真实端点，95 次，640.47 s）：tools 30 题 pass 21 / answer 29 / evidence 19/25 / official 17/25 / 引用要求命中 21/25 / 有效 153/153 / 读页 5 要求 2 命中 / 无需搜索 5/5 / 平均搜索-读页 0.77-0.23 / 平均轮数 1.97 / 平均 11.29 s；search_only 30 题 pass 27 / answer 30 / evidence 22/25 / official 16/25 / 引用要求 22/25 / 有效 158/158 / 无需搜索 5/5 / 0.77-0 / 1.90 / 5.88 s；fixed 35 题 pass 10 / answer 33 / evidence 5/30 / official 3/30 / 引用要求 5/30 / 有效 46/46 / 无需搜索 5/5 / 0.14-0 / 1.14 / 3.57 s。分类见 `SLICES/013b.md`；`official_hit` 不参与 pass，引用有效率 100%，`search_only` 为同夹具近似 013a 基线。
+  - VM release（最终二进制 2,471,936 字节，2026-12-25 16:38 构建；guest `C:\FloatLiteTest\floatlite-013b6.exe` pid 6080，真实端点，web_search=true）：读正文 `search: 网页读取完成 added=1 total=1 chars=2400 cached=false ms=13820`、两次 cached 216、`worker status=done rounds=4 calls=0 hits=1 searched=true ms=23500`，回答引用 SQLite public domain 原文并带来源 chip（`013b-read-page.png`）；来源冲突 Bitcoin 2008/2009 回答区分白皮书与创世区块并带引用（`013b-conflict.png`，该次读页 deadline 超时）；Skydive 首问 `rounds=3 calls=2 hits=8 ms=24994`，追问 `messages=3`、`rounds=3 calls=1 hits=8 ms=37637` 并带 `[4][6]` 与来源 chip（`013b-skydive-1/2.png`）；时效英文 2025 诺贝尔化学奖 `rounds=2 calls=1 hits=8 ms=22433`、英文三人与 `[5]`（`013b-fresh-english.png`）；无需搜索 1+1 `rounds=1 calls=0 hits=0 searched=false ms=627`（`013b-no-search.png`）；历史重开恢复 4 条消息与来源（`013b-history-reopen.png`）；流式期间 Esc → `ipc: Ai(Stop)`、工具检索取消、`worker status=interrupted rounds=1 calls=1 hits=0 searched=true ms=1699`，界面“回答中断/已停止生成/重新生成”且无检索失败误显（`013b-stop.png`）。013b3 上真实观察到 DSML 回退：`search: 模型把工具调用写进正文，回退固定管线`，随后 `worker status=done rounds=4 calls=1 hits=8 ms=41819`，最终回答带 `[3][6]` 无标记泄漏。日志未出现问题、检索词、URL、正文。
+- 内存/残留（VM）：面板打开时为 8 进程 WS 157.8 MB / Private 120.7 MB（主壳 17.1、panel 5.9、6 个 FloatLite 相关 webview 42.7/1.3/5.3/16.8/4.0/64.7）；关闭 3 s 后 8 进程 WS 约 126.1 MB；空闲约 180 s 后仅主壳 5.0 MB / Private 7.8 MB，本应用 panel 与 6 个 webview 全部退出，`msedgewebview2` 回到系统 7 个；16:50:22 复核仅 `floatlite-013b6` pid 6080（WS 4.2 / Private 5.7 MB），`msedgewebview2` 仍 7。
+- 教训 / 新坑：
+  1. 模型可能把工具调用写成正文 DSML 标记而不是 `tool_calls`，预算耗尽后仍会写；必须视为协议回退并清屏，且回退只允许一次。
+  2. 搜索与读页共享 20 s 预算，在“搜索 + 模型思考”后读页报 timeout/deadline 属预算设计；VM 本地 DNS 为空但走代理可访问时，系统解析失败需 DoH 兜底，不能把 dns 失败与超时混为一谈。
+  3. `find` 多词全不命中原只回 600 字会读不到正文条件；改为全词句 → 部分词句 → 2400 字节选的降级顺序。
+  4. `official_hit` 不宜作为 pass 硬条件（搜索通道未必返回官网）；真实模型对具体可核实事实常不主动搜索，提示词需强调但 `needs_body` 仍只有 2/5 题主动读页，读正文策略仍有提升空间。
+  5. Esc 只在有活动会话（流式）时中断，答案完成后按 Esc 会关闭面板；VM 中断测试需在发送后 2 s 内按 Esc。
+- 遗留：真实 VM 未单独跑“模型不支持工具”场景（fixed 评测 35 题与 mock 单测覆盖）；`needs_body` 固定评测仅 2/5 调用读页、长页定位依赖模型 `find`（`sqlite.org/wal.html` 在 013b4 只读到 Overview）；ISSUE-0001 仍 open（按用户决定暂缓内存体检）；下一片 014 本地只读工具与工具卡片（待开）。

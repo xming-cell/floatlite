@@ -204,6 +204,8 @@ pub(crate) struct TestResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SearchPhase {
     Searching,
+    Supplementing,
+    Reading,
     Done,
     Failed,
 }
@@ -212,6 +214,8 @@ impl SearchPhase {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Searching => "searching",
+            Self::Supplementing => "supplementing",
+            Self::Reading => "reading",
             Self::Done => "done",
             Self::Failed => "failed",
         }
@@ -220,6 +224,8 @@ impl SearchPhase {
     fn parse(text: &str) -> Option<Self> {
         match text {
             "searching" => Some(Self::Searching),
+            "supplementing" => Some(Self::Supplementing),
+            "reading" => Some(Self::Reading),
             "done" => Some(Self::Done),
             "failed" => Some(Self::Failed),
             _ => None,
@@ -974,7 +980,7 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                         return None;
                     }
                 }
-                SearchPhase::Searching => {
+                SearchPhase::Searching | SearchPhase::Supplementing | SearchPhase::Reading => {
                     if hits != 0 || !sources.is_empty() {
                         return None;
                     }
@@ -1626,6 +1632,23 @@ mod tests {
         };
         assert_eq!(decode_event(&encode_event(&searching)), Some(searching));
 
+        for phase in [SearchPhase::Supplementing, SearchPhase::Reading] {
+            let event = AiEvent::SearchStatus {
+                session_id: "s1".into(),
+                phase,
+                provider: String::new(),
+                hits: 0,
+                elapsed_ms: 0,
+                injection_tokens: 0,
+                sources: Vec::new(),
+            };
+            let encoded = encode_event(&event);
+            assert!(encoded
+                .to_string()
+                .contains(&format!("\"phase\":\"{}\"", phase.as_str())));
+            assert_eq!(decode_event(&encoded), Some(event));
+        }
+
         let failed = AiEvent::SearchStatus {
             session_id: "s1".into(),
             phase: SearchPhase::Failed,
@@ -1677,6 +1700,8 @@ mod tests {
             json!({ "type": "search_status", "session_id": "s1", "ok": true, "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0 }),
             json!({ "type": "search_status", "session_id": "../x", "phase": "searching", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
             json!({ "type": "search_status", "session_id": "s1", "phase": "nope", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "reading", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
+            json!({ "type": "search_status", "session_id": "s1", "phase": "supplementing", "provider": "p", "hits": 0, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "https://example.com", "snippet": "s" }] }),
             json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 2, "elapsed_ms": 1, "injection_tokens": 0, "sources": [{ "title": "t", "url": "https://example.com", "snippet": "s" }] }),
             json!({ "type": "search_status", "session_id": "s1", "phase": "done", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),
             json!({ "type": "search_status", "session_id": "s1", "phase": "failed", "provider": "p", "hits": 1, "elapsed_ms": 1, "injection_tokens": 0, "sources": [] }),

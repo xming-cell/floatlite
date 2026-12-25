@@ -2,6 +2,14 @@
 
 > 每踩一个新坑，在这里记一条：现象 → 原因 → 修复 → 如何避免回退。
 
+## read_page 在只有系统代理、没有本地 DNS 的机器上报 dns
+
+- 现象（Win11 测试 VM）：`read_page` 日志 `search: 网页读取失败 kind=Network reason=dns total=0`，但同一 guest 里 `Invoke-WebRequest` 与 `web_search` 都能经代理访问网络；`[System.Net.Dns]::GetHostAddresses('sqlite.org')` 失败，`nslookup` 对 8.8.8.8 与网关 `169.254.156.119` 都超时。
+- 原因：`read_page` 先用本地 `ToSocketAddrs` 解析并拦截私网 IP；WinHTTP 会自动走系统代理并在代理端解析主机，所以在“只有代理、没有本地 DNS”的 VM 上预校验先于抓取失败。
+- 修复：`src/ai/web_page.rs` 的 `resolve_host` 在系统 DNS 失败/为空时改走 `https://223.5.5.5/resolve` 的 JSON DoH（先 A 后 AAAA，4 s 上限、共享调用方 deadline、32 KB 响应上限），解析结果仍交给 `check_public_ip`；私网/本机字面量、重定向与协议校验不变。
+- 已知边界：仅有代理的环境无法在这里复核代理解析出的真实目标 IP（已在代码注释注明）。
+- 避免回退：不要为了在 VM 里跑通而删掉 `read_page` 的预解析/私网校验；排障时同时验证 `Invoke-WebRequest` 与本地 `GetHostAddresses`，区分“网络不通”和“只有本地 DNS 不通”。
+
 ## 图片预览一直加载 / 自定义协议图片 URL 写错 scheme
 
 - 现象：预览遮罩能打开，但图片不显示；原实现拼出的 URL 是 `floatlite://localhost/image/<token>`，与页面基址不一致。

@@ -29,11 +29,12 @@
 - `selection.rs` — 划词限制 / 布局 / 提示词 / 请求体 / 设置；`selection_cards.rs` — 上下文截断、词典/摘要/搜索轻排版解析、追问交接校验、默认目标语言
 
 ### AI `src/ai/`
-- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史；联网检索在现有 `ai-chat` worker 线程内执行：支持工具时走 `web_search` 工具循环（快档 1 次、深档再补 2 次、总预算 20 s、累计证据 ≤8、引用编号过滤），模型不支持工具/协议失败（400/422/非法 tool_call）时回退固定管线（原始问句 + 本地关键词变体，无独立规划模型）；用户明确要求联网但首轮未调工具时确定性补搜一次；`Source` 随 `SearchStatus done` 挂到当前 assistant 消息的 `sources`，失败不阻断回答；工具轮重置正文用 `WorkerEvent::Reset` → `delta_reset`
-- `tools.rs` — `web_search` 工具 schema（queries/freshness/lang）、参数解析与校验、流式 `tool_calls` 分片合并、`SearchBudget` 快慢档/硬上限、协议拒绝状态判定、`CitationFilter` 只放行 `1..=证据数` 的 `[n]`
-- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验（含 `web_search` 开关、`search_status` 事件：`phase searching/done/failed` + `provider/hits/elapsed_ms/injection_tokens/sources`、`delta_reset` 正文清空事件；来源 ≤8，各阶段严格校验条数对应）
+- `engine.rs` — 对话状态机、流式、停止/重试、测试连接、`start_ask`、写历史；联网检索在现有 `ai-chat` worker 线程内执行：支持工具时走 `web_search` + `read_page` 工具循环（快档 1 次、深档再补 2 次、每回答最多 3 次读页、共享总预算 20 s、累计证据 ≤8 且编号跨轮稳定、引用编号过滤；读页成功/失败、补搜阶段发 `SearchStatus`，证据不足时由模型补搜 1–2 轮），模型不支持工具/协议失败（400/422/非法 tool_call）时回退固定管线（原始问句 + 本地关键词变体，无独立规划模型）；用户明确要求联网但首轮未调工具时确定性补搜一次；`Source` 随 `SearchStatus done` 挂到当前 assistant 消息的 `sources`，失败不阻断回答；工具轮重置正文用 `WorkerEvent::Reset` → `delta_reset`；页面正文只进入当次请求的 tool 消息，不写历史
+- `tools.rs` — `web_search`（queries/freshness/lang）与 `read_page`（url/find）工具 schema、参数解析与校验（find ≤100 字、url ≤2048）、流式 `tool_calls` 分片合并、`SearchBudget` 快慢档/硬上限、协议拒绝状态判定、`CitationFilter` 只放行 `1..=证据数` 的 `[n]`
+- `web_page.rs` — `read_page` 网页读取：仅公开 http/https、拦截本机/私网 IP 与域名（含重定向后）、最多 5 次重定向、响应体 2 MiB / 抽取 6000 字 / 单次 20 s 截止与取消；抓取后去脚本/导航抽主文（`article`/`main` 优先）与标题/站点/发布日期；`find` 不区分大小写 AND 匹配句及上下文，无全词命中回退含部分关键词的句子，仍无命中回退开头 2400 字节选；系统 DNS 为空/失败时走 `223.5.5.5` JSON DoH（仅用于解析与私网校验）；内存 TTL 缓存 120 s/16 条；拒绝 PDF/图片/JSON 等非文本；可注入 fetcher/resolver 便于单测
+- `protocol.rs` — 前端 ↔ Rust 的 `AiRequest` / `AiEvent` 与字段校验（含 `web_search` 开关、`search_status` 事件：`phase searching/supplementing/reading/done/failed` + `provider/hits/elapsed_ms/injection_tokens/sources`、`delta_reset` 正文清空事件；来源 ≤8，各阶段严格校验条数对应）
 - `history.rs` — 每会话 JSON 历史、消息 / 图片元数据、校验（assistant 可选 `sources[{title,url,snippet}]` 严格校验 ≤8；user 不得带；旧会话 ≤5 无该键兼容；日志不写检索词与来源）
-- `http.rs` — WinHTTP 流式与错误/超时；`RedirectPolicy` 决定是否跟随 3xx（AI 请求恒 `Never`，搜索用 `Follow`）；`sse.rs` — SSE 解析
+- `http.rs` — WinHTTP 流式与错误/超时；`RedirectPolicy` 决定是否跟随 3xx（AI 请求恒 `Never`，搜索用 `Follow`），响应头暴露 `Location` / `Content-Type`；`sse.rs` — SSE 解析
 - `search.rs` — 联网搜索：三槽并发 `keenable|tavily → firecrawl|exa → bing-rss|bing-html`（槽内串行补位、每槽首份通过即停、单轮 20 s 硬截止，Keenable/Firecrawl/Exa MCP/Tavily keyless 纯 Rust 适配器与解析，新通道 8 s / 512 KB，Bing 12 s / 3 次重试）、时效过滤与日期加权、查询缓存（300 s / 32 条 LRU）、`provider` 去重拼接 ≤40、错误分类（429/5xx Transient、401..=403 BotWall）、收紧的相关性守卫（多 token 需命中 2 个，中文 bigram + ASCII 实体）、canonical URL 合并、渠道共识/官方/标题摘要/日期/中文 bigram 排序（候选 10 → 最多 8）；查询形成 `build_query_plan`（原始问句必为首路，模型/本地补 1–2 路，短追问经 `resolve_follow_up` 带上文专名，时效词路由）；`evidence_is_sufficient` 实体 + 时效校验、`explicit_search_requested` 否定词感知；`build_injection_block`（含站点/日期/通道元数据与引用规则）、`build_failure_block`；`prepare_query`/`strip_task_words` 任务词清洗；查询与命中正文只在内存/会话 JSON
 - `config.rs` — 配置读写/校验（含可选 `context_limit` / `web_search`，不含密钥）；`context.rs` — token 粗估（运行时供检索注入块计数）、`ContextUsage` 编解码、超长错误与 `include_usage` 拒绝识别；`credentials.rs` — Windows 凭据管理器（仅 Rust）
 
@@ -79,6 +80,7 @@
 | AI 请求失败 / 流式断 / 停止重试 | `ai/http.rs`, `ai/sse.rs`, `ai/engine.rs`, `ai/protocol.rs` |
 | 历史/会话恢复/缺图 | `ai/history.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts` |
 | 联网搜索不触发 / 检索失败 / 工具调用异常 / 引用链接打不开 / 检索资料明细为 0 | `ai/search.rs`, `ai/engine.rs`, `ai/tools.rs`, `ai/http.rs`, `core/ipc.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/ChatView.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/lib/context.ts` |
+| 网页读取失败 / 被拦截或重定向 / 正文抽取不对 / 日期缺失 / 阅读或补充搜索阶段不显示 | `ai/web_page.rs`, `ai/engine.rs`, `ai/tools.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/ChatView.vue` |
 | 检索状态行不显示 / 行内来源 chip 不出现 / 悬停或点击不对 / 历史重开无来源 | `ai/engine.rs`, `ai/protocol.rs`, `ai/search.rs`, `ai/history.rs`, `frontend/src/components/ChatView.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/store/ai.ts`, `frontend/src/lib/markdown.ts` |
 | 配置 / 密钥 / 模型列表 | `ai/config.rs`, `ai/credentials.rs`, `frontend/src/components/ConfigView.vue` |
 | 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |

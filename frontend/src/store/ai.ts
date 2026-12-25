@@ -59,7 +59,7 @@ export interface AiState {
   webSearch: boolean
   searchStatus: {
     sessionId: string
-    phase: 'searching' | 'done' | 'failed'
+    phase: 'searching' | 'supplementing' | 'reading' | 'done' | 'failed'
     provider: string
     hits: number
     elapsed_ms: number

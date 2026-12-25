@@ -13,7 +13,8 @@ use windows::Win32::Networking::WinHttp::{
     ERROR_WINHTTP_SECURE_FAILURE, ERROR_WINHTTP_TIMEOUT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
     WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
     WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RETRY_AFTER, WINHTTP_QUERY_STATUS_CODE,
+    WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION,
+    WINHTTP_QUERY_RETRY_AFTER, WINHTTP_QUERY_STATUS_CODE,
 };
 
 use super::config::HttpUrl;
@@ -73,6 +74,10 @@ impl HttpError {
         Self::new(HttpErrorKind::TooLarge, None)
     }
 
+    pub(crate) fn timeout() -> Self {
+        Self::new(HttpErrorKind::Timeout, None)
+    }
+
     fn from_thread() -> Self {
         let code = unsafe { GetLastError() }.0;
         Self::from_code(code)
@@ -110,6 +115,10 @@ pub(crate) struct ResponseHead {
     pub(crate) status: u16,
     pub(crate) retry_after_seconds: Option<u64>,
     pub(crate) https: bool,
+    /// 3xx 时的 `Location` 头（未做相对地址解析）。
+    pub(crate) location: Option<String>,
+    /// 响应 `Content-Type` 头（含 charset 参数）。
+    pub(crate) content_type: Option<String>,
 }
 
 /// 响应头重定向策略。
@@ -306,6 +315,12 @@ pub(crate) fn request(
         status,
         retry_after_seconds,
         https: url.secure,
+        location: if (300..400).contains(&status) {
+            query_header_text(request.0, WINHTTP_QUERY_LOCATION)
+        } else {
+            None
+        },
+        content_type: query_header_text(request.0, WINHTTP_QUERY_CONTENT_TYPE),
     };
 
     let mut buffer = vec![0u8; READ_BUFFER_BYTES];
@@ -339,6 +354,36 @@ pub(crate) fn request(
         on_chunk(&head, &buffer[..read as usize])?;
     }
     Ok(head)
+}
+
+/// 读取一个文本响应头（最多 512 个 UTF-16 单元）；缺失或非 UTF-16 时返回 None。
+fn query_header_text(request: *mut c_void, flag: u32) -> Option<String> {
+    let mut buffer = [0u16; 512];
+    let mut len = (buffer.len() * std::mem::size_of::<u16>()) as u32;
+    unsafe {
+        WinHttpQueryHeaders(
+            request,
+            flag,
+            PCWSTR::null(),
+            Some(buffer.as_mut_ptr() as *mut c_void),
+            &mut len,
+            std::ptr::null_mut(),
+        )
+    }
+    .ok()?;
+    let chars = (len as usize) / std::mem::size_of::<u16>();
+    let text: String = buffer
+        .iter()
+        .take(chars)
+        .take_while(|c| **c != 0)
+        .map(|c| char::from_u32(*c as u32).unwrap_or(' '))
+        .collect();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 fn parse_retry_after(buffer: &[u16], bytes: usize) -> Option<u64> {

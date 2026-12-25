@@ -1379,6 +1379,7 @@ pub(crate) fn explicit_search_requested(raw: &str) -> bool {
 }
 
 /// 证据是否足够支撑直接回答；缺关键实体、无相关命中或时效证据陈旧时判为不足，进入深档补搜。
+#[cfg(test)]
 pub(crate) fn evidence_is_sufficient(
     queries: &[String],
     hits: &[SearchHit],
