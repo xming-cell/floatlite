@@ -786,3 +786,10 @@
   4. 真实模型在工具轮会先返回 `reasoning_content` 且 content 为空；必须忽略 reasoning 并等待 `finish_reason=tool_calls`，`DeltaReset` 仅在确实先输出正文时发。
   5. 本片 VM 上 `mcp Type` 对 WebView 输入框可正常读回，与 012b 记录相反：使用时以读回结果为准，失败再用剪贴板粘贴。
 - 遗留：真实 VM 只跑 Skydive 两轮；「无需搜索」「模型不支持工具回退」由 mock 单测覆盖；ISSUE-0030 待人工验收后关闭（当前仍 open）；013b（read_page + 深度补搜 + 完整评测）与 014（本地只读工具与工具卡片）未开。
+
+## 2026-12-25 · CI 门禁（GitHub Actions）
+
+- 结果：新增 `.github/workflows/ci.yml`（D037）：`windows-latest`，push `main` / PR / 手动触发；pnpm 12.16.1 + Node 24 + stable Rust（rustfmt、clippy）+ pnpm / Rust 缓存；先 `pnpm --dir frontend install --frozen-lockfile`、`pnpm --dir frontend build`，再 `scripts/check.ps1 -SkipInstall -Fast`。不跑 release build、VM 真机与发布；不改常驻运行时与依赖。README 加 CI badge 并更新“无 CI”限制。
+- 验证：workflow YAML 解析通过；本地按同步骤跑通 → `FAST OK`（228 passed / 0 failed / 5 ignored，`check.ps1 -SkipInstall -Fast` 退出码 0）。尚未 push，GitHub 上首次真实运行待推送后确认；branch protection / required check 未开，当前仍只红绿不拦截合并。
+- 下一步判断：等 013a 人工验收；验收后按 D036 先开 013b；内存另立「内存体检」小片（只测量不改代码）再做优化决策，不新建泛化的“内存优化”大片（参见 `docs/issues/0001-panel-open-memory.md`）。
+

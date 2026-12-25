@@ -6,7 +6,7 @@
 >
 > 文档入口说明（2026-12-24）：原 `SLICES.md` 已拆为 `SLICES/<编号>.md`，原 `SPEC.md` 并入 `SLICES/012.md`；本文件历史条目中的 `SLICES.md` / `SPEC.md` 为旧路径。
 
-> **当前最大编号：D036（下一条 D037）**
+ > **当前最大编号：D037（下一条 D038）**
 
 ## 决策索引（先查这里）
 
@@ -51,6 +51,7 @@
 | [D034](#d034) | 2026-12-24 搜索质量片编号为 012，工具调用顺延 013；免费搜索通道参考 dsh-union-search 的免 key 端点移植到 Rust | 排期 / 搜索 |
 | [D035](#d035) | 012 落地：免 key 搜索通道 Keenable 优先、30 s 总预算、宽松相关性、任务词清洗与状态行绑定 | 搜索 / 前端 |
 | [D036](#d036) | 2026-12-24 搜索最终形态：模型工具循环 + 多源证据检索 + 按需读正文；013 拆为搜索工具化 013a/013b | 搜索/架构 |
+| [D037](#d037) | 2026-12-25 新增轻量 CI（windows-latest、只跑快速门禁，不做发布与 PR 强制） | 工程 |
 
 <a id="d001"></a>
 
@@ -596,3 +597,18 @@
 - 验收方向：按 `SLICES/013a.md` 与 `SLICES/013b.md` 的验收（Skydive 两轮会话、专名/追问/时效/需读正文/无需搜索/模型不支持工具回退、30–50 题评测）在真实网络与 VM release 验证；`scripts/check.ps1` → `CHECK OK`；日志不记查询/正文；记录内存、交互与截图证据。
 - 关联：D020（工具边界）、D033（来源结构/日志/上限修订）、D034（免 key 默认）、D035（其固定串行/首份即停/不读正文/不并行/30 s 预算由本决定覆盖；Keenable 优先、任务词清洗、双层注入口径、状态行绑定继续有效）、ISSUE-0030、`SLICES/013a.md`、`SLICES/013b.md`、`SLICES/014.md`。
 - 重审触发：真实端点 function calling 普遍不可用或效果差；循环/读正文导致不可接受的延迟、token 或限流；检索结果仍被低质/SEO 内容主导；用户要求默认启用付费/需 key 通道，或要求浏览器自动化/更大的研究 Agent。
+
+<a id="d037"></a>
+
+## D037 · 2026-12-25 新增轻量 CI（GitHub Actions windows-latest）：只跑快速门禁，不做发布与 PR 强制
+
+- 日期：2026-12-25
+- 来源：用户 2026-12-25 要求加 CI（兼作实习 / 作品集展示）；D031 复审记录「唯一真实缺口是无 CI」。
+- 决定：
+  1. 新增 `.github/workflows/ci.yml`：`push` 到 `main`、任意 `pull_request` 与手动 `workflow_dispatch` 触发；`windows-latest` 上安装 pnpm 12.16.1 / Node 24 / stable Rust（rustfmt、clippy），启用 pnpm 与 Rust 缓存；先 `pnpm --dir frontend install --frozen-lockfile`、`pnpm --dir frontend build`，再执行 `scripts/check.ps1 -SkipInstall -Fast`（前端 typecheck、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`）。
+  2. 不跑 release build、VM 真机 / 交互 / 内存实测，不做自动发布（CD），不引入 AI CR 与 skills；不改 `check.ps1` 的完成信号，不改常驻运行时与依赖。
+  3. 分支保护 / required check 暂不在仓库内配置；当前仍可直接 push `main`，CI 只显示红绿。要拦截合并需在 GitHub 设置里保护 `main` 并把 `fast-check` 设为必需检查，那会强制改走 PR。
+- 为什么：项目 Windows-only 且单人开发，CI 的跨平台价值有限；但干净 runner 能复现 `check.ps1` 的门禁并防漏跑，成本仅为公开仓库 Actions 分钟数。轻量 CI 不加 PR 评审 / 自动发布 / 第二协作者，不命中 D031 重审触发，骨架维持不变。
+- 代价 / 约束：windows-latest 首次跑需编译 Rust 依赖，耗时可能 10 分钟级；runner 的 Rust / Node 版本漂移或网络波动会让 CI 变红；CI 绿灯不代表 VM 真机验收通过，完成信号仍以本地 `check.ps1` + VM 实测为准；首次推送到 GitHub 前尚未实际触发验证。
+- 重审触发：CI 频繁红灯 / 超时或 Actions 分钟数不够；要求合并拦截（需启用分支保护与 PR 流程）；要求自动发布；引入 AI CR 或更多流水线。
+- 关联：D031（无 CI 缺口）、`AGENTS.md` 完成信号、`scripts/check.ps1`、`.github/workflows/ci.yml`。
