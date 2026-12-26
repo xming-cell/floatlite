@@ -919,3 +919,9 @@
 - 实现（纯前端，不改 Rust / 协议 / store / 日志）：新增 `frontend/src/components/SearchActivity.vue`，按 `phase` 显示搜索资料 / 补充搜索 / 阅读网页 / 完成 / 失败的轻量状态卡（图标、辅助说明、进度条、动画，支持 `prefers-reduced-motion`）；检索完成待答时显示「正在整理资料，准备回答」，来源默认展开为两列可点击卡片（编号、标题、域名；点击走既有 `open_url`）；首字到达后自动收起为单行摘要、仍可手动展开；历史来源默认收起可展开。`ChatView.vue` 的检索模型保留 `reading` 等无来源快照下的已保存 sources 回退；`MarkdownBody.vue` 仅在正文可见时追加光标；无检索的空正文显示轻量「正在思考」；来源列表展开不强行滚动到底部。`Icon.vue` 增加 `external` 图标；`docs/FILEMAP.md` 同步。
 - 验证：`pnpm --dir frontend typecheck` / build 通过；完整 `scripts/check.ps1` 退出 0 输出 `CHECK OK`（257 passed / 6 ignored，含 release 构建）。host headless Chrome 705×1060 与 420×700 以合成事件逐态截图/断言：搜索中、补充搜索、完成待答（8 张来源默认展开、无光标）、完成后再阅读（8 张来源仍在、无闪烁）、首字到达（自动收起、1 个光标）、手动展开（8 张）、历史折叠/展开、失败、普通等待、窄屏无横向溢出。截图 `docs/shots/013d-01-searching.png`、`013d-03-done-waiting.png`、`013d-04-reading-with-sources.png`、`013d-05-streaming-collapsed.png`、`013d-06-streaming-expanded.png`、`013d-07-history-collapsed.png`、`013d-08-history-expanded.png`、`013d-09-thinking.png`、`013d-10-failed.png`、`013d-11-narrow-waiting.png`。
 - 限制：预览用合成数据且浏览器无 `window.ipc`，点击来源只验证了降级 toast「无法打开链接，请手动复制」；真实系统浏览器打开、WebView2 字体/动效与真实端点交互尚未在 Win11 VM release 复测（D027）。`CURRENT.md` 保持进行中，待用户人工验收；014 仍未开。
+
+## 2026-12-26 · 013d 人工验收通过，收口
+
+- 用户确认已人工验收完成，013d「检索等待阶段的状态层次与可展开来源列表」收口。实现提交 `30abcf9`（纯前端：SearchActivity / ChatView / MarkdownBody / Icon，附文档与 11 张合成状态预览），未改 Rust / 协议 / store / 日志。
+- 证据沿用实现提交：完整 `scripts/check.ps1` 退出 0、输出 `CHECK OK`（257 passed / 6 ignored，含 release 构建）；705×1060 与 420×700 合成事件预览覆盖搜索中、补搜、阅读、完成待答、流式折叠/展开、历史折叠/展开、失败、普通等待。D027 真机/VM release 人工交互验收由用户完成，未记录新增问题。
+- 状态：`CURRENT.md` 改为「已完成」，`SLICES/013d.md` / `SLICES/README.md` / `AGENTS.md` / `README.md` 已同步；tag `slice-013d` 随收口文档提交移至收口提交。下一片 014 本地只读工具与工具卡片待开（未在本轮启动）。

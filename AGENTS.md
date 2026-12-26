@@ -58,7 +58,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–012b、013a–013c（tag `slice-001` … `slice-013c`），257 个单元测试通过 / 6 ignored，完整 `check.ps1` → `CHECK OK`（013b+013c 于 2026-12-26 一并人工验收通过）。
-- **当前无进行中切片**；013c 已收口（评测 v2 + prompt-v5 + Reset 修复 + 完整门禁/VM 实测）；遗留 ISSUE-0031–0033（VM/代理 read_page 超时、时效检索相关性、多查询搜索上限）deferred，后续单独处理。下一片 **014 本地只读工具与工具卡片** 待开（入口 `SLICES/014.md`，本轮未开）。`CURRENT.md` 状态为已完成。
+- 已完成切片 001–012b、013a–013d（tag `slice-001` … `slice-013d`），257 个单元测试通过 / 6 ignored，完整 `check.ps1` → `CHECK OK`（013d 于 2026-12-26 人工验收通过）。
+- **当前无进行中切片**；013d 已收口（检索等待状态卡与可展开来源列表，纯前端）；013c 遗留 ISSUE-0031–0033（VM/代理 read_page 超时、时效检索相关性、多查询搜索上限）仍 deferred，后续单独处理。下一片 **014 本地只读工具与工具卡片** 待开（入口 `SLICES/014.md`，本轮未开）。`CURRENT.md` 状态为已完成。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。
