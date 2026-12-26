@@ -67,6 +67,7 @@
 
 ### 脚本与文档
 - `scripts/check.ps1` — 门禁（安装→构建→fmt/clippy→测试→build）；`mem.ps1` — 进程树内存；`latency.ps1` — 热键→快窗首帧；`test-launch.ps1` — 临时 LOCALAPPDATA 隔离启动；`gen_icon.py` — 生成图标
+- `eval/` — 搜索固定评测：`search-eval.json`（35 题夹具）、`search-eval-report.json`（最近全量报告）、`README.md`（评测手册与 013c 复测协议）、`runs/013c/`（归档报告）；入口是 `src/ai/engine.rs` 的 ignored 测试 `live_search_eval_manual`，只供真实端点手动评测，不是产品运行时
 - `docs/FILEMAP.md` — 本表；`docs/decision-log.md` — 不可逆决策；`docs/issues/` — 问题台账；`docs/shots/` — 验收截图
 - `CURRENT.md` — 当前任务/状态唯一入口；`SLICES/` — 每片档案与 `README.md` 索引；`README.md` — 用户向概览/实测；`LOG.md` — 各片记录；`TROUBLESHOOTING.md` — 实测坑；`DEV.md` — dev 模式速查；`frontend/design/` — 002 视觉基线
 
@@ -93,6 +94,7 @@
 | 图片预览打不开 / 缩放拖拽异常 / 复制另存失败 | `panel_child.rs`, `imaging.rs`, `store/ai.ts`, `components/ImagePreview.vue`, `core/ipc.rs`, `core/protocol.rs` |
 | 内存超标 / WebView2 残留 | `app.rs`, `panel_host.rs`, `panel_child.rs` + `scripts/mem.ps1` |
 | 日志缺信息 | `logging.rs` 与对应模块；隐私规则：不记文本/密钥 |
+| 搜索质量 / 耗时评测、固定题集、复跑与失败归因 | `eval/README.md`, `eval/search-eval.json`, `src/ai/engine.rs`（`live_search_eval_manual`）；当前计划 `SLICES/013c.md` |
 
 ## 定位步骤
 

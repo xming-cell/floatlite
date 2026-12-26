@@ -523,6 +523,15 @@ fn cache_put(query: &str, freshness: SearchFreshness, hits: &[SearchHit]) {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn clear_query_cache() {
+    if let Some(cache) = QUERY_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.entries.clear();
+        }
+    }
+}
+
 fn cancelled_error() -> SearchError {
     SearchError::new(SearchErrorKind::Transient, "cancelled")
 }
@@ -3772,6 +3781,23 @@ mod tests {
     }
 
     static CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn clear_query_cache_removes_entries() {
+        let _guard = CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let key = format!("clear-cache-test-{}", std::process::id());
+        let hit = SearchHit {
+            title: "缓存".into(),
+            url: "https://example.com/cache".into(),
+            ..Default::default()
+        };
+        cache_put(&key, SearchFreshness::Any, &[hit]);
+        assert!(cache_get(&key, SearchFreshness::Any).is_some());
+        clear_query_cache();
+        assert!(cache_get(&key, SearchFreshness::Any).is_none());
+    }
 
     #[test]
     fn query_cache_expires_ttl_and_evicts_least_recent() {

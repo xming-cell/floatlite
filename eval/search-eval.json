@@ -295,7 +295,9 @@
       ],
       "evidence_terms": [
         "nobel",
-        "physics"
+        "physics",
+        "诺贝尔",
+        "物理学"
       ],
       "official_hosts": [
         "nobelprize.org"
@@ -322,7 +324,9 @@
       ],
       "evidence_terms": [
         "nobel",
-        "chemistry"
+        "chemistry",
+        "诺贝尔",
+        "化学"
       ],
       "official_hosts": [
         "nobelprize.org"
@@ -341,7 +345,9 @@
       ],
       "evidence_terms": [
         "nobel",
-        "literature"
+        "literature",
+        "诺贝尔",
+        "文学"
       ],
       "official_hosts": [
         "nobelprize.org"

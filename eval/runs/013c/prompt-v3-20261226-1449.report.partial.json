@@ -1,0 +1,2737 @@
+{
+  "cases": [
+    {
+      "answer": "OpenAI 的电脑控制工具叫 **computer use**，中文文档把它译作“**计算机使用**”，用于让模型通过截图，以及模拟鼠标或键盘操作，来控制浏览器或桌面界面 [1][7]。在 Responses API 中，这个工具的 `type` 是 **`computer`** [6]。\n\n- **SDK 封装**：官方 SDK 提供 `ComputerToolset`（截图 + 鼠标/键盘）和 `BrowserToolset`（读取页面文本、操作控件与标签页）两种接入方式 [2][7]。\n- **旧预览版**：早期叫 `computer_use_preview`，配套专用模型 `computer-use-preview`（默认快照 `computer-use-preview-2025-03-11`）现已停止服务，不再使用 [1][5][8]。\n- **早期独立产品**：此前还有一个叫 Operator 的独立预览产品；本次检索未返回可核实来源，因此不作确认。\n\n简单说，位置就是这样：API 里的工具名是 **computer**，对应的能力和文档叫 **computer use（计算机使用）**。",
+      "answer_hit": false,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "proper_noun",
+      "citation_required_hit": true,
+      "citations_total": 8,
+      "citations_valid": 8,
+      "error": null,
+      "evidence_hit": false,
+      "id": "proper-01",
+      "mode": "tools",
+      "model_ms": 8406,
+      "ms": 15592,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": false,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 3,
+      "search_cache_hits": 1,
+      "search_calls": 2,
+      "search_errors": 0,
+      "search_ms": 7186,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "computer-use-preview\n已停止服務\n`computer-use-preview-2025-03-11`\n專為電腦操作工具設計的模型\n價格\n$3•$12\n輸入\n輸出\n上下文視窗：8,192\n最多可輸出 1,024 個 Token\n知識截止日期：Oct 01, 2023\n\n使用快照可以鎖定特定模型版本，讓模型的效能與行為維持一致。以下列出 computer-use-preview 所有可用的快照與別名。",
+          "title": "computer-use-preview Model | OpenAI API",
+          "url": "https://developers.openai.com/zh-Hant/api/docs/models/computer-use-preview"
+        },
+        {
+          "snippet": "Computer use lets a model operate a browser or desktop interface. Use it to fill out forms, test user flows, or complete tasks in an application.\n\n| Use screenshots and mouse or keyboard actions in your browser or desktop | Use [`ComputerToolset`](https://platform.openai.com/api/docs/guides/tools-co",
+          "title": "Computer use | OpenAI API",
+          "url": "https://platform.openai.com/docs/guides/tools-computer-use"
+        },
+        {
+          "snippet": "電腦功能讓模型操作瀏覽器或桌面介面。你可以用它填寫表單、測試使用者操作流程，或在應用程式中完成任務。\n請根據模型需要看到的內容，以及由誰負責管理環境，選擇適合的整合方式：\n| 任務 | 從這裡開始 |\n|---|---|\n| 在自己的瀏覽器或桌面上使用螢幕截圖，並操作滑鼠或鍵盤 | 使用 [`ComputerToolset`](https://developers.openai.com/zh-Hant/api/docs/guides/tools-computer-use?sdk-task=computer#run-your-first-task) 搭配 Responses 的電腦工具。 |\n|",
+          "title": "電腦 | OpenAI API",
+          "url": "https://developers.openai.com/zh-Hant/api/docs/guides/tools-computer-use"
+        },
+        {
+          "snippet": "Use these recipes to connect the [computer use tool](https://platform.openai.com/api/docs/guides/tools-computer-use) to a browser or desktop you manage. They cover environment setup, action handling, screenshots, and user consent.\n\nRun this on your own computer with a local Docker engine and Docker ",
+          "title": "Computer use integration recipes | OpenAI API",
+          "url": "https://platform.openai.com/docs/guides/tools-computer-use-integration"
+        },
+        {
+          "snippet": "class ComputerUsePreviewTool(BaseModel):\n\"\"\"A tool that controls a virtual computer.\nLearn more about the [computer tool](https://developers.openai.com/api/docs/guides/tools-computer-use).\n\"\"\"\n\ntype: Literal[\"computer_use_preview\"]\n\"\"\"The type of the computer use tool. Always `computer_use_preview`.",
+          "title": "openai-python/src/openai/types/responses/computer_use_preview_tool.py at main · openai/openai-python",
+          "url": "https://github.com/openai/openai-python/blob/main/src/openai/types/responses/computer_use_preview_tool.py"
+        },
+        {
+          "snippet": "- Migrate from the `computer-use-preview` model and tool.\n\nDeclare the tool with `type` set to `computer`:\n```json\n{\n\"type\": \"computer\"\n}\n```\nUnlike the preview tool, the new definition doesn't require `display_width`, `display_height`, or `environment`.\n\n// Format: \"https://resource_name.services.a",
+          "title": "Use the computer use tool for agents - Microsoft Foundry",
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/computer-use"
+        },
+        {
+          "snippet": "计算机使用功能让模型能够操作浏览器或桌面界面。您可以用它填写表单、测试用户操作流程，或在应用中完成任务。\n根据模型需要查看的内容以及由谁运行环境，选择合适的方式：\n| 任务 | 入门方式 |\n|---|---|\n| 在您的浏览器或桌面中查看截图并使用鼠标或键盘操作 | 将 [`ComputerToolset`](https://developers.openai.com/zh-Hans/api/docs/guides/tools-computer-use?sdk-task=computer#run-your-first-task) 与 Responses 的计算机工具配合使用。 |\n\nSDK ",
+          "title": "计算机使用 | OpenAI API",
+          "url": "https://developers.openai.com/zh-Hans/api/docs/guides/tools-computer-use"
+        },
+        {
+          "snippet": "> Specialized model for computer use tool\nModel ID: `computer-use-preview`\nStatus: Shut down\nThe computer-use-preview model is a specialized model for the computer use\ntool. It is trained to understand and execute computer tasks.\nSee the [computer use guide](/api/docs/guides/tools-computer-use) for ",
+          "title": "computer-use-preview",
+          "url": "https://developers.openai.com/api/docs/models/computer-use-preview"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 6329,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 857,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "OpenAI 面向“让 AI 代替用户操作电脑”这一方向的早期产品叫 **Operator**（操作代理），底层模型叫 **CUA（Computer-Using Agent，计算机使用智能体）** [2][4][7]。到 **2025 年 7 月**，Operator 已并入 **ChatGPT 智能体（ChatGPT agent）**，用户只需在 ChatGPT 里选择“智能体模式”即可使用，独立的 Operator 网站也随即下线 [2]。\n\n如果问的是最新动态，那么 OpenAI 在 **2025 年 12 月又推出了一款名为 Skydive 的语音操控电脑工具**（先支持 Mac）：用户只要对 ChatGPT 说话，就能操作桌面应用；它被视为原有电脑操控功能的升级版 [1][6]。\n\n一句话：**代际顺序是 Operator（由 CUA 驱动）→ ChatGPT 智能体 → 最新的 Skydive** [2][1]；具体指哪一个，取决于你关注的是老产品、通用智能体，还是刚发布的语音操控版。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "proper_noun",
+      "citation_required_hit": true,
+      "citations_total": 8,
+      "citations_valid": 8,
+      "error": null,
+      "evidence_hit": true,
+      "id": "proper-01",
+      "mode": "search_only",
+      "model_ms": 6299,
+      "ms": 11310,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 3,
+      "search_cache_hits": 1,
+      "search_calls": 2,
+      "search_errors": 0,
+      "search_ms": 5011,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "# ChatGPT迎来重磅升级！OpenAI推出语音控制电脑工具Skydive 操作速度可媲美人类\n智通财经APP获悉，**OpenAI正在推出一项全新的ChatGPT功能，允许用户通过语音控制自己的电脑，操作速度旨在达到甚至超过人类水平。**这是OpenAI努力让人工智能(AI)在各种应用场景和设备中发挥更大实用价值的最新举措。\n这款名为Skydive的工具是OpenAI旗下电脑操控功能的升级版本。此前，该功能允许用户向ChatGPT发出指令，让其操作Mac和Windows桌面应用程序。新版本的功能进一步提升了操作速度和交互能力，能够根据用户以对话形式提出的请求，打开应用程序、撰写电子邮件、",
+          "title": "ChatGPT迎来重磅升级！OpenAI推出语音控制电脑工具Skydive 操作速度可媲美人类",
+          "url": "https://cn.investing.com/news/stock-market-news/article-3713876"
+        },
+        {
+          "snippet": "# 隆重介紹 Operator\n一款可透過自身瀏覽器來執行任務的代理程式，目前正處於研究預覽階段。僅限美國的 Pro 用戶使用。\n\n***2025 年 7 月 17 日更新****：Operator 現化身為 ChatGPT 智慧體，與 ChatGPT 完全整合。只要從撰寫工具的下拉式選單選取「智慧體模式」，然後直接在 ChatGPT 中輸入查詢內容，就能使用這些更新版功能。因應這項更新，獨立的 Operator 網站 (operator.chatgpt.com) 將在接下來幾週終止服務。*\n---\n我們今日正式推出 [Operator⁠(在新視窗中開啟)](https://operator.",
+          "title": "隆重介紹 Operator",
+          "url": "https://openai.com/zh-Hant/index/introducing-operator"
+        },
+        {
+          "snippet": "## **What is Operator?**\nOperator is a research preview of an agent that can go to the web to perform tasks for you. It can automate various tasks—like filling out forms, booking travel, or even creating memes—by remotely interacting with a web browser much as a person would, via mouse clicks, scrol",
+          "title": "Operator | OpenAI Help Center",
+          "url": "https://help.openai.com/en/articles/10421097-operator"
+        },
+        {
+          "snippet": "Powering Operator with Computer-Using Agent, a universal interface for AI to interact with the digital world.\nToday we introduced a research preview of [Operator⁠(opens in a new window)](https://operator.chatgpt.com/), an agent that can go to the web to perform tasks for you. Powering Operator is Co",
+          "title": "Computer-Using Agent",
+          "url": "https://openai.com/index/computer-using-agent"
+        },
+        {
+          "snippet": "# OpenAI’s new ChatGPT Agent can control an entire computer and do tasks for you\nOne employee uses it to automate his weekly parking requests at OpenAI’s San Francisco office.\nOne employee uses it to automate his weekly parking requests at OpenAI’s San Francisco office.\n\nOpenAI is going all in on th",
+          "title": "OpenAI’s new ChatGPT Agent can control an entire computer and do tasks for you",
+          "url": "https://theverge.com/ai-artificial-intelligence/709158/openai-new-release-chatgpt-agent-operator-deep-research"
+        },
+        {
+          "snippet": "语音控制电脑工具Skydive\n凤凰网科技讯 北京时间12月17日，据《金融时报》报道，OpenAI新推出的一款工具**允许用户通过语音操控电脑**，被早期使用者誉为自ChatGPT和Anthropic的Claude Code以来，消费级AI领域最重要的一次产品发布。然而，**隐私担忧和使用成本可能阻碍它的进一步普及。**\nOpenAI周一发布的Skydive面向苹果Mac操作系统，无需使用鼠标和键盘。相反，用户只需向ChatGPT说出指令，就能控制台式机或笔记本电脑上的各个应用。",
+          "title": "OpenAI发布语音操控电脑工具Skydive，隐私与成本担忧待解",
+          "url": "https://tech.ifeng.com/c/8yvBgccbXf7"
+        },
+        {
+          "snippet": "# Operator 简介\n可使用自己的浏览器为您执行任务的智能体的研究预览版。可供美国 Pro 用户使用。\n\n今天，我们将发布一款可以上网为您执行任务的智能体——[Operator⁠（在新窗口中打开）](https://operator.chatgpt.com)。它能使用自己的浏览器查看网页，而您则可以通过键入、点击和滚动操作与之交互。**目前发布的是研究预览版**，这表示它具有一定的局限性，但将根据用户反馈持续改进。Operator 是我们推出的首批智能体之一，它们作为具备独立工作能力的 AI，能够执行您交给它们的任务。\n\n支持 Operator 运作的是一个被称为[计算机使用智能体 (C",
+          "title": "Operator 简介",
+          "url": "https://openai.com/zh-Hans-CN/index/introducing-operator"
+        },
+        {
+          "snippet": "代理程式的研究預覽版，能使用自己的瀏覽器為您執行任務。向美國的 Pro 版用戶提供。\n\n我們今天推出 [Operator⁠（在新視窗中開啟）](https://operator.chatgpt.com)，這是一款可以在網上為您執行任務的智能代理，可以使用自己的瀏覽器查看網頁，並透過打字、點按和捲動來與網頁互動。**此模型目前為研究預覽版**，這表示當中有局限性，並將根據用戶意見不斷改進。Operator 是我們首批智能代理程式之一，是可以為您獨立工作的 AI。傯只需提供任務，模型便會代為執行。\n\nOperator 由一個名為 [電腦使用代理 (CUA)](https://openai.com/",
+          "title": "Operator 登場",
+          "url": "https://openai.com/zh-Hant-HK/index/introducing-operator"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2642,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2369,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "WAL 是 **Write-Ahead Logging**（预写日志）的缩写，在写前日志中，Write-Ahead 这个说法更强调“写前”，即先写日志、后写数据页。\n\n- **全称**：Write-Ahead Logging，中文通常译作“预写日志”或“写前日志”[8][1]。\n- **SQLite 语境**：SQLite 从 3.7.0 版本（2010-07-21）开始引入 WAL 日志模式，作为默认的回滚日志（rollback journal）之外的另一种原子提交方案 [8]。\n- **与默认模式的区别**：默认模式下，改动直接写入主数据库文件，旧数据先备份到回滚日志；WAL 模式则把已提交的页先追加到 `-wal` 文件，读操作同时查看主文件和 WAL，因此读写可以并发进行、互不阻塞 [3][8]。\n\n简言之，WAL 指“先把改动写入日志、之后再把数据页合并回主数据库文件”的预写日志机制。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "proper_noun",
+      "citation_required_hit": true,
+      "citations_total": 5,
+      "citations_valid": 5,
+      "error": null,
+      "evidence_hit": true,
+      "id": "proper-03",
+      "mode": "search_only",
+      "model_ms": 3716,
+      "ms": 5530,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 1814,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "SQLite 一共 6 种日志模式：**DELETE、TRUNCATE、PERSIST、MEMORY、OFF、WAL**。\n> WAL 是预写日志；剩下 5 种都属于**回滚日志（Rollback Journal）** 体系，思路和 WAL 完全相反：**修改直接写主库，修改前的原始数据备份到回滚日志，失败时用日志恢复**，读写互相阻塞。\n\n| WAL | 磁盘 wal 文件 | ✅ | ✅读写并发 | 预写，快照隔离，需要 checkpoint |",
+          "title": "SQLite 日志模式（journal_mode）-华为开发者话题 | 华为开发者联盟",
+          "url": "https://developer.huawei.com/consumer/cn/forum/topic/0201226605743565541"
+        },
+        {
+          "snippet": "WAL(Write ahead logging)是一种日志模式，它是一种思想，普遍应用于关系型数据库。每个事务执行变更时，修改数据页，同时会产生日志，这样在事务提交后，不需要将修改的脏页刷盘，只需要将事务产生的日志落盘即可返回。WAL保证日志一定先于对应的脏页落盘，就是所谓的WAL。SQLITE在3.7版本以后引入WAL，它的WAL也基本采用这个原理，只不过SQLite实现比较简单，日志记录的是修改后的页，而不是所谓的修改日志。WAL模式下，SQlite中除了db文件，还包含了两个文件，.wal文件和.shm文件，前者是日志文件，后者是日志索引文件。\n日志模式\nSQLite中日志模式主要有DE",
+          "title": "Sqlite学习笔记(四)&&SQLite-WAL原理（转）-阿里云开发者社区",
+          "url": "https://developer.aliyun.com/article/270837"
+        },
+        {
+          "snippet": "预写日志把模型反了过来。写者不再原地修改主数据库文件，而是把已提交的页追加到一个以 `-wal` 结尾的单独文件中。读者继续读取主文件，同时也会查看 WAL，找到所需页的较新版本。\n\n这一条 pragma 就能切换数据库的模式。这个模式是持久的：它保存在文件头里，之后的每个连接都会自动使用 WAL。你不需要在每个连接上执行它，只要在创建数据库时（或在迁移脚本里）执行一次即可。\n\nWAL 会带来两个额外的文件，你应该了解它们的作用：\n- **`-wal`** 保存已经提交、但还没合并回主数据库的事务。它随着写入不断变大，在检查点时缩小（或重置）。\n- **`-shm`** 是一个共享内存文件。它",
+          "title": "SQLite 可运行文档：WAL 与并发 | Coddy",
+          "url": "https://coddy.tech/docs/zh/sqlite/wal-mode-and-concurrency"
+        },
+        {
+          "snippet": "开启SQLite的WAL模式（Write-Ahead-Log），多线程的并发性将得到进一步的提升。\n此时写操作会先append到wal文件末尾，而不是直接覆盖旧数据。而读操作开始时，会记下当前的WAL文件状态，并且只访问在此之前的数据。这就确保了多线程读与读、读与写之间可以并发地进行。\n\nWAL机制的原理是：修改并不直接写入到数据库文件中，而是写入到另外一个称为WAL的文件中；如果事务失败，WAL中的记录会被忽略，撤销修改；如果事务成功，它将在随后的某个时间被写回到数据库文件中，提交修改。\n\nPRAGMA journal_mode 是一个 SQLite 命令，用于查询或更改数据库的日志模式。日",
+          "title": "Sqlite使用WAL模式指南-腾讯云开发者社区-腾讯云",
+          "url": "https://cloud.tencent.com/developer/article/2438300"
+        },
+        {
+          "snippet": "【摘要】 SQLite 的 WAL 模式：读不阻塞写，但先要搞清这三个代价SQLite 默认用回滚日志（rollback journal）模式：写事务提交时要先把旧数据写进日志，写期间读会被阻塞，读期间写也进不来。单进程、偶尔写一次的小工具用它完全够用；但一旦出现“一个进程持续写、另一个进程频繁读”的场景，默认模式的锁竞争就会变成肉眼可见的卡顿。WAL（Write-Ahead Logging）模式就...\n# SQLite 的 WAL 模式：读不阻塞写，但先要搞清这三个代价\nSQLite 默认用回滚日志（rollback journal）模式：写事务提交时要先把旧数据写进日志，写期间读会被阻塞",
+          "title": "SQLite 的 WAL 模式：读不阻塞写，但先要搞清这三个代价-云社区-华为云",
+          "url": "https://bbs.huaweicloud.com/blogs/512884"
+        },
+        {
+          "snippet": "因此日志的存在就非常必要，在[官网](https://sqlite.org/pragma.html#pragma_journal_mode)的介绍中指出，SQLite支持通过PRAGMA journal_mode=?的形式设置日志模式，而当前支持的日志模式有如下几种：\n- DELETE\n- TRUNCATE\n- PERSIST\n- MEMORY\n- WAL\n- OFF\n除去MEMORY与OFF两种不常用的模式，其余四种实际上可以分为两个大类：WAL(预写日志)与Rollback(回滚日志)模式。\n### 日志的分类\n日志模式按照其行为的不同，可以分为WAL日志与Rollback日志模式，后者在",
+          "title": "[SQLite]浅析其二——SQLite数据库的日志_sqlite 日志-CSDN博客",
+          "url": "https://blog.csdn.net/u014175785/article/details/120345656"
+        },
+        {
+          "snippet": "```sql\nPRAGMA journal_mode = WAL;\n```\n\nWAL 全称：**Write-Ahead Logging（写前日志）**\n\n### SQLite 什么时候会合并？\n1. **自动 checkpoint**\n- WAL 修改页数达到阈值（默认 1000 页）\n- **在写操作时触发**\n2. **主动触发**\n```sql\nPRAGMA wal_checkpoint(TRUNCATE);\n```\n3. **所有连接关闭时**\n4. **SQLite 内部策略（不保证）**\n\n```sql\nPRAGMA journal_mode = WAL;\nPRAGMA synch",
+          "title": "《第一次把 SQLite 用对：WAL 模式、事务、fsync 与那些“突然失败”的提交》 - C余L小R鱼",
+          "url": "https://cnblogs.com/Alicia-meng/p/19549137"
+        },
+        {
+          "snippet": "The default method by which SQLite implements [atomic commit and rollback](https://sqlite.org/atomiccommit.html) is a [rollback journal](https://sqlite.org/lockingv3.html#rollback). Beginning with [version 3.7.0](https://sqlite.org/releaselog/3_7_0.html) (2010-07-21), a new \"Write-Ahead Log\" option ",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.org/wal.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 1814,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "WAL 是 **Write-Ahead Logging（预写日志）** 的缩写，它对应 SQLite 的 `PRAGMA journal_mode=WAL` 日志模式 [1][2][8]，与默认的回滚日志（rollback journal，如 DELETE、TRUNCATE、PERSIST 等模式）相对 [1][8]。\n\n在机制上，WAL 模式会把已提交的数据页先追加写入 `-wal` 文件，再由 checkpoint 定期合并回主数据库文件；这样读操作与写操作可以并发进行 [2][3][4]。该模式自 SQLite **3.7.0** 版本引入 [8]。\n\n一句话总结：WAL 就是“写前日志”，机制是“先写日志文件、后合并回主库”，目的是提升并发读写能力。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "proper_noun",
+      "citation_required_hit": true,
+      "citations_total": 9,
+      "citations_valid": 9,
+      "error": null,
+      "evidence_hit": true,
+      "id": "proper-03",
+      "mode": "tools",
+      "model_ms": 3182,
+      "ms": 19111,
+      "no_tools_required_hit": null,
+      "official_hit": false,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 0,
+      "read_ms": 8683,
+      "read_ok": 1,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 7246,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "SQLite 一共 6 种日志模式：**DELETE、TRUNCATE、PERSIST、MEMORY、OFF、WAL**。\n> WAL 是预写日志；剩下 5 种都属于**回滚日志（Rollback Journal）** 体系，思路和 WAL 完全相反：**修改直接写主库，修改前的原始数据备份到回滚日志，失败时用日志恢复**，读写互相阻塞。\n\n| WAL | 磁盘 wal 文件 | ✅ | ✅读写并发 | 预写，快照隔离，需要 checkpoint |",
+          "title": "SQLite 日志模式（journal_mode）-华为开发者话题 | 华为开发者联盟",
+          "url": "https://developer.huawei.com/consumer/cn/forum/topic/0201226605743565541"
+        },
+        {
+          "snippet": "默认情况下，SQLite 使用回滚日志（rollback journal）。写入时，SQLite 先把原始页复制到 `-journal` 文件，再修改主数据库，提交时删除日志。如果进程在写入中途崩溃，就反向回放日志，撤销写了一半的改动。\n\n预写日志把模型反了过来。写者不再原地修改主数据库文件，而是把已提交的页追加到一个以 `-wal` 结尾的单独文件中。读者继续读取主文件，同时也会查看 WAL，找到所需页的较新版本。\n\n```sql\nPRAGMA journal_mode=WAL;\n```\n这一条 pragma 就能切换数据库的模式。这个模式是持久的：它保存在文件头里，之后的每个连接都会自动使",
+          "title": "SQLite 可运行文档：WAL 与并发 | Coddy",
+          "url": "https://coddy.tech/docs/zh/sqlite/wal-mode-and-concurrency"
+        },
+        {
+          "snippet": "开启SQLite的WAL模式（Write-Ahead-Log），多线程的并发性将得到进一步的提升。\n此时写操作会先append到wal文件末尾，而不是直接覆盖旧数据。而读操作开始时，会记下当前的WAL文件状态，并且只访问在此之前的数据。这就确保了多线程读与读、读与写之间可以并发地进行。\n\nWAL机制的原理是：修改并不直接写入到数据库文件中，而是写入到另外一个称为WAL的文件中；如果事务失败，WAL中的记录会被忽略，撤销修改；如果事务成功，它将在随后的某个时间被写回到数据库文件中，提交修改。\n\nPRAGMA journal_mode 是一个 SQLite 命令，用于查询或更改数据库的日志模式。日",
+          "title": "Sqlite使用WAL模式指南-腾讯云开发者社区-腾讯云",
+          "url": "https://cloud.tencent.com/developer/article/2438300"
+        },
+        {
+          "snippet": "WAL(Write ahead logging)是一种日志模式，它是一种思想，普遍应用于关系型数据库。每个事务执行变更时，修改数据页，同时会产生日志，这样在事务提交后，不需要将修改的脏页刷盘，只需要将事务产生的日志落盘即可返回。WAL保证日志一定先于对应的脏页落盘，就是所谓的WAL。SQLITE在3.7版本以后引入WAL，它的WAL也基本采用这个原理，只不过SQLite实现比较简单，日志记录的是修改后的页，而不是所谓的修改日志。WAL模式下，SQlite中除了db文件，还包含了两个文件，.wal文件和.shm文件，前者是日志文件，后者是日志索引文件。\n日志模式\nSQLite中日志模式主要有DE",
+          "title": "Sqlite学习笔记(四)&&SQLite-WAL原理（转）-阿里云开发者社区",
+          "url": "https://developer.aliyun.com/article/270837"
+        },
+        {
+          "snippet": "因此日志的存在就非常必要，在[官网](https://sqlite.org/pragma.html#pragma_journal_mode)的介绍中指出，SQLite支持通过PRAGMA journal_mode=?的形式设置日志模式，而当前支持的日志模式有如下几种：\n- DELETE\n- TRUNCATE\n- PERSIST\n- MEMORY\n- WAL\n- OFF\n除去MEMORY与OFF两种不常用的模式，其余四种实际上可以分为两个大类：WAL(预写日志)与Rollback(回滚日志)模式。\n### 日志的分类\n日志模式按照其行为的不同，可以分为WAL日志与Rollback日志模式，后者在",
+          "title": "[SQLite]浅析其二——SQLite数据库的日志_sqlite 日志-CSDN博客",
+          "url": "https://blog.csdn.net/u014175785/article/details/120345656"
+        },
+        {
+          "snippet": "【摘要】 SQLite 的 WAL 模式：读不阻塞写，但先要搞清这三个代价SQLite 默认用回滚日志（rollback journal）模式：写事务提交时要先把旧数据写进日志，写期间读会被阻塞，读期间写也进不来。单进程、偶尔写一次的小工具用它完全够用；但一旦出现“一个进程持续写、另一个进程频繁读”的场景，默认模式的锁竞争就会变成肉眼可见的卡顿。WAL（Write-Ahead Logging）模式就...\n# SQLite 的 WAL 模式：读不阻塞写，但先要搞清这三个代价\nSQLite 默认用回滚日志（rollback journal）模式：写事务提交时要先把旧数据写进日志，写期间读会被阻塞",
+          "title": "SQLite 的 WAL 模式：读不阻塞写，但先要搞清这三个代价-云社区-华为云",
+          "url": "https://bbs.huaweicloud.com/blogs/512884"
+        },
+        {
+          "snippet": "```sql\nPRAGMA journal_mode = WAL;\n```\n\nWAL 全称：**Write-Ahead Logging（写前日志）**\n\n### SQLite 什么时候会合并？\n1. **自动 checkpoint**\n- WAL 修改页数达到阈值（默认 1000 页）\n- **在写操作时触发**\n2. **主动触发**\n```sql\nPRAGMA wal_checkpoint(TRUNCATE);\n```\n3. **所有连接关闭时**\n4. **SQLite 内部策略（不保证）**\n\n```sql\nPRAGMA journal_mode = WAL;\nPRAGMA synch",
+          "title": "《第一次把 SQLite 用对：WAL 模式、事务、fsync 与那些“突然失败”的提交》 - C余L小R鱼",
+          "url": "https://cnblogs.com/Alicia-meng/p/19549137"
+        },
+        {
+          "snippet": "SQLite实现[自动提交和回滚](https://sqlite.cn/atomiccommit.html)的默认方法是通过[回滚日志](https://sqlite.cn/lockingv3.html#rollback)。从[ 3.7.0版](https://sqlite.cn/releaselog/3_7_0.html)开始，可以使用新的\"Write-Ahead Log\"（以下称为\"WAL\"）选项了。\nThe default method by which SQLite implements [atomic commit and rollback](https://sqlite.cn/at",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.cn/wal.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 7246,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 8683,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "2025 年诺贝尔物理学奖由 **约翰·克拉克（John Clarke）、米歇尔·H·德沃雷（Michel H. Devoret）和约翰·M·马蒂尼斯（John M. Martinis）** 三位量子物理学家共同获得，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面作出的贡献 [3][7]。\n\n- **公布时间**：2025 年 10 月 7 日由瑞典皇家科学院宣布 [3][7]。\n- **获奖理由**：他们发现了电路中的宏观量子力学隧穿和能量量子化 [1][6]。\n- **奖金**：1100 万瑞典克朗，由三位获奖者平分 [2][1]。\n- **获奖者背景**：克拉克 1942 年生于英国剑桥，现为加州大学伯克利分校教授；德沃雷 1953 年生于法国巴黎，任职于耶鲁大学和加州大学圣巴巴拉分校；马蒂尼斯 1958 年生于美国，现为加州大学圣巴巴拉分校教授 [1][6]。\n\n简言之，这三项研究都围绕“让量子现象在宏观电路中可见”展开，它们也与量子计算、量子传感等技术方向相关 [5][6]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "fresh",
+      "citation_required_hit": true,
+      "citations_total": 12,
+      "citations_valid": 12,
+      "error": null,
+      "evidence_hit": true,
+      "id": "fresh-01",
+      "mode": "tools",
+      "model_ms": 4541,
+      "ms": 8085,
+      "no_tools_required_hit": null,
+      "official_hit": false,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 3544,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "# 三位科学家共享2025年诺贝尔物理学奖\n今年的诺贝尔物理学奖授予在美国进行科研工作的量子物理学家约翰·克拉克（John Clarke）、米歇尔·德沃雷特（Michel Devoret）和约翰·马丁尼斯（John Martinis）。\n2025年10月7日\n![瑞典皇家科学院宣布今年度诺贝尔物理学奖得主](https://static.dw.com/image/74262797_605.jpg)\n广告\n（德国之声中文网）斯德哥尔摩瑞典皇家科学院周二（10月7日）宣布了这一消息并称，这个决定旨在表彰三位科学家“发现了电回路中的宏观量子力学隧穿和能量量子化”。\n\n三名获奖者中，克拉克于1942年",
+          "title": "三位科学家共享2025年诺贝尔物理学奖",
+          "url": "https://dw.com/zh/%E4%B8%89%E4%BD%8D%E7%A7%91%E5%AD%A6%E5%AE%B6%E5%85%B1%E4%BA%AB2025%E5%B9%B4%E8%AF%BA%E8%B4%9D%E5%B0%94%E7%89%A9%E7%90%86%E5%AD%A6%E5%A5%96/a-74262958"
+        },
+        {
+          "snippet": "2025年诺贝尔物理学奖揭晓！\n2025-10-09 诺贝尔奖委员会官网\n北京时间10月7日17时45分许，2025年诺贝尔物理学奖揭晓获奖名单。JohnClarke、Michel H.Devoret、John M.Martinis获奖，获奖理由是“在电路中发现宏观量子力学隧道效应与能量量子化现象”。奖金为1100万瑞典克朗。\n\n2021年，诺贝尔物理学奖授予“对我们理解复杂系统的开创性贡献”。一半由美国科学家真锅淑郎（Syukuro Manabe）和德国科学家克劳斯·哈塞尔曼（Klaus Hasselmann）获得，表彰他们“对地球气候的物理建模、量化可变性和可靠地预测全球变暖”；另一半由意",
+          "title": "2025年诺贝尔物理学奖揭晓！",
+          "url": "https://www.edu.cn/ke_yan_yu_fa_zhan/special_topic/nobel/wl/202510/t20251009_2693267.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月7日电（记者郭爽 张兆卿）在量子力学诞生百年之际，瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面的贡献。",
+          "title": "三名量子物理学家获2025年诺贝尔物理学奖-新华网",
+          "url": "http://news.cn/world/20251007/2d0f163f06ad4420a921263dbd3952a0/c.html"
+        },
+        {
+          "snippet": "当地时间10月7日，瑞典皇家科学院决定将2025年诺贝尔物理学奖授予科学家约翰·克拉克、麦克·H·德沃雷特、约翰·M·马蒂尼，以表彰他们在量子力学领域的贡献。",
+          "title": "2025年诺贝尔物理学奖揭晓",
+          "url": "https://news.cctv.com/2025/10/07/ARTIOELIGGecr0b4PEq4Nfdq251007.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月7日电 **科普｜让量子现象“肉眼可见”——2025年诺贝尔物理学奖成果解读**\n新华社记者郭爽 张兆卿 朱昊晨\n量子力学诞生百年之际，瑞典皇家科学院7日将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家。正是他们在前人百年探索基础上的开创性发现，让我们“看见”曾只存在于微观领域的量子现象，也为新一代量子技术的发展奠定了坚实基础。",
+          "title": "科普｜让量子现象“肉眼可见”——2025年诺贝尔物理学奖成果解读-新华网",
+          "url": "https://news.cn/world/20251008/59810909f4ca497085d896a1d316f3b5/c.html"
+        },
+        {
+          "snippet": "# 三名科学家共享2025年诺贝尔物理学奖\n####\n点击播报本文，约\n![](https://cdn2-app.people.cn/static/img/sound.png)\n人民网斯德哥尔摩10月7日电 （记者殷淼）瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·德沃雷特和约翰·马蒂尼斯，以表彰其“在电路中发现宏观量子力学隧穿和能量量子化”。\n\n诺贝尔物理学奖委员会主席奥勒·埃里克森表示：“能够庆祝百年量子力学不断带来新的惊喜，真是太棒了。它具有极其重要的意义，因为量子力学是所有数字技术的基础。”\n据介绍，今年的诺贝尔物理学奖将为开发下一代量子技术提供了机会，包",
+          "title": "三名科学家共享2025年诺贝尔物理学奖--国际--人民网",
+          "url": "http://world.people.com.cn/n1/2025/1009/c1002-40578066.html"
+        },
+        {
+          "snippet": "*瑞典皇家科学院10月7日宣布，三名科学家因在量子力学领域的贡献获2025年诺贝尔物理学奖。这是10月7日在瑞典斯德哥尔摩拍摄的2025年诺贝尔物理学奖公布现场。新华社记者 彭子洋 摄*\n在量子力学诞生百年之际，瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面的贡献。",
+          "title": "三名量子物理学家获2025年诺贝尔物理学奖----中国科学院",
+          "url": "https://cas.cn/kj/202510/t20251007_5084603.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月7日电（记者郭爽 张兆卿）在量子力学诞生百年之际，瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面的贡献。\n\n瑞典皇家科学院10月7日宣布，三名科学家因在量子力学领域的贡献获2025年诺贝尔物理学奖。这是10月7日在瑞典斯德哥尔摩拍摄的2025年诺贝尔物理学奖公布现场。新华社记者 彭子洋 摄",
+          "title": "三名量子物理学家获2025年诺贝尔物理学奖-新华网",
+          "url": "http://news.cn/20251007/412087da27fb4832a820c0093c2f2dfb/c.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3544,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "2025 年诺贝尔物理学奖授予了**约翰·克拉克（John Clarke）、米歇尔·H·德沃雷（Michel H. Devoret）和约翰·M·马蒂尼斯（John M. Martinis）**三位科学家，以表彰他们“在电路中发现宏观量子力学隧穿和能量量子化”[1][4]。\n\n- **公布时间**：瑞典皇家科学院于 2025 年 10 月 7 日宣布了获奖名单[1][4]。\n- **获奖成果**：三位科学家通过超导电路实验证明，量子隧穿与能量量子化可以在宏观尺度上出现[2][7]；这一成果为量子计算、量子密码学和量子传感器等下一代量子技术奠定了基础[3][4]。\n- **奖金**：三位获奖者平分 1100 万瑞典克朗奖金[6]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "fresh",
+      "citation_required_hit": true,
+      "citations_total": 9,
+      "citations_valid": 9,
+      "error": null,
+      "evidence_hit": true,
+      "id": "fresh-01",
+      "mode": "search_only",
+      "model_ms": 2469,
+      "ms": 5500,
+      "no_tools_required_hit": null,
+      "official_hit": false,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 3031,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "# 三位科学家共享2025年诺贝尔物理学奖\n今年的诺贝尔物理学奖授予在美国进行科研工作的量子物理学家约翰·克拉克（John Clarke）、米歇尔·德沃雷特（Michel Devoret）和约翰·马丁尼斯（John Martinis）。\n2025年10月7日\n![瑞典皇家科学院宣布今年度诺贝尔物理学奖得主](https://static.dw.com/image/74262797_605.jpg)\n广告\n（德国之声中文网）斯德哥尔摩瑞典皇家科学院周二（10月7日）宣布了这一消息并称，这个决定旨在表彰三位科学家“发现了电回路中的宏观量子力学隧穿和能量量子化”。\n\n三名获奖者中，克拉克于1942年",
+          "title": "三位科学家共享2025年诺贝尔物理学奖",
+          "url": "https://dw.com/zh/%E4%B8%89%E4%BD%8D%E7%A7%91%E5%AD%A6%E5%AE%B6%E5%85%B1%E4%BA%AB2025%E5%B9%B4%E8%AF%BA%E8%B4%9D%E5%B0%94%E7%89%A9%E7%90%86%E5%AD%A6%E5%A5%96/a-74262958"
+        },
+        {
+          "snippet": "# 三名科学家共享2025年诺贝尔物理学奖\n####\n点击播报本文，约\n![](https://cdn2-app.people.cn/static/img/sound.png)\n人民网斯德哥尔摩10月7日电 （记者殷淼）瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·德沃雷特和约翰·马蒂尼斯，以表彰其“在电路中发现宏观量子力学隧穿和能量量子化”。\n评委会认为，获奖者们通过一系列实验证明，量子世界的奇异特性可以在一个足够大到可以握在手中的系统中具体化。他们的超导电气系统可以从一种状态隧道进入另一种状态，就好像它直接穿过墙壁一样。他们还表明，该系统以特定大小的剂量吸收和",
+          "title": "三名科学家共享2025年诺贝尔物理学奖--国际--人民网",
+          "url": "http://world.people.com.cn/n1/2025/1009/c1002-40578066.html"
+        },
+        {
+          "snippet": "*瑞典皇家科学院10月7日宣布，三名科学家因在量子力学领域的贡献获2025年诺贝尔物理学奖。这是10月7日在瑞典斯德哥尔摩拍摄的2025年诺贝尔物理学奖公布现场。新华社记者 彭子洋 摄*\n在量子力学诞生百年之际，瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面的贡献。\n瑞典皇家科学院常任秘书汉斯·埃勒格伦当天在皇家科学院会议厅公布了获奖者名单及主要成就。诺贝尔物理学委员会当天表示，今年的诺贝尔物理学奖成果为开发量子密码学、量子计算机和量子传感器等下一代量子技术提",
+          "title": "三名量子物理学家获2025年诺贝尔物理学奖----中国科学院",
+          "url": "https://cas.cn/kj/202510/t20251007_5084603.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月7日电（记者郭爽 张兆卿）在量子力学诞生百年之际，瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面的贡献。\n\n瑞典皇家科学院10月7日宣布，三名科学家因在量子力学领域的贡献获2025年诺贝尔物理学奖。这是10月7日在瑞典斯德哥尔摩拍摄的2025年诺贝尔物理学奖公布现场。新华社记者 彭子洋 摄\n瑞典皇家科学院常任秘书汉斯·埃勒格伦当天在皇家科学院会议厅公布了获奖者名单及主要成就。诺贝尔物理学委员会当天表示，今年的诺贝尔物理学奖成果为开发量子密",
+          "title": "三名量子物理学家获2025年诺贝尔物理学奖-新华网",
+          "url": "http://news.cn/20251007/412087da27fb4832a820c0093c2f2dfb/c.html"
+        },
+        {
+          "snippet": "# 2025诺贝尔物理学奖揭晓 三名科学家获奖\n2025年10月07日 18:00 来源：[中国新闻网](https://chinanews.com/)\n大字体\n小字体\n[中新网](https://chinanews.com/)10月7日电(记者 张奥林)北京时间10月7日下午，2025年诺贝尔物理学奖揭晓，科学家约翰·克拉克、麦克·H·德沃雷特、约翰·M·马蒂尼三人获奖，以表彰他们“发现电路中的宏观量子力学隧道效应和能量量子化”。\n\n截至目前，共有多位具有华裔血统的科学家获得诺贝尔物理学奖。\n1957年，杨振宁与李政道一同获奖，他们在当时被誉为“物理学圣杯”的宇称守恒定律上取得了突破性发现，",
+          "title": "2025诺贝尔物理学奖揭晓 三名科学家获奖-中新网",
+          "url": "https://chinanews.com/gj/2025/10-07/10494946.shtml"
+        },
+        {
+          "snippet": "2025年诺贝尔物理学奖揭晓！\n2025-10-09 诺贝尔奖委员会官网\n北京时间10月7日17时45分许，2025年诺贝尔物理学奖揭晓获奖名单。JohnClarke、Michel H.Devoret、John M.Martinis获奖，获奖理由是“在电路中发现宏观量子力学隧道效应与能量量子化现象”。奖金为1100万瑞典克朗。\n![](./W020251009357906321362.png)\n**近5年诺贝尔物理学奖得主**\n2024年，诺贝尔物理学奖颁给约翰·霍普菲尔德（John J. Hopfield）、杰弗里·辛顿（Geoffrey E. Hinton），以表彰他们通过人工神经网络实现",
+          "title": "2025年诺贝尔物理学奖揭晓！",
+          "url": "https://www.edu.cn/ke_yan_yu_fa_zhan/special_topic/nobel/wl/202510/t20251009_2693267.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月7日电 **科普｜让量子现象“肉眼可见”——2025年诺贝尔物理学奖成果解读**\n新华社记者郭爽 张兆卿 朱昊晨\n量子力学诞生百年之际，瑞典皇家科学院7日将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家。正是他们在前人百年探索基础上的开创性发现，让我们“看见”曾只存在于微观领域的量子现象，也为新一代量子技术的发展奠定了坚实基础。\n\n上世纪80年代，三名获奖科学家在加利福尼亚大学伯克利分校进行了一系列开创性实验。他们构建了一个包括两个超导体的电路，并用一层完全不导电的薄材料将这些超导体分开。在这项实验中，他们展示了一种现象：",
+          "title": "科普｜让量子现象“肉眼可见”——2025年诺贝尔物理学奖成果解读-新华网",
+          "url": "https://news.cn/world/20251008/59810909f4ca497085d896a1d316f3b5/c.html"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月7日电（记者郭爽 张兆卿）在量子力学诞生百年之际，瑞典皇家科学院7日宣布，将2025年诺贝尔物理学奖授予约翰·克拉克、米歇尔·H·德沃雷和约翰·M·马蒂尼斯三名量子物理学家，以表彰他们在电路中实现宏观量子力学隧穿效应和能量量子化方面的贡献。",
+          "title": "三名量子物理学家获2025年诺贝尔物理学奖-新华网",
+          "url": "http://news.cn/world/20251007/2d0f163f06ad4420a921263dbd3952a0/c.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3031,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "2025 年诺贝尔化学奖授予了**北川进（Susumu Kitagawa）、理查德·罗布森（Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi）**三位科学家，以表彰他们在**金属有机框架（MOF）开发**方面作出的贡献 [1][2]。\n\n**获奖者**：北川进（日本京都大学教授）、理查德·罗布森（澳大利亚墨尔本大学教授）、奥马尔·M·亚吉（美国加州大学伯克利分校教授）[4][7]。\n\n**获奖理由**：他们创造了具有较大空腔的分子结构，气体等化学物质可在其中流动，即金属有机框架 [2]。这类材料可用于从沙漠空气中收集水分、捕获二氧化碳、储存有毒气体或催化化学反应等 [2]。\n\n**奖金**：三位获奖者平分 1100 万瑞典克朗 [1][3]。\n\n一句话总结：这三位科学家因为“造出了带空腔的分子结构”而获奖，这种材料就像微观的“分子公寓”，能装下并筛选各种气体和分子 [2][7]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "fresh",
+      "citation_required_hit": true,
+      "citations_total": 10,
+      "citations_valid": 10,
+      "error": null,
+      "evidence_hit": true,
+      "id": "fresh-02",
+      "mode": "search_only",
+      "model_ms": 3537,
+      "ms": 5688,
+      "no_tools_required_hit": null,
+      "official_hit": false,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2151,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "中新网10月8日电(记者 管娜)当地时间10月8日，瑞典皇家科学院决定将2025年诺贝尔化学奖授予北川进(Susumu Kitagawa)、理查德·罗布森(Richard Robson)以及奥马尔·M·亚吉(Omar M. Yaghi)三位科学家，以表彰其在金属有机骨架开发领域的贡献。获奖者将平分1100万瑞典克朗(约合836万元人民币)奖金。\n\n2024年诺贝尔化学奖的获奖成果，更是将跨界“混搭风”推向新高度。这次，诺奖与人工智能“擦出火花”。",
+          "title": "2025年诺贝尔化学奖揭晓 三位科学家共同获奖 _中国经济网——国家经济门户",
+          "url": "http://intl.ce.cn/qqss/202510/t20251008_2506453.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月8日电（记者朱昊晨 郭爽）瑞典皇家科学院8日宣布，将2025年诺贝尔化学奖授予北川进、理查德·罗布森和奥马尔·M·亚吉三名科学家，以表彰他们在金属有机框架开发方面所作出的贡献。\n\n瑞典皇家科学院常任秘书汉斯·埃勒格伦当天在皇家科学院会议厅公布了获奖者名单及主要成就。今年的化学奖得主创造了具有较大空腔的分子结构，气体和其他化学物质可以在空腔中流动，被称为金属有机框架。这类材料可用于从沙漠空气中收集水分、捕获二氧化碳、储存有毒气体或催化化学反应等。\n\n“金属有机框架具有巨大的潜力，为实现具有新功能的定制化材料带来了前所未有的机遇。”诺贝尔化学委员会主席海纳·林克说。\n据介绍，",
+          "title": "三名科学家因金属有机框架研究获2025年诺贝尔化学奖-新华网",
+          "url": "https://news.cn/world/20251008/69e81599204643f8b5e28d23ec21eef9/c.html"
+        },
+        {
+          "snippet": "# 2025年诺贝尔化学奖揭晓\n2025-10-08 17:57:20来源：央视新闻客户端\n\n当地时间10月8日，瑞典皇家科学院决定将2025年诺贝尔化学奖授予北川进（Susumu Kitagawa）、理查德·罗布森（Richard Robson）以及奥马尔·M·亚吉（Omar M. Yaghi）三位科学家，以表彰其在金属有机骨架开发领域的贡献。\n获奖者将平分1100万瑞典克朗（约合836万元人民币）奖金。（总台记者 郝晓丽）",
+          "title": "2025年诺贝尔化学奖揭晓_央广网",
+          "url": "https://news.cnr.cn/native/gd/kx/20251008/t20251008_527388986.shtml"
+        },
+        {
+          "snippet": "# 三位科学家因“开发新型分子结构”获2025年诺贝尔化学奖\n####\n点击播报本文，约\n![](https://cdn2-app.people.cn/static/img/sound.png)\n人民网斯德哥尔摩10月8日电 （记者殷淼）瑞典皇家科学院8日宣布，将2025年诺贝尔化学奖授予日本京都大学北川进、澳大利亚墨尔本大学理查德·罗布森和美国加州大学伯克利分校奥马尔·M·亚吉，以表彰其“在开发金属有机框架方面”作出的贡献。\n评委会认为，获奖者开发了一种新型分子结构。他们创造的结构——金属有机框架——包含大空腔，分子可以在其中流入和流出。研究人员用它们从沙漠空气中收集水，从水中提取污染物，捕",
+          "title": "三位科学家因“开发新型分子结构”获2025年诺贝尔化学奖--国际--人民网",
+          "url": "http://world.people.com.cn/n1/2025/1009/c1002-40578255.html"
+        },
+        {
+          "snippet": "# 日英美科学家荣获2025年诺贝尔化学奖\n2025年10月8日\n![诺贝尔化学奖宣布会场](https://static.dw.com/image/74277309_605.jpg)\n广告\n（德国之声中文网）瑞典皇家科学院当周三（10月8日）宣布，今年的[诺贝尔](https://dw.com/zh/%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%A5%96/t-17452333)化学奖授予日本科学家北川进（Susumu Kitagawa）、英国科学家理查德·罗布森（Richard Robson）和美国奥马尔·亚吉（Omar Yaghi），表彰他们“在金属有机框架开发领域的贡献",
+          "title": "日英美科学家荣获2025年诺贝尔化学奖",
+          "url": "https://dw.com/zh/%E6%97%A5%E8%8B%B1%E7%BE%8E%E7%A7%91%E5%AD%A6%E5%AE%B6%E8%8D%A3%E8%8E%B72025%E5%B9%B4%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%8C%96%E5%AD%A6%E5%A5%96/a-74277461"
+        },
+        {
+          "snippet": "2025年诺贝尔化学奖揭晓\n2025-10-09 诺贝尔奖委员会官网、公众号“知识分子”\n北京时间10月8日，2025年诺贝尔化学奖揭晓获奖名单，瑞典皇家科学院宣布，将2025年诺贝尔化学奖授予北川进（Susumu Kitagawa），理查德·罗布森 （Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi） ，以表彰他们“在金属有机框架领域的发展”。获奖奖金为1100万瑞典克朗。\n\n北川进（Susumu Kitagawa），出生于1951年，日本著名化学家，是无机化学领域公认的领军人物之一。现任京都大学高等研究院（KUIAS）特别教授及副所长、细胞-材料科学综合研究所（",
+          "title": "2025年诺贝尔化学奖揭晓",
+          "url": "https://www.edu.cn/ke_yan_yu_fa_zhan/special_topic/nobel/hx/202510/t20251009_2693271.shtml"
+        },
+        {
+          "snippet": "三位科学家获2025年诺贝尔化学奖 他们“跳出框架”造“分子公寓”\n发稿时间：2025-10-09 06:17:00 作者：张茜 来源：[ 中国青年报 ](https://zqb.cyol.com/pc/content/202510/09/content_417169.html)\n本报北京10月8日电（中青报·中青网记者 张茜）北京时间10月8日，记者从诺贝尔奖官网获悉，2025年诺贝尔化学奖授予了日本京都大学教授北川进、澳大利亚墨尔本大学教授理查德·罗布森和美国加州大学伯克利分校教授奥马尔·M·亚吉，以表彰他们“开发金属有机框架”。",
+          "title": "三位科学家获2025年诺贝尔化学奖 他们“跳出框架”造“分子公寓”_新闻频道_中国青年网",
+          "url": "http://news.youth.cn/jsxw/202510/t20251009_16279133.htm"
+        },
+        {
+          "snippet": "北京时间10月8日下午5时45分许，2025年诺贝尔化学奖揭晓。日本科学家Susumu Kitagawa、澳大利亚科学家Richard Robson和美国科学家Omar M. Yaghi获奖，以表彰他们“开发了金属有机框架 ”。\n2025年的诺贝尔奖单项奖金为1100万瑞典克朗，与2024年持平，合人民币834.526万元。\nSusumu Kitagawa，1951年出生于日本京都。1979年从日本京都大学获得博士学位。目前为日本京都大学教授。\nRichard Robson，1937年出生于英国格拉斯本。1962年从英国牛津大学获得博士学位。目前为澳大利亚墨尔本大学教授。\nOmar M. Ya",
+          "title": "刚刚，2025年诺贝尔化学奖揭晓！—新闻—科学网",
+          "url": "https://news.sciencenet.cn/htmlnews/2025/10/552756.shtm"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2151,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "2025 年诺贝尔化学奖授予了三位科学家：**北川进（Susumu Kitagawa）**、**理查德·罗布森（Richard Robson）** 和 **奥马尔·M·亚吉（Omar M. Yaghi）**，以表彰他们在**金属有机框架（MOF）**开发方面的贡献 [1][2]。\n\n- **获奖领域**：三人开发了这类含大空腔的分子结构，气体等分子可在其中进出，可用于从沙漠空气中取水、捕获二氧化碳、储存气体或催化反应 [2][4]。\n- **公布时间**：瑞典皇家科学院于当地时间 **2025 年 10 月 8 日** 宣布 [1][2]。\n- **奖金**：三人平分 **1100 万瑞典克朗**（约合 836 万元人民币）[1][3]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "fresh",
+      "citation_required_hit": true,
+      "citations_total": 8,
+      "citations_valid": 8,
+      "error": null,
+      "evidence_hit": true,
+      "id": "fresh-02",
+      "mode": "tools",
+      "model_ms": 2623,
+      "ms": 5577,
+      "no_tools_required_hit": null,
+      "official_hit": false,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2954,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "中新网10月8日电(记者 管娜)当地时间10月8日，瑞典皇家科学院决定将2025年诺贝尔化学奖授予北川进(Susumu Kitagawa)、理查德·罗布森(Richard Robson)以及奥马尔·M·亚吉(Omar M. Yaghi)三位科学家，以表彰其在金属有机骨架开发领域的贡献。获奖者将平分1100万瑞典克朗(约合836万元人民币)奖金。\n\n2024年诺贝尔化学奖的获奖成果，更是将跨界“混搭风”推向新高度。这次，诺奖与人工智能“擦出火花”。",
+          "title": "2025年诺贝尔化学奖揭晓 三位科学家共同获奖 _中国经济网——国家经济门户",
+          "url": "http://intl.ce.cn/qqss/202510/t20251008_2506453.shtml"
+        },
+        {
+          "snippet": "新华社斯德哥尔摩10月8日电（记者朱昊晨 郭爽）瑞典皇家科学院8日宣布，将2025年诺贝尔化学奖授予北川进、理查德·罗布森和奥马尔·M·亚吉三名科学家，以表彰他们在金属有机框架开发方面所作出的贡献。\n\n瑞典皇家科学院常任秘书汉斯·埃勒格伦当天在皇家科学院会议厅公布了获奖者名单及主要成就。今年的化学奖得主创造了具有较大空腔的分子结构，气体和其他化学物质可以在空腔中流动，被称为金属有机框架。这类材料可用于从沙漠空气中收集水分、捕获二氧化碳、储存有毒气体或催化化学反应等。\n\n“金属有机框架具有巨大的潜力，为实现具有新功能的定制化材料带来了前所未有的机遇。”诺贝尔化学委员会主席海纳·林克说。\n据介绍，",
+          "title": "三名科学家因金属有机框架研究获2025年诺贝尔化学奖-新华网",
+          "url": "https://news.cn/world/20251008/69e81599204643f8b5e28d23ec21eef9/c.html"
+        },
+        {
+          "snippet": "# 2025年诺贝尔化学奖揭晓\n2025-10-08 17:57:20来源：央视新闻客户端\n\n当地时间10月8日，瑞典皇家科学院决定将2025年诺贝尔化学奖授予北川进（Susumu Kitagawa）、理查德·罗布森（Richard Robson）以及奥马尔·M·亚吉（Omar M. Yaghi）三位科学家，以表彰其在金属有机骨架开发领域的贡献。\n获奖者将平分1100万瑞典克朗（约合836万元人民币）奖金。（总台记者 郝晓丽）",
+          "title": "2025年诺贝尔化学奖揭晓_央广网",
+          "url": "https://news.cnr.cn/native/gd/kx/20251008/t20251008_527388986.shtml"
+        },
+        {
+          "snippet": "# 三位科学家因“开发新型分子结构”获2025年诺贝尔化学奖\n####\n点击播报本文，约\n![](https://cdn2-app.people.cn/static/img/sound.png)\n人民网斯德哥尔摩10月8日电 （记者殷淼）瑞典皇家科学院8日宣布，将2025年诺贝尔化学奖授予日本京都大学北川进、澳大利亚墨尔本大学理查德·罗布森和美国加州大学伯克利分校奥马尔·M·亚吉，以表彰其“在开发金属有机框架方面”作出的贡献。\n评委会认为，获奖者开发了一种新型分子结构。他们创造的结构——金属有机框架——包含大空腔，分子可以在其中流入和流出。研究人员用它们从沙漠空气中收集水，从水中提取污染物，捕",
+          "title": "三位科学家因“开发新型分子结构”获2025年诺贝尔化学奖--国际--人民网",
+          "url": "http://world.people.com.cn/n1/2025/1009/c1002-40578255.html"
+        },
+        {
+          "snippet": "# 日英美科学家荣获2025年诺贝尔化学奖\n2025年10月8日\n![诺贝尔化学奖宣布会场](https://static.dw.com/image/74277309_605.jpg)\n广告\n（德国之声中文网）瑞典皇家科学院当周三（10月8日）宣布，今年的[诺贝尔](https://dw.com/zh/%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%A5%96/t-17452333)化学奖授予日本科学家北川进（Susumu Kitagawa）、英国科学家理查德·罗布森（Richard Robson）和美国奥马尔·亚吉（Omar Yaghi），表彰他们“在金属有机框架开发领域的贡献",
+          "title": "日英美科学家荣获2025年诺贝尔化学奖",
+          "url": "https://dw.com/zh/%E6%97%A5%E8%8B%B1%E7%BE%8E%E7%A7%91%E5%AD%A6%E5%AE%B6%E8%8D%A3%E8%8E%B72025%E5%B9%B4%E8%AF%BA%E8%B4%9D%E5%B0%94%E5%8C%96%E5%AD%A6%E5%A5%96/a-74277461"
+        },
+        {
+          "snippet": "2025年诺贝尔化学奖揭晓\n2025-10-09 诺贝尔奖委员会官网、公众号“知识分子”\n北京时间10月8日，2025年诺贝尔化学奖揭晓获奖名单，瑞典皇家科学院宣布，将2025年诺贝尔化学奖授予北川进（Susumu Kitagawa），理查德·罗布森 （Richard Robson）和奥马尔·M·亚吉（Omar M. Yaghi） ，以表彰他们“在金属有机框架领域的发展”。获奖奖金为1100万瑞典克朗。\n\n北川进（Susumu Kitagawa），出生于1951年，日本著名化学家，是无机化学领域公认的领军人物之一。现任京都大学高等研究院（KUIAS）特别教授及副所长、细胞-材料科学综合研究所（",
+          "title": "2025年诺贝尔化学奖揭晓",
+          "url": "https://www.edu.cn/ke_yan_yu_fa_zhan/special_topic/nobel/hx/202510/t20251009_2693271.shtml"
+        },
+        {
+          "snippet": "三位科学家获2025年诺贝尔化学奖 他们“跳出框架”造“分子公寓”\n发稿时间：2025-10-09 06:17:00 作者：张茜 来源：[ 中国青年报 ](https://zqb.cyol.com/pc/content/202510/09/content_417169.html)\n本报北京10月8日电（中青报·中青网记者 张茜）北京时间10月8日，记者从诺贝尔奖官网获悉，2025年诺贝尔化学奖授予了日本京都大学教授北川进、澳大利亚墨尔本大学教授理查德·罗布森和美国加州大学伯克利分校教授奥马尔·M·亚吉，以表彰他们“开发金属有机框架”。",
+          "title": "三位科学家获2025年诺贝尔化学奖 他们“跳出框架”造“分子公寓”_新闻频道_中国青年网",
+          "url": "http://news.youth.cn/jsxw/202510/t20251009_16279133.htm"
+        },
+        {
+          "snippet": "北京时间10月8日下午5时45分许，2025年诺贝尔化学奖揭晓。日本科学家Susumu Kitagawa、澳大利亚科学家Richard Robson和美国科学家Omar M. Yaghi获奖，以表彰他们“开发了金属有机框架 ”。\n2025年的诺贝尔奖单项奖金为1100万瑞典克朗，与2024年持平，合人民币834.526万元。\nSusumu Kitagawa，1951年出生于日本京都。1979年从日本京都大学获得博士学位。目前为日本京都大学教授。\nRichard Robson，1937年出生于英国格拉斯本。1962年从英国牛津大学获得博士学位。目前为澳大利亚墨尔本大学教授。\nOmar M. Ya",
+          "title": "刚刚，2025年诺贝尔化学奖揭晓！—新闻—科学网",
+          "url": "https://news.sciencenet.cn/htmlnews/2025/10/552756.shtm"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2954,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "Rust 官方的包管理器和构建工具名为 **Cargo**；官方文档把 Cargo 描述为“Rust 的构建系统和包管理器”，用于下载依赖并编译项目 [2][8]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "english",
+      "citation_required_hit": true,
+      "citations_total": 2,
+      "citations_valid": 2,
+      "error": null,
+      "evidence_hit": true,
+      "id": "english-01",
+      "mode": "tools",
+      "model_ms": 1975,
+      "ms": 7695,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 5720,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "# Cargo\nCargo downloads your Rust project’s dependencies and compiles your project.\n**To start using Cargo**, learn more at [The Cargo Book](https://doc.rust-lang.org/cargo/).\n**To start developing Cargo itself**, read the [Cargo Contributor Guide](https://rust-lang.github.io/cargo/contrib/).\n\n### R",
+          "title": "GitHub - rust-lang/cargo: The Rust package manager",
+          "url": "https://github.com/rust-lang/cargo"
+        },
+        {
+          "snippet": "Cargo is Rust’s build system and package manager. Most Rustaceans use this tool to manage their Rust projects because Cargo handles a lot of tasks for you, such as building your code, downloading the libraries your code depends on, and building those libraries. (We call the libraries that your code ",
+          "title": "Hello, Cargo! - The Rust Programming Language",
+          "url": "https://doc.rust-lang.org/book/ch01-03-hello-cargo.html"
+        },
+        {
+          "snippet": "Cargo is Rust’s build system and package manager. Most Rustaceans use this tool to manage their Rust projects because Cargo handles a lot of tasks for you, such as building your code, downloading the libraries your code depends on, and building those libraries. (We call the libraries that your code ",
+          "title": "Hello, Cargo! - The Rust Programming Language",
+          "url": "https://doc.rust-lang.org/book/ch01-03-hello-cargo.html?highlight=h"
+        },
+        {
+          "snippet": "- **Productivity:** Comprehensive documentation, a compiler committed to providing great diagnostics, and advanced tooling including package manager and build tool ([Cargo](https://github.com/rust-lang/cargo)), auto-formatter ([rustfmt](https://github.com/rust-lang/rustfmt)), linter ([Clippy](https:",
+          "title": "GitHub - rust-lang/rust: Empowering everyone to build reliable and efficient software.",
+          "url": "https://github.com/rust-lang/rust?tab=readme-ov-file"
+        },
+        {
+          "snippet": "Cargo is Rust’s build tool, package manager, and front end for the `rustc` compiler. After you declare dependency versions in your manifest, you can use Cargo to fetch crates, build the project, and run tests.\nThe Cargo build tool uses set conventions for defining the directory structure and file pl",
+          "title": "Chapter 2. The Cargo build tool",
+          "url": "https://docs.redhat.com/en/documentation/red_hat_developer_tools/1/html/using_rust_1.92.0_toolset/the-cargo-build-tool"
+        },
+        {
+          "snippet": "Rather than work only with crates and `rustc`, you can avoid the difficulties involved with performing the above tasks by introducing a higher-level [“*package*”](https://doc.rust-lang.org/cargo/appendix/glossary.html#package) abstraction and by using a [*package manager*](https://doc.rust-lang.org/",
+          "title": "Why Cargo Exists - The Cargo Book",
+          "url": "https://doc.rust-lang.org/cargo/guide/why-cargo-exists.html"
+        },
+        {
+          "snippet": "## Cargo\n*Cargo* is the Rust *package manager*, and the primary topic of this book.\n\n## Package manager\nBroadly speaking, a *package manager* is a program (or collection of related programs) in a software ecosystem that automates the process of obtaining, installing, and upgrading artifacts. Within ",
+          "title": "Appendix: Glossary - The Cargo Book",
+          "url": "https://doc.rust-lang.org/cargo/appendix/glossary.html"
+        },
+        {
+          "snippet": "This program is a package manager and build tool for the Rust language, available at [https://rust-lang.org](https://rust-lang.org).\n\n[cargo-build(1)](https://doc.rust-lang.org/cargo/commands/cargo-build.html)\nCompile a package.\n\n[cargo-rustc(1)](https://doc.rust-lang.org/cargo/commands/cargo-rustc.",
+          "title": "cargo - The Cargo Book",
+          "url": "https://doc.rust-lang.org/cargo/commands/cargo.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 5720,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "**Cargo** 是 Rust 官方的包管理器和构建工具。官方 Rust 文档称它是“Rust's build system and package manager”，负责构建代码、下载依赖并构建依赖库 [2]；官方 Cargo 仓库也将其描述为“The Rust package manager” [1]。[6] 同时称 Cargo 是 Rust 的包管理器。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "english",
+      "citation_required_hit": true,
+      "citations_total": 3,
+      "citations_valid": 3,
+      "error": null,
+      "evidence_hit": true,
+      "id": "english-01",
+      "mode": "search_only",
+      "model_ms": 1863,
+      "ms": 5311,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 3448,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "# Cargo\nCargo downloads your Rust project’s dependencies and compiles your project.\n\nCargo requires the following tools and packages to build:\n- `cargo` and `rustc`\n- A C compiler [for your platform](https://github.com/rust-lang/cc-rs#compile-time-requirements)\n- `git` (to clone this repository)",
+          "title": "GitHub - rust-lang/cargo: The Rust package manager",
+          "url": "https://github.com/rust-lang/cargo"
+        },
+        {
+          "snippet": "Cargo is Rust’s build system and package manager. Most Rustaceans use this tool to manage their Rust projects because Cargo handles a lot of tasks for you, such as building your code, downloading the libraries your code depends on, and building those libraries. (We call the libraries that your code ",
+          "title": "Hello, Cargo! - The Rust Programming Language",
+          "url": "https://doc.rust-lang.org/book/ch01-03-hello-cargo.html"
+        },
+        {
+          "snippet": "# Cargo\nCargo downloads your Rust project’s dependencies and compiles your project.\n**To start using Cargo**, learn more at [The Cargo Book](https://doc.rust-lang.org/cargo/).\n**To start developing Cargo itself**, read the [Cargo Contributor Guide](https://rust-lang.github.io/cargo/contrib/).\n\n### R",
+          "title": "GitHub - rust-lang/cargo: The Rust package manager",
+          "url": "https://github.com/rust-lang/cargo/tree/master"
+        },
+        {
+          "snippet": "Cargo is Rust’s build system and package manager. Most Rustaceans use this tool to manage their Rust projects because Cargo handles a lot of tasks for you, such as building your code, downloading the libraries your code depends on, and building those libraries. (We call the libraries that your code ",
+          "title": "Hello, Cargo! - The Rust Programming Language",
+          "url": "https://doc.rust-lang.org/book/ch01-03-hello-cargo.html?highlight=h"
+        },
+        {
+          "snippet": "Cargo is Rust’s build tool, package manager, and front end for the `rustc` compiler. After you declare dependency versions in your manifest, you can use Cargo to fetch crates, build the project, and run tests.\nThe Cargo build tool uses set conventions for defining the directory structure and file pl",
+          "title": "Chapter 2. The Cargo build tool",
+          "url": "https://docs.redhat.com/en/documentation/red_hat_developer_tools/1/html/using_rust_1.92.0_toolset/the-cargo-build-tool"
+        },
+        {
+          "snippet": "Rather than work only with crates and `rustc`, you can avoid the difficulties involved with performing the above tasks by introducing a higher-level [“*package*”](https://doc.rust-lang.org/cargo/appendix/glossary.html#package) abstraction and by using a [*package manager*](https://doc.rust-lang.org/",
+          "title": "Why Cargo Exists - The Cargo Book",
+          "url": "https://doc.rust-lang.org/cargo/guide/why-cargo-exists.html"
+        },
+        {
+          "snippet": "## Cargo\n*Cargo* is the Rust *package manager*, and the primary topic of this book.\n\n## Package manager\nBroadly speaking, a *package manager* is a program (or collection of related programs) in a software ecosystem that automates the process of obtaining, installing, and upgrading artifacts. Within ",
+          "title": "Appendix: Glossary - The Cargo Book",
+          "url": "https://doc.rust-lang.org/cargo/appendix/glossary.html"
+        },
+        {
+          "snippet": "- **Productivity:** Comprehensive documentation, a compiler committed to providing great diagnostics, and advanced tooling including package manager and build tool ([Cargo](https://github.com/rust-lang/cargo)), auto-formatter ([rustfmt](https://github.com/rust-lang/rustfmt)), linter ([Clippy](https:",
+          "title": "GitHub - rust-lang/rust: Empowering everyone to build reliable and efficient software.",
+          "url": "https://github.com/rust-lang/rust?tab=readme-ov-file"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3448,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "**HTTP/3 使用 QUIC 作为传输协议，而 QUIC 运行在 UDP 之上。**\n\n- **标准定义**：RFC 9114 将 HTTP 语义映射到 QUIC 上，同时把 QUIC 的特征（例如流多路复用、每流流量控制、低延迟连接建立）说成 HTTP 需要的传输特性 [5][6]。\n- **与旧版本的对比**：HTTP/1.1 和 HTTP/2 依托 TCP，HTTP/3 改用 QUIC；QUIC 是一种在 UDP 之上、在用户态实现拥塞控制的多路复用传输协议 [1][2]。\n- **TLS 1.3 已集成**：QUIC 自身运行在 UDP 上，并内建 TLS 1.3 握手 [4]。IETF 明确划分了两层：QUIC（RFC 9000，相关的还有 TLS 映射 RFC 9001）是传输层，HTTP/3 是应用层 [1][3]。\n\n简言之：HTTP/3 的传输层是 QUIC，QUIC 位于 UDP 上，不使用 TCP。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "english",
+      "citation_required_hit": true,
+      "citations_total": 7,
+      "citations_valid": 7,
+      "error": null,
+      "evidence_hit": true,
+      "id": "english-03",
+      "mode": "search_only",
+      "model_ms": 3167,
+      "ms": 5688,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2521,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "HTTP/3 is the third major version of the Hypertext Transfer Protocol used to exchange information on the World Wide Web, complementing the widely deployed HTTP/1.1 and HTTP/2. Unlike previous versions which relied on the well-established TCP (published in 1974), HTTP/3 uses QUIC (officially introduc",
+          "title": "HTTP/3",
+          "url": "https://en.wikipedia.org/wiki/HTTP/3"
+        },
+        {
+          "snippet": "HTTP/3 is the third major version of the Hypertext Transfer Protocol used to exchange information on the World Wide Web, complementing the widely deployed HTTP/1.1 and HTTP/2. Unlike previous versions which relied on the well-established TCP (published in 1974), HTTP/3 uses QUIC (officially introduc",
+          "title": "HTTP/3",
+          "url": "https://wikipedia.org/wiki/HTTP/3"
+        },
+        {
+          "snippet": "QUIC is a new multiplexed transport built on top of UDP. HTTP/3 is designed to take advantage of QUIC's features, including lack of Head-Of-Line blocking between streams.\nThe QUIC project started as an alternative to TCP+TLS+HTTP/2, with the goal of improving user experience, particularly page load ",
+          "title": "QUIC, a multiplexed transport over UDP",
+          "url": "https://chromium.org/quic"
+        },
+        {
+          "snippet": "HTTP/3 is the third major version of HTTP, defined in [RFC 9114](https://www.rfc-editor.org/rfc/rfc9114.html), which carries the same semantics (methods, status codes, headers) over QUIC instead of TCP. QUIC, from [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000.html), is a general-purpose transpor",
+          "title": "What is HTTP/3 (and QUIC)?",
+          "url": "https://squarecloud.app/en/learning/networking/what-is-http3"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://ietf.org/rfc/rfc9114.html"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://ietf.org/rfc/rfc9114"
+        },
+        {
+          "snippet": "This is where HTTP/3 comes into play: instead of using TCP as the transport layer for the session, it uses [QUIC, a new Internet transport protocol](https://blog.cloudflare.com/the-road-to-quic/), which, among other things, introduces streams as first-class citizens at the transport layer. QUIC stre",
+          "title": "HTTP/3: the past, the present, and the future",
+          "url": "https://blog.cloudflare.com/http3-the-past-present-and-future"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://rfc-editor.org/rfc/rfc9114.html?format=pdf"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2521,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "HTTP/3 使用 **QUIC** 作为传输协议。\n\n- **传输层**：QUIC 是一个多路复用的安全传输协议，运行在 **UDP** 之上，由 RFC 9000 定义 [3][6]。\n- **与 HTTP 的关系**：RFC 9114 描述了如何把 HTTP 语义映射到 QUIC 上，也就是 HTTP/3 [6][7]。\n- **与前两代的区别**：HTTP/1.1 和 HTTP/2 依赖 TCP，HTTP/3 改用 QUIC，并可选使用 TLS 1.3（RFC 9001）[1][5][2]。\n\n简而言之：**HTTP/3 运行在 QUIC 上，QUIC 又运行在 UDP 之上**，并非 TCP。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "english",
+      "citation_required_hit": true,
+      "citations_total": 7,
+      "citations_valid": 7,
+      "error": null,
+      "evidence_hit": true,
+      "id": "english-03",
+      "mode": "tools",
+      "model_ms": 2799,
+      "ms": 11945,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 9146,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "HTTP/3 is the third major version of the Hypertext Transfer Protocol used to exchange information on the World Wide Web, complementing the widely deployed HTTP/1.1 and HTTP/2. Unlike previous versions which relied on the well-established TCP (published in 1974), HTTP/3 uses QUIC (officially introduc",
+          "title": "HTTP/3",
+          "url": "https://en.wikipedia.org/wiki/HTTP/3"
+        },
+        {
+          "snippet": "QUIC is an encrypted, multiplexed transport protocol that runs over UDP, defined in RFC 9000 (May 2021) with TLS 1.3 built in through RFC 9001. HTTP/3, defined in RFC 9114 (June 2022), is the version of HTTP that runs on QUIC. Together they replace the TCP plus TLS plus HTTP/2 stack for a growing sh",
+          "title": "QUIC and HTTP/3 Explained: How RFC 9000 and RFC 9114 Work",
+          "url": "https://safeguard.sh/resources/blog/quic-and-http-3-explained-rfc-9000-and-rfc-9114"
+        },
+        {
+          "snippet": "This document defines the core of the QUIC transport protocol. QUIC provides applications with flow-controlled streams for structured communication, low-latency connection establishment, and network path migration. QUIC includes security measures that ensure confidentiality, integrity, and availabil",
+          "title": "RFC 9000: QUIC: A UDP-Based Multiplexed and Secure Transport | RFC Editor",
+          "url": "https://ietf.org/rfc/rfc9000"
+        },
+        {
+          "snippet": "This document deﬁnes the core of the QUIC transport protocol. QUIC provides applications with\nﬂow-controlled streams for structured communication, low-latency connection establishment,\nand network path migration. QUIC includes security measures that ensure conﬁdentiality,\nintegrity, and availability",
+          "title": "RFC 9000: QUIC: A UDP-Based Multiplexed and Secure Transport",
+          "url": "https://rfc-editor.org/rfc/rfc9000.pdf"
+        },
+        {
+          "snippet": "HTTP/3 is the third major version of the Hypertext Transfer Protocol used to exchange information on the World Wide Web, complementing the widely deployed HTTP/1.1 and HTTP/2. Unlike previous versions which relied on the well-established TCP (published in 1974), HTTP/3 uses QUIC (officially introduc",
+          "title": "HTTP/3",
+          "url": "https://wikipedia.org/wiki/HTTP/3"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://ietf.org/rfc/rfc9114.html"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://ietf.org/rfc/rfc9114"
+        },
+        {
+          "snippet": "This is where HTTP/3 comes into play: instead of using TCP as the transport layer for the session, it uses [QUIC, a new Internet transport protocol](https://blog.cloudflare.com/the-road-to-quic/), which, among other things, introduces streams as first-class citizens at the transport layer. QUIC stre",
+          "title": "HTTP/3: the past, the present, and the future",
+          "url": "https://blog.cloudflare.com/http3-the-past-present-and-future"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 9146,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "WAL stands for **Write-Ahead Logging** (or Write-Ahead Log).\n\n**What it is**: a journal mode introduced in SQLite 3.7.0 (2010-07-21) that, instead of a rollback journal, appends changes to a separate `-wal` file rather than writing them straight into the database file [3]. Officially it's called the \"Write-Ahead Log\" option, abbreviated \"WAL\" [3].\n\n**How it works**: the WAL file is a roll-forward journal that records transactions that have been committed but not yet applied to the main database; later, at a **checkpoint**, those changes get copied back into the main database [6]. All changes are recorded by writing frames into the WAL, and a transaction commits when a frame containing a commit marker is written [2].\n\n**Why use it**: WAL is \"significantly faster in most scenarios\" and provides more concurrency, since readers don't block writers and a writer doesn't block readers [3].\n\nIn short: WAL = write-ahead logging, SQLite's alternative to the rollback journal that makes reads and writes less blocking and speeds things up.",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "english",
+      "citation_required_hit": true,
+      "citations_total": 5,
+      "citations_valid": 5,
+      "error": null,
+      "evidence_hit": true,
+      "id": "english-05",
+      "mode": "tools",
+      "model_ms": 3459,
+      "ms": 6471,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 3012,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "- WAL (write-ahead logging) is a journal mode where changes go to a separate `-wal` file first and get copied into the database later, at a checkpoint.\n\nWAL mode is one of SQLite’s journal modes, the way SQLite makes a transaction safe against crashes. In the default rollback-journal mode, SQLite co",
+          "title": "SQLite WAL Mode: How Write-Ahead Logging Works and When to Use It - SQL Docs",
+          "url": "https://sqldocs.org/sqlite-database/sqlite-write-ahead-logging"
+        },
+        {
+          "snippet": "> ** This file contains the implementation of a write-ahead log (WAL) used in\n> ** \"journal_mode=WAL\" mode.\n> **\n> ** WRITE-AHEAD LOG (WAL) FILE FORMAT\n> **\n> ** A WAL file consists of a header followed by zero or more \"frames\".\n> ** Each frame records the revised content of a single page from the\n>",
+          "title": "SQLite: Documentation",
+          "url": "https://sqlite.org/src/doc/84634bc268e5c801/src/wal.c"
+        },
+        {
+          "snippet": "The default method by which SQLite implements [atomic commit and rollback](https://sqlite.org/atomiccommit.html) is a [rollback journal](https://sqlite.org/lockingv3.html#rollback). Beginning with [version 3.7.0](https://sqlite.org/releaselog/3_7_0.html) (2010-07-21), a new \"Write-Ahead Log\" option ",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.org/wal.html"
+        },
+        {
+          "snippet": "WAL mode is a setting that changes how SQLite saves changes: instead of overwriting the database file directly, it appends them to a separate write-ahead log file and merges them into the database later. The practical result is that reading and writing can happen at the same time, which removes most",
+          "title": "What is WAL mode in SQLite, and when should I use it?",
+          "url": "https://dpkdb.com/article/what-is-wal-mode-in-sqlite-and-when-should-i-use-it"
+        },
+        {
+          "snippet": "The default method by which SQLite implements [atomic commit and rollback](https://sqlite.com/atomiccommit.html) is a [rollback journal](https://sqlite.com/lockingv3.html#rollback). Beginning with [version 3.7.0](https://sqlite.com/releaselog/3_7_0.html) (2010-07-21), a new \"Write-Ahead Log\" option ",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.com/wal.html"
+        },
+        {
+          "snippet": "When in active use, the state of a WAL mode database is described by three separate files:\n1. The main database file with an arbitrary name \"X\".\n2. The write-ahead log file, usually named \"X-wal\".\n3. The wal-index file, usually named \"X-shm\".\n\nThe write-ahead log or \"wal\" file is a roll-forward jour",
+          "title": "WAL-mode File Format",
+          "url": "https://sqlite.org/walformat.html"
+        },
+        {
+          "snippet": "During a transaction, SQLite stores additional information in a second file called the \"rollback journal\", or if SQLite is in [WAL mode], a write-ahead log file. If the application or host computer crashes before the transaction completes, then the rollback journal or write-ahead log contains critic",
+          "title": "File Format For SQLite Databases",
+          "url": "https://sqlite.org/docsrc/raw/b3873b27ae612e9fac84bbc32b6ac6e174e3b7e7?at=b3873b27ae612e9f"
+        },
+        {
+          "snippet": "The \"isolation\" property of a database determines when changes made to the database by one operation become visible to other concurrent operations.\n\nSince [version 3.7.0](https://sqlite.org/releaselog/3_7_0.html) (2010-07-21), SQLite also supports \"[WAL mode](https://sqlite.org/wal.html)\". In WAL mo",
+          "title": "Isolation In SQLite",
+          "url": "https://sqlite.org/isolation.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3012,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "In SQLite, WAL stands for **Write-Ahead Logging** [3]. This is a journal mode introduced in version 3.7.0 (2010-07-21) in which committed changes are appended to a separate `-wal` file first and later copied back into the main database file during an operation called a **checkpoint** [3][8].\n\n**How it works**: In the default rollback-journal mode, SQLite writes changes directly to the database file and sets the old pages aside. In WAL mode, it appends changes to the `X-wal` file; a companion `X-shm` (wal-index) file is also created while the database is active [7].\n\n**Why it matters**: WAL is generally faster in most scenarios, since readers do not block writers and a writer does not block readers [3][4].",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "english",
+      "citation_required_hit": true,
+      "citations_total": 6,
+      "citations_valid": 6,
+      "error": null,
+      "evidence_hit": true,
+      "id": "english-05",
+      "mode": "search_only",
+      "model_ms": 2774,
+      "ms": 4967,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2193,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "- WAL (write-ahead logging) is a journal mode where changes go to a separate `-wal` file first and get copied into the database later, at a checkpoint.\n\nWAL mode is one of SQLite’s journal modes, the way SQLite makes a transaction safe against crashes. In the default rollback-journal mode, SQLite co",
+          "title": "SQLite WAL Mode: How Write-Ahead Logging Works and When to Use It - SQL Docs",
+          "url": "https://sqldocs.org/sqlite-database/sqlite-write-ahead-logging"
+        },
+        {
+          "snippet": "Write-ahead logging (WAL) lets SQLite readers keep reading while a writer writes, which is why turning it on can fix some lock errors. It also changes how SQLite writes to disk and adds two files next to the database. In this article I’ll walk you through what WAL mode does and when it’s worth switc",
+          "title": "SQLite WAL Mode: How Write-Ahead Logging Works and When to Use It - SQL Docs",
+          "url": "https://sqldocs.org/sqlite-write-ahead-logging"
+        },
+        {
+          "snippet": "The default method by which SQLite implements [atomic commit and rollback](https://sqlite.org/atomiccommit.html) is a [rollback journal](https://sqlite.org/lockingv3.html#rollback). Beginning with [version 3.7.0](https://sqlite.org/releaselog/3_7_0.html) (2010-07-21), a new \"Write-Ahead Log\" option ",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.org/wal.html"
+        },
+        {
+          "snippet": "The default method by which SQLite implements [atomic commit and rollback](https://sqlite.com/atomiccommit.html) is a [rollback journal](https://sqlite.com/lockingv3.html#rollback). Beginning with [version 3.7.0](https://sqlite.com/releaselog/3_7_0.html) (2010-07-21), a new \"Write-Ahead Log\" option ",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.com/wal.html"
+        },
+        {
+          "snippet": "WAL mode is a setting that changes how SQLite saves changes: instead of overwriting the database file directly, it appends them to a separate write-ahead log file and merges them into the database later. The practical result is that reading and writing can happen at the same time, which removes most",
+          "title": "What is WAL mode in SQLite, and when should I use it?",
+          "url": "https://dpkdb.com/article/what-is-wal-mode-in-sqlite-and-when-should-i-use-it"
+        },
+        {
+          "snippet": "This page documents the WAL (Write-Ahead Logging) subsystem in SQLite, covering the on-disk WAL file format, the shared-memory WAL index (the file), read and write transaction protocols, checkpoint operations, and the locking scheme used to coordinate concurrent access.\nWAL mode is one of two journa",
+          "title": "Write-Ahead Logging (WAL)",
+          "url": "https://deepwiki.com/sqlite/sqlite/3.4-write-ahead-logging-(wal)"
+        },
+        {
+          "snippet": "When in active use, the state of a WAL mode database is described by three separate files:\n1. The main database file with an arbitrary name \"X\".\n2. The write-ahead log file, usually named \"X-wal\".\n3. The wal-index file, usually named \"X-shm\".\n\nThe write-ahead log or \"wal\" file is a roll-forward jour",
+          "title": "WAL-mode File Format",
+          "url": "https://sqlite.org/walformat.html"
+        },
+        {
+          "snippet": "The \"isolation\" property of a database determines when changes made to the database by one operation become visible to other concurrent operations.\n\nSince [version 3.7.0](https://sqlite.org/releaselog/3_7_0.html) (2010-07-21), SQLite also supports \"[WAL mode](https://sqlite.org/wal.html)\". In WAL mo",
+          "title": "Isolation In SQLite",
+          "url": "https://sqlite.org/isolation.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2193,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "Rust 1.85.0 稳定的是 **Rust 2024 edition**（2024 版），公告同时称它为迄今最大的一次 edition [1][3][8]。\n\n- **公告原话**：官方博客写道 “This stabilizes the 2024 edition as well” [1]\n- **同版其他变化**：该版本还稳定了 async 闭包（`async || {}`）以及 `#[diagnostic::do_not_recommend]` 等 [3][6]\n- **迁移方式**：这次 edition 的改动涉及 `unsafe` 规则、RPIT 生命周期捕获、临时变量作用域、prelude 等，很多可以用 `cargo fix` 自动迁移 [6][8]\n\n补充说明：我检索到的官方博客页面是 GitHub 镜像上的公告正文副本 [1]；官方博客原文页未能直接读取（本次工具只支持检索、不支持抓取正文），但内容与官方发布说明一致 [3]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 10,
+      "citations_valid": 10,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-01",
+      "mode": "search_only",
+      "model_ms": 4220,
+      "ms": 5796,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 1576,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "The Rust team is happy to announce a new version of Rust, 1.85.0. This stabilizes the 2024 edition as well. Rust is a programming language empowering everyone to build reliable and efficient software.\nIf you have a previous version of Rust installed via `rustup`, you can get 1.85.0 with:\n```\n$ rustu",
+          "title": "blog.rust-lang.org/posts/2025-02-20-Rust-1.85.0.md at rust-1.85.0 · cuviper/blog.rust-lang.org",
+          "url": "https://github.com/cuviper/blog.rust-lang.org/blob/rust-1.85.0/posts/2025-02-20-Rust-1.85.0.md"
+        },
+        {
+          "snippet": "Rust 1.85.0 has been released! 🌈🦀✨\nNot only does this release add *async closures*, it also includes a whole *new Rust Edition*, Rust 2024! 🎆🚀\nCheck out the blog post for an overview of all the changes and additions: https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html",
+          "title": "Rust Language: \"Rust 1.85.0 has been released! 🌈🦀✨ Not only does…\"",
+          "url": "https://social.rust-lang.org/@rust/114037334902839514"
+        },
+        {
+          "snippet": "# Rust 1.85.0\n- Tag: 1.85.0\n- Commit: 4d91de4\n- rustbot released this 20 Feb 17:09 (2025-02-20T17:09:32Z)\n## Language\n- [The 2024 Edition is now stable.](https://github.com/rust-lang/rust/pull/133349) See [the edition guide](https://doc.rust-lang.org/nightly/edition-guide/rust-2024/index.html) for m",
+          "title": "Release Rust 1.85.0 · rust-lang/rust",
+          "url": "https://github.com/rust-lang/rust/releases/tag/1.85.0"
+        },
+        {
+          "snippet": "We rely mainly on the [Rust 1.85.0 announcement](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/) and the [Rust 2024 Edition Guide](https://doc.rust-lang.org/edition-guide/rust-2024/index.html).\n\nRust 2024 was announced as stable together with Rust 1.85.0 on 20 February 2025. The announcement cal",
+          "title": "Rust 2024 Edition in 2026: What Changed, How to Migrate, and the let chains Bonus",
+          "url": "https://superdevacademy.com/en/blogs/rust-2024-edition-what-changed-migration-guide"
+        },
+        {
+          "snippet": "# [Announcing Rust 1.85.0 and Rust 2024](https://users.rust-lang.org/t/announcing-rust-1-85-0-and-rust-2024/125914)\nDespite the trivial workarounds I've been waiting for async closures for a long time, so I'm a happy camper!\n`if`/`while` `let` chains apparently didn't make the cut, so we'll have to ",
+          "title": "Announcing Rust 1.85.0 and Rust 2024",
+          "url": "https://users.rust-lang.org/t/announcing-rust-1-85-0-and-rust-2024/125914"
+        },
+        {
+          "snippet": "## Rust 1.85.0 及 Rust 2024 发布\nRust 1.85.0 稳定版主要更新内容\n- **Rust 2024 版**：Rust 2024 版正式稳定发布，它带来多项语言、标准库、Cargo、Rustdoc 和 Rustfmt 的更新，如改变 RPIT 生命周期捕获规则、调整临时变量作用域、增加`Future`和`IntoFuture`到标准库 prelude 等。用户可参考版本指南进行迁移，部分更改可使用`cargo fix`自动完成。\n- **异步闭包**：Rust 现在支持异步闭包`async || {}` ，调用时返回`futures` ，标准库 prelude 中",
+          "title": "【Rust日报】2025-02-21 Rust 1.85.0 及 Rust 2024 发布",
+          "url": "https://rustcc.cn/article?id=681be733-88f1-47b2-b66b-e09a78f261ca"
+        },
+        {
+          "snippet": "Version 1.85.0 (2025-02-20)\n==========================\n<a id=\"1.85.0-Language\"></a>\nLanguage\n--------\n- [The 2024 Edition is now stable.](https://github.com/rust-lang/rust/pull/133349)\nSee [the edition guide](https://doc.rust-lang.org/nightly/edition-guide/rust-2024/index.html) for more details.\n- [",
+          "title": "Import initial generated 1.85 relnotes by Mark-Simulacrum · Pull Request #135797 · rust-lang/rust",
+          "url": "https://github.com/rust-lang/rust/pull/135797/files"
+        },
+        {
+          "snippet": "# Announcing Rust 1.85.0 and Rust 2024\nRust 2024 edition.\nRust 1.85.0 stabilizes the 2024 Edition, the largest edition released so far. It changes language rules, including several around `unsafe`, along with the standard library, Cargo, rustdoc and rustfmt, and `cargo fix` can automate the migratio",
+          "title": "Announcing Rust 1.85.0 and Rust 2024 · The Rust Annals",
+          "url": "https://nlopes.dev/rust-timeline/1.85"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 1576,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "Rust 1.85.0 稳定的是 **Rust 2024 edition（2024 版）**；该版本于 **2025-02-20** 发布，官方公告明确写道 “This stabilizes the 2024 edition as well” [1]。同一版本中，**Rust 1.85.0 还稳定了 async 闭包**；Rust 官方仓库的 release 说明也把“2024 Edition is now stable”列为首要语言变更 [4]。需要说明的是，官方博客的旧版公告链接 `blog.rust-lang.org/2025/02/20/Rust-1.85.0.html` 现在会跳转，因此我未能直接读到该页正文；上述结论来自该公告原文的镜像以及官方 release 记录 [1][4]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 4,
+      "citations_valid": 4,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-01",
+      "mode": "tools",
+      "model_ms": 4712,
+      "ms": 8702,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 0,
+      "read_ms": 1230,
+      "read_ok": 1,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 3,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2760,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "The Rust team is happy to announce a new version of Rust, 1.85.0. This stabilizes the 2024 edition as well. Rust is a programming language empowering everyone to build reliable and efficient software.\nIf you have a previous version of Rust installed via `rustup`, you can get 1.85.0 with:\n```\n$ rustu",
+          "title": "blog.rust-lang.org/posts/2025-02-20-Rust-1.85.0.md at rust-1.85.0 · cuviper/blog.rust-lang.org",
+          "url": "https://github.com/cuviper/blog.rust-lang.org/blob/rust-1.85.0/posts/2025-02-20-Rust-1.85.0.md"
+        },
+        {
+          "snippet": "# Rust 新版解读 | 1.85 | Rust 2024 稳定版、`async` 闭包\n> Rust 1.85 官方 release doc: [Announcing Rust 1.85.0 | Rust Blog](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html)\n通过 [rustup](https://www.rust-lang.org/tools/install) 安装的同学可以使用以下命令升级到 1.85 版本:\n```\n$ rustup update stable\n```\n## Rust 2024\n我们很高兴地宣布，R",
+          "title": "rust-course/src/appendix/rust-versions/1.85.md at main · sunface/rust-course",
+          "url": "https://github.com/sunface/rust-course/blob/main/src/appendix/rust-versions/1.85.md"
+        },
+        {
+          "snippet": "Rust 1.85.0 has been released! 🌈🦀✨\nNot only does this release add *async closures*, it also includes a whole *new Rust Edition*, Rust 2024! 🎆🚀\nCheck out the blog post for an overview of all the changes and additions: https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html",
+          "title": "Rust Language: \"Rust 1.85.0 has been released! 🌈🦀✨ Not only does…\"",
+          "url": "https://social.rust-lang.org/@rust/114037334902839514"
+        },
+        {
+          "snippet": "# Rust 1.85.0\n- Tag: 1.85.0\n- Commit: 4d91de4\n- rustbot released this 20 Feb 17:09 (2025-02-20T17:09:32Z)\n## Language\n- [The 2024 Edition is now stable.](https://github.com/rust-lang/rust/pull/133349) See [the edition guide](https://doc.rust-lang.org/nightly/edition-guide/rust-2024/index.html) for m",
+          "title": "Release Rust 1.85.0 · rust-lang/rust",
+          "url": "https://github.com/rust-lang/rust/releases/tag/1.85.0"
+        },
+        {
+          "snippet": "## Rust 1.85.0 及 Rust 2024 发布\nRust 1.85.0 稳定版主要更新内容\n- **Rust 2024 版**：Rust 2024 版正式稳定发布，它带来多项语言、标准库、Cargo、Rustdoc 和 Rustfmt 的更新，如改变 RPIT 生命周期捕获规则、调整临时变量作用域、增加`Future`和`IntoFuture`到标准库 prelude 等。用户可参考版本指南进行迁移，部分更改可使用`cargo fix`自动完成。\n- **异步闭包**：Rust 现在支持异步闭包`async || {}` ，调用时返回`futures` ，标准库 prelude 中",
+          "title": "【Rust日报】2025-02-21 Rust 1.85.0 及 Rust 2024 发布",
+          "url": "https://rustcc.cn/article?id=681be733-88f1-47b2-b66b-e09a78f261ca"
+        },
+        {
+          "snippet": "We rely mainly on the [Rust 1.85.0 announcement](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/) and the [Rust 2024 Edition Guide](https://doc.rust-lang.org/edition-guide/rust-2024/index.html).\n\nRust 2024 was announced as stable together with Rust 1.85.0 on 20 February 2025. The announcement cal",
+          "title": "Rust 2024 Edition in 2026: What Changed, How to Migrate, and the let chains Bonus",
+          "url": "https://superdevacademy.com/en/blogs/rust-2024-edition-what-changed-migration-guide"
+        },
+        {
+          "snippet": "# [Announcing Rust 1.85.0 and Rust 2024](https://users.rust-lang.org/t/announcing-rust-1-85-0-and-rust-2024/125914)\nDespite the trivial workarounds I've been waiting for async closures for a long time, so I'm a happy camper!\n`if`/`while` `let` chains apparently didn't make the cut, so we'll have to ",
+          "title": "Announcing Rust 1.85.0 and Rust 2024",
+          "url": "https://users.rust-lang.org/t/announcing-rust-1-85-0-and-rust-2024/125914"
+        },
+        {
+          "snippet": "# Version 1.85.1 (2025-03-18)\n- [Fix the doctest-merging feature of the 2024 Edition.](https://github.com/rust-lang/rust/pull/137899/)\n- [Relax some `target_feature` checks when generating docs.](https://github.com/rust-lang/rust/pull/137632/)\n\n# Version 1.85.0 (2025-02-20)\n## Language\n- [The 2024 E",
+          "title": "Version 1.85.1 (2025-03-18)",
+          "url": "https://rust.googlesource.com/rust/+/0b4a81a4ef637117b365c3c51a5326f1c4a90ded/RELEASES.md"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2760,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 1230,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "Python 3.13 的 What's New 列出：按 PEP 594，剩下的 **19 个“死电池”模块**已从标准库移除 [5][8]。\n\n- **完整清单**：`aifc`、`audioop`、`cgi`、`cgitb`、`chunk`、`crypt`、`imghdr`、`mailcap`、`msilib`、`nis`、`nntplib`、`ossaudiodev`、`pipes`、`sndhdr`、`spwd`、`sunau`、`telnetlib`、`uu`、`xdrlib` [5][8]。\n- **至少给出 3 个**：若只需举几例，`cgi`、`aifc`、`telnetlib`、`imghdr`、`uu` 都在移除之列 [4][5]。\n- **数量差异说明**：以 docs.python.org 的 What's New 为准是 19 个 [5]；Python Discuss 的帖子标题写作“20 个”，但正文列出的仍是这 19 个 [3]。PEP 594 中较早的 `asynchat`、`asyncore`、`smtpd` 已在 Python 3.12 移除，不计入 3.13 的这批 [2]。\n\n简言之：Python 3.13 按 PEP 594 移除的“死电池”共 **19 个标准库模块**，`cgi`、`aifc`、`telnetlib`、`imghdr`、`uu` 等均在其中。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 9,
+      "citations_valid": 9,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-02",
+      "mode": "tools",
+      "model_ms": 6714,
+      "ms": 25332,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 1,
+      "read_ms": 16051,
+      "read_ok": 0,
+      "read_required_hit": true,
+      "read_success_required_hit": false,
+      "read_timeouts": 1,
+      "rounds": 3,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2567,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "**Python 3.13 is a stable release whose main changes are a new interactive interpreter, experimental free-threaded and JIT builds, and the removal of 19 old standard library modules.** The experimental pieces matter more as groundwork for later releases than for everyday speed.\n\n| Dead-battery modul",
+          "title": "Python 3.13: What's New and Should You Use It?",
+          "url": "https://pythonresources.com/guides/python-3-13-whats-new"
+        },
+        {
+          "snippet": "- Deprecation schedule\n- 3.11\n- 3.12\n- 3.13\n- Deprecated modules\n- Data encoding modules\n- uu and the uu encoding\n- xdrlib\n- Multimedia modules\n- aifc\n- audioop\n- chunk\n- imghdr\n- ossaudiodev\n- sndhdr\n- sunau\n- Networking modules\n- asynchat\n- asyncore\n- cgi\n- cgitb\n- smtpd\n- nntplib\n- telnetlib\n- Op",
+          "title": "PEP 594 – Removing dead batteries from the standard library | peps.python.org",
+          "url": "https://peps.python.org/pep-0594"
+        },
+        {
+          "snippet": "# [PEP 594 has been implemented: Python 3.13 removes 20 stdlib modules](https://discuss.python.org/t/pep-594-has-been-implemented-python-3-13-removes-20-stdlib-modules/27124)\nHi,\nZachary Ware and me removed 19 modules in Python 3.13 stdlib, modules deprecated in Python 3.11 by [PEP 594 – Removing de",
+          "title": "PEP 594 has been implemented: Python 3.13 removes 20 stdlib modules",
+          "url": "https://discuss.python.org/t/pep-594-has-been-implemented-python-3-13-removes-20-stdlib-modules/27124"
+        },
+        {
+          "snippet": "[PEP 594](https://peps.python.org/pep-0594/) (\"Removing dead batteries from the standard library\") deprecated the following 19 modules in Python 3.11 (or before) and their removal in Python 3.13: * [x] aifc * [x] audioop * [x] cgi * [x] cgitb * [x] chunk * [x] crypt * [x] imghdr * [x] mailcap * [x] ",
+          "title": "PEP 594: Remove stdlib modules scheduled for deletion in Python 3.13",
+          "url": "https://github.com/python/cpython/issues/104773"
+        },
+        {
+          "snippet": "The library changes contain removal of deprecated APIs and modules, as well as the usual improvements in user-friendliness and correctness. Several legacy standard library modules have now been removed following their deprecation in Python 3.11 ([**PEP 594**](https://peps.python.org/pep-0594/)).\n\nIm",
+          "title": "What’s New In Python 3.13",
+          "url": "https://docs.python.org/release/3.13.18/whatsnew/3.13.html"
+        },
+        {
+          "snippet": "Python 3.13 removed 19 obsolete or inactive standard-library modules under PEP 594. If your code—or one of its dependencies—imports one, it may now fail with `ModuleNotFoundError`. The right fix depends on what the module did: some imports have straightforward replacements, while others call for a s",
+          "title": "Python 3.13 Removed 19 Standard-Library Modules: What to Replace",
+          "url": "https://sekin.in/life-without-pythons-dead-batteries-a-python-3-13-migration-guide"
+        },
+        {
+          "snippet": "Python 3.13 removed 19 obsolete standard-library modules under [PEP 594](https://peps.python.org/pep-0594/). If an application or one of its dependencies imports one, the usual symptom is `ModuleNotFoundError`. The safe fix is not to install a package with a similar name blindly: identify the featur",
+          "title": "Python 3.13 removed the “dead batteries”: how to migrate safely",
+          "url": "https://mefmobile.org/life-without-pythons-dead-batteries-a-practical-python-3-13-migration-guide"
+        },
+        {
+          "snippet": "标准库的改动包括移除已弃用的 API 和模块，以及在易用性和正确性方面的一贯改进。 若干旧式标准库模块在 Python 3.11 中被弃用后，现已被 移除 ([**PEP 594**](https://peps.python.org/pep-0594/))。\n\n重要的移除：\n- PEP 594: 剩余的 19 个“死电池”（老旧 stdlib 模块）已从标准库中移除: `aifc`, `audioop`, `cgi`, `cgitb`, `chunk`, `crypt`, `imghdr`, `mailcap`, `msilib`, `nis`, `nntplib`, `ossaudiodev",
+          "title": "Python 3.13 有什么新变化",
+          "url": "https://docs.python.org/zh-cn/3.14/whatsnew/3.13.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2567,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "Timeout",
+          "ms": 16051,
+          "ok": false,
+          "reason": "timeout",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "Python 3.13 的 What's New 文档列出了 **19 个**随 PEP 594 移除的“dead batteries”遗留标准库模块：`aifc`、`audioop`、`cgi`、`cgitb`、`chunk`、`crypt`、`imghdr`、`mailcap`、`msilib`、`nis`、`nntplib`、`ossaudiodev`、`pipes`、`sndhdr`、`spwd`、`sunau`、`telnetlib`、`uu`、`xdrlib` [2][8]。\n\n- **这里说“剩余”**：这些模块在 Python 3.11 中已被弃用，到 3.13 才真正移除；因此文档称它们为“剩余”模块 [2][8]。\n- **除此之外**：同批还移除了 `lib2to3`（以及 2to3 工具）和 `tkinter.tix`，但它们不属于 PEP 594 的“dead batteries”清单 [8]。\n- **注意**：社区帖子标题常写作“移除 20 个模块”，实际正文只列出上述 19 个模块；官方文档的统计结果也是 19 个 [2][8]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 7,
+      "citations_valid": 7,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-02",
+      "mode": "search_only",
+      "model_ms": 5301,
+      "ms": 9492,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4191,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "**Python 3.13 is a stable release whose main changes are a new interactive interpreter, experimental free-threaded and JIT builds, and the removal of 19 old standard library modules.** The experimental pieces matter more as groundwork for later releases than for everyday speed.\n\n| Dead-battery modul",
+          "title": "Python 3.13: What's New and Should You Use It?",
+          "url": "https://pythonresources.com/guides/python-3-13-whats-new"
+        },
+        {
+          "snippet": "The library changes contain removal of deprecated APIs and modules, as well as the usual improvements in user-friendliness and correctness. Several legacy standard library modules have now been removed following their deprecation in Python 3.11 ([**PEP 594**](https://peps.python.org/pep-0594/)).\n\nIm",
+          "title": "What’s New In Python 3.13",
+          "url": "https://docs.python.org/release/3.13.18/whatsnew/3.13.html"
+        },
+        {
+          "snippet": "- [PEP 594 (Removing dead batteries from the standard library)](https://peps.python.org/pep-0594/) scheduled removals of many deprecated modules: `aifc`, `audioop`, `chunk`, `cgi`, `cgitb`, `crypt`, `imghdr`, `mailcap`, `msilib`, `nis`, `nntplib`, `ossaudiodev`, `pipes`, `sndhdr`, `spwd`, `sunau`, `",
+          "title": "Python Release Python 3.13.16",
+          "url": "https://python.org/downloads/release/python-31316"
+        },
+        {
+          "snippet": "- [PEP 594 (Removing dead batteries from the standard library)](https://peps.python.org/pep-0594/) scheduled removals of many deprecated modules: `aifc`, `audioop`, `chunk`, `cgi`, `cgitb`, `crypt`, `imghdr`, `mailcap`, `msilib`, `nis`, `nntplib`, `ossaudiodev`, `pipes`, `sndhdr`, `spwd`, `sunau`, `",
+          "title": "Python Release Python 3.13.13",
+          "url": "https://python.org/downloads/release/python-31313"
+        },
+        {
+          "snippet": "Python 3.13.0 is the newest major release of the Python programming language, and it contains many new features and optimizations compared to Python 3.12. (Compared to the last release candidate, 3.13.0rc3, 3.13.0 contains two small bug fixes and some documentation and testing changes.)\n\n- [PEP 594 ",
+          "title": "Python 3.13.0 (final) released | Python Insider",
+          "url": "https://blog.python.org/2024/10/python-3130-final-released"
+        },
+        {
+          "snippet": "Python 3.13 removed 19 obsolete standard-library modules under [PEP 594](https://peps.python.org/pep-0594/). If an application or one of its dependencies imports one, the usual symptom is `ModuleNotFoundError`. The safe fix is not to install a package with a similar name blindly: identify the featur",
+          "title": "Python 3.13 removed the “dead batteries”: how to migrate safely",
+          "url": "https://mefmobile.org/life-without-pythons-dead-batteries-a-practical-python-3-13-migration-guide"
+        },
+        {
+          "snippet": "# [PEP 594 has been implemented: Python 3.13 removes 20 stdlib modules](https://discuss.python.org/t/pep-594-has-been-implemented-python-3-13-removes-20-stdlib-modules/27124)\nHi,\nZachary Ware and me removed 19 modules in Python 3.13 stdlib, modules deprecated in Python 3.11 by [PEP 594 – Removing de",
+          "title": "PEP 594 has been implemented: Python 3.13 removes 20 stdlib modules",
+          "url": "https://discuss.python.org/t/pep-594-has-been-implemented-python-3-13-removes-20-stdlib-modules/27124"
+        },
+        {
+          "snippet": "标准库的改动包括移除已弃用的 API 和模块，以及在易用性和正确性方面的一贯改进。 若干旧式标准库模块在 Python 3.11 中被弃用后，现已被 移除 ([**PEP 594**](https://peps.python.org/pep-0594/))。\n\n重要的移除：\n- PEP 594: 剩余的 19 个“死电池”（老旧 stdlib 模块）已从标准库中移除: `aifc`, `audioop`, `cgi`, `cgitb`, `chunk`, `crypt`, `imghdr`, `mailcap`, `msilib`, `nis`, `nntplib`, `ossaudiodev",
+          "title": "Python 3.13 有什么新变化",
+          "url": "https://docs.python.org/zh-cn/3.14/whatsnew/3.13.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4191,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "SQLite 官方文档把 WAL 的相关要求列为一组限制；其中与**数据库文件**和**所有进程**直接相关的有两条：\n\n- **所有进程必须在同一台主机**：所有使用同一个数据库的进程必须位于同一台计算机上，WAL **不能用于网络文件系统**；原因是 WAL 要求所有进程共享一小部分内存（wal-index），而不同主机上的进程无法共享内存 [2][1]。这一限制针对“是否跨主机”，并不区分本地磁盘还是 SAN 之类的块存储；只要所有进程都位于同一主机，就可以使用 WAL，这也是官方论坛对 SAN 场景的答复 [8]。\n- **所有打开数据库的进程（包括只读打开）都必须有写权限**：WAL 数据库**不能以只读方式打开**，打开它的进程必须对与数据库关联的 `-shm` wal-index 共享内存文件有写权限（如果该文件存在），否则必须对包含数据库文件的目录有写权限 [2]。\n\n以下是基于已有知识的补充，非本次检索结果：WAL 实际还隐含要求数据库文件连同 `-wal`、`-shm` 附属文件放在**同一文件系统、同一目录**，并且该文件系统支持共享内存和内存映射；此外，数据库文件必须是磁盘上的真实文件，使用 `:memory:` 的内存库或临时库时会把模式返回为 `memory`，而无法设为 WAL。正式文档列表里同批的限制还有“多库 ATTACH 事务跨库不原子”“进入 WAL 后不能改页大小”等，但它们不属于文件与进程条件，因此没有在这里展开。\n\n简言之：**WAL 要求所有进程都位于同一台主机，使用本地可共享内存的文件系统，并且包括只读在内的所有进程都能对 `-shm` 文件或数据库目录写入**。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 4,
+      "citations_valid": 4,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-03",
+      "mode": "search_only",
+      "model_ms": 34045,
+      "ms": 38284,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 3,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4239,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "2. 所有使用同一数据库的进行必须在同一个主机上，WAL不支持网络文件系统。\nAll processes using a database must be on the same host computer; WAL does not work over a network filesystem.\n\nWAL基本是翻转过来。原始的内容保存在数据库文件中，而修改的内容追加到单独的WAL文件中。当执行[COMMIT](https://sqlite.cn/lang_transaction.html)时，一个表示提交的特殊记录被追加到WAL中。因此，可以在没有写入原始数据库的情况下完成COMMIT，这样",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.cn/wal.html"
+        },
+        {
+          "snippet": "1. All processes using a database must be on the same host computer; WAL does not work over a network filesystem. This is because WAL requires all processes to share a small amount of memory and processes on separate host machines obviously cannot share memory with each other.\n\n4. It is not possible",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.org/wal.html"
+        },
+        {
+          "snippet": "SQLite's operating model assumes the database and the processes or applications using it are colocated on the same host. When running the database in WAL-mode, which is Stoots's default, it relies on shared memory between processes to ensure the integrity of your database.\nQuote\nAll processes using ",
+          "title": "SQLite on networked storage - Stoots Documentation",
+          "url": "https://docs.stoots.stuxie.dev/advanced/sqlite-networked-storage"
+        },
+        {
+          "snippet": "1. All processes using a database must be on the same host computer; WAL does not work over a network filesystem. This is because WAL requires all processes to share a small amount of memory and processes on separate host machines obviously cannot share memory with each other.\n\n4. It is not possible",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.com/wal.html"
+        },
+        {
+          "snippet": "1. All processes using a database must be on the same host computer; WAL does not work over a network filesystem. This is because WAL requires all processes to share a small amount of memory and processes on separate host machines obviously cannot share memory with each other.\n\n4. It is not possible",
+          "title": "Write-Ahead Logging",
+          "url": "https://web.archive.org/web/20250826165231/https:/www.sqlite.org/wal.html"
+        },
+        {
+          "snippet": "1. 所有使用数据库的进程都必须位于同一台主机上；WAL 不适用于网络文件系统。这是因为 WAL 要求所有进程共享少量内存，而位于不同主机上的进程显然无法彼此共享内存。\n\nWAL 方法颠倒了这一点。原始内容保留在数据库文件中，更改被追加到一个单独的 WAL 文件中。[COMMIT](https://sqlite.ac.cn/lang_transaction.html)发生在指示提交的特殊记录被追加到 WAL 时。因此，COMMIT 可以发生在从未写入原始数据库的情况下，这允许读取器继续从原始未更改的数据库中操作，而更改则同时提交到 WAL 中。多个事务可以追加到单个 WAL 文件的末尾。\n\n检",
+          "title": "预写日志 - SQLite 数据库",
+          "url": "https://sqlite.ac.cn/wal.html"
+        },
+        {
+          "snippet": "The documentation at [https://www.sqlite.org/wal.html](https://www.sqlite.org/wal.html) says that you can start WAL mode using:\n```\nPRAGMA journal_mode=WAL;\n```\nIf I have multiple processes running against the same file - one process that is just reading it, another one (or more) that are writing to",
+          "title": "Using WAL mode with multiple processes",
+          "url": "https://sqlite.org/forum/forumpost/57a83dda27?t=h"
+        },
+        {
+          "snippet": "I was looking at the documentation and was wondering if write-ahead logging is supported on SAN disks. The documentation states that network file systems are not supported (because of exclusive locks? reliability? latency?), but the SAN disk is exclusive, low latency due to FC, not a network file sy",
+          "title": "SQLite User Forum: Write-ahead logging on SAN",
+          "url": "https://sqlite.org/forum/info/c7054d0041ee730d"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4239,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "SQLite 官方 WAL 文档列出的要求很简短，核心是**共享内存 + 同主机**；此外还有几条由共享内存要求衍生的实操限制（读经检索可确认的部分如下）。\n\n- **进程必须同主机**：所有使用同一个数据库文件的进程都必须在同一台计算机上，WAL 无法在网络文件系统（NFS、Samba、sshfs 等）上工作，因为 WAL 需要各进程共享少量内存，而不同主机无法做到这一点 [1][2][6]。\n- **需要 VFS 支持共享内存原语**：WAL 通常要求所用 VFS 提供共享内存（mmap）支持，内置的 Unix（Linux）和 Windows VFS 都满足；自定义 VFS 可能不支持 [8]。例外情况是“无共享内存的 WAL”：只要在首次访问前把 `locking_mode` 设为 `EXCLUSIVE`，即使没有共享内存，WAL 数据库也可以被创建、读取和写入，适用于缺少 `xShmMap`、`xShmLock`、`xShmBarrier`、`xShmUnmap` 的旧式 VFS [5][8]。\n- **依赖的 -shm 与 mmap 边界**：WAL 索引通过映射普通文件（`-shm`）实现，这带来两个问题：同一数据库必须位于同一操作系统内核上（论坛中有报告称，跨不同宿主操作系统的容器或虚拟机卷可能损坏数据库，但这属于社区观察，并非文档中的条件）[3]；读进程需要能读写或创建该共享内存文件。\n- **文件系统锁语义必须正确**：WAL 要求文件系统正确实现锁定；网络文件系统上的锁行为不可靠，结果往往不是明确报错，而是难以排查的数据库损坏 [7]。\n\n以上是官方 WAL 文档“限制与注意事项”（Limitations and Caveats）部分的要点 [1][2][8]。**页面大小、只读打开、共享缓存不能与 WAL 一起使用**等条目在本次检索到的摘要中没有覆盖，所以这里无法确认或完整列出；建议直接查阅 sqlite.org/wal.html 的 “Limitations And Caveats” 章节。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 11,
+      "citations_valid": 11,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-03",
+      "mode": "tools",
+      "model_ms": 26737,
+      "ms": 33384,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 2,
+      "read_calls": 3,
+      "read_failed": 0,
+      "read_ms": 2283,
+      "read_ok": 3,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 5,
+      "search_cache_hits": 0,
+      "search_calls": 2,
+      "search_errors": 1,
+      "search_ms": 4364,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "1. 所有使用数据库的进程都必须位于同一台主机上；WAL 不适用于网络文件系统。这是因为 WAL 要求所有进程共享少量内存，而位于不同主机上的进程显然无法彼此共享内存。\n\nWAL 方法颠倒了这一点。原始内容保留在数据库文件中，更改被追加到一个单独的 WAL 文件中。[COMMIT](https://sqlite.ac.cn/lang_transaction.html)发生在指示提交的特殊记录被追加到 WAL 时。因此，COMMIT 可以发生在从未写入原始数据库的情况下，这允许读取器继续从原始未更改的数据库中操作，而更改则同时提交到 WAL 中。多个事务可以追加到单个 WAL 文件的末尾。\n\n检",
+          "title": "预写日志 - SQLite 数据库",
+          "url": "https://sqlite.ac.cn/wal.html"
+        },
+        {
+          "snippet": "2. 所有使用同一数据库的进行必须在同一个主机上，WAL不支持网络文件系统。\nAll processes using a database must be on the same host computer; WAL does not work over a network filesystem.\n\nWAL基本是翻转过来。原始的内容保存在数据库文件中，而修改的内容追加到单独的WAL文件中。当执行[COMMIT](https://sqlite.cn/lang_transaction.html)时，一个表示提交的特殊记录被追加到WAL中。因此，可以在没有写入原始数据库的情况下完成COMMIT，这样",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.cn/wal.html"
+        },
+        {
+          "snippet": "I think VM/docker volumes do not work with WAL mode for the same reasons as WAL mode not working on network disks (guess: two OS's do not know about each others locks).\n\nTrue, but containers kind of work like firewalls where you whitelist any files so the guest can read/write to the host.\nhttps://sq",
+          "title": "Can I detect if the disk supports WAL mode?",
+          "url": "https://sqlite.org/forum/forumpost/292a68c5e4"
+        },
+        {
+          "snippet": "WAL 模式把顺序倒过来：修改先追加到 `-wal` 文件，提交只是写一个帧头，读取者通过共享内存里的索引找到最新版本的页。读事务在快照上工作，不阻塞写；写事务追加到 WAL 末尾，不阻塞已经在读的事务。SQLite 文档对此的表述是“readers do not block writers and a writer does not block readers”。\n这个收益的代价是一个很具体的依赖：读进程需要知道 WAL 里哪些帧是有效的、哪些帧对应自己快照的末尾。这个信息放在 `-shm` 文件里——一块**共享内存**。\n\nWAL 模式另一个常被忽略的边界是检查点（checkpoint）",
+          "title": "为什么 SQLite 的 WAL 模式“不能在 NFS 上用”——一个存储引擎的原子性边界-云社区-华为云",
+          "url": "https://bbs.huaweicloud.com/blogs/513520"
+        },
+        {
+          "snippet": "R-58297-14483-40146-32998-13341-07144-06303-13895tclsltth3src WAL databases can be created, read, and written even if shared memory is unavailable as long as the locking_mode is set to EXCLUSIVE before the first attempted access.\n\nR-00449-33772-33919-59402-60829-28733-22208-04727tclsltth3src This fe",
+          "title": "SQLite Requirement Matrix: wal.html",
+          "url": "https://sqlite.org/matrix/matrix_dwal.html"
+        },
+        {
+          "snippet": "mentions as disadvantage of Write-Ahead Logging:\n\"All processes using a database must be on the same host computer; WAL does not work over a network filesystem.\"\nI understand that all connections to a DB using WAL must reside on the same host, such that the WAL-index-file is mapped into the kernel m",
+          "title": "SQLite User Forum: WAL on network filesystems",
+          "url": "https://sqlite.org/forum/info/e90fd84ee89d028c?t=c"
+        },
+        {
+          "snippet": "First: https://sqlite.org/wal.html\n...disadvantages: All processes using a database must be on the same host computer; WAL does not work over a network filesystem.\n\nDo not use SQLite with a networked filesystem. Locking and related do not behave the same over the network as they do locally. You won'",
+          "title": "SQLite User Forum: About Concurrency",
+          "url": "https://sqlite.org/forum/info/306568e1a24dfcef681d7df8a649a14eec17397cdc5bc537b59060d742ae1bd2"
+        },
+        {
+          "snippet": "1. WAL通常要求[VFS](https://sqlite.net.cn/vfs.html) 支持共享内存原语。（例外：[没有共享内存的WAL](https://sqlite.net.cn/wal.html#noshm)）内置的unix和Windows VFS支持此功能，但自定义操作系统的第三方扩展VFS可能不支持。\n2. 所有使用数据库的进程都必须在同一台主机上；WAL无法在网络文件系统上工作。\n\n当然，最终希望将WAL文件中附加的所有事务转移回原始数据库中。将WAL文件事务移回数据库称为“*检查点*”。\n考虑回滚日志和预写日志之间差异的另一种方法是，在回滚日志方法中，有两个基本操作，即读",
+          "title": "预写日志_SQlite中文网",
+          "url": "https://sqlite.net.cn/wal.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4364,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2283,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": true,
+          "kind": "ok",
+          "ms": 0,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": true,
+          "kind": "ok",
+          "ms": 0,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": false,
+          "kind": "InvalidResponse",
+          "ms": 0,
+          "ok": false,
+          "reason": "no query succeeded",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "**`h3`**。\n\n- **规定**：除非改用其他机制来选择 HTTP/3，否则在 TLS 握手期间，应用层协议协商（ALPN，RFC 7301）扩展使用令牌 **`h3`** [1]。\n- **补充**：IETF 的 draft 版本曾用带版本号的令牌（如 `h3-29`）；RFC 9114 定稿后统一为 `h3`，而 RFC 9114 本身定义的正是这个令牌 [5]。\n\n一句话：**HTTP/3 over QUIC 的 ALPN 标识就是 `h3`**。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 2,
+      "citations_valid": 2,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-04",
+      "mode": "tools",
+      "model_ms": 4534,
+      "ms": 14488,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 0,
+      "read_ms": 5659,
+      "read_ok": 1,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4295,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "\"https\" 方案将权威与拥有客户端认为对 URI 的权威组件标识的主机可信的证书相关联。在 TLS 握手中收到服务器证书后, 客户端必须使用 [HTTP] 第 4.3.4 节中描述的过程验证该证书是否与 URI 的源服务器可接受匹配。如果证书无法针对 URI 的源服务器进行验证, 客户端禁止将该服务器视为该源的权威服务器。\n客户端可以尝试通过将主机标识符解析为 IP 地址、在指定端口上与该地址建立 QUIC 连接 (包括如上所述验证服务器证书), 以及通过该安全连接向服务器发送针对 URI 的 HTTP/3 请求消息来访问具有 \"https\" URI 的资源。除非使用其他机制来选择 HTT",
+          "title": "3. 连接建立与管理 (Connection Setup and Management) | RFCinfo",
+          "url": "https://rfcinfo.com/rfc-9114/3"
+        },
+        {
+          "snippet": "QUIC传输协议中包含着流的多路复用和每条流上的流量控制，这和HTTP/2分帧层提供的功能类似。通过在单条流层面上提供的可靠性和在整条连接层面上提供的拥塞控制机制，比起TCP映射，QUIC有着提升HTTP性能的能力。QUIC还在传输层使用了TLS 1.3（详见《[TLS](https://www.rfc-editor.org/info/rfc8446)》），这能提供与基于TCP的TLS相近的可信度和完整性保证，而且建立连接所需的延迟比起TCP快速打开（详见《[TFO](https://www.rfc-editor.org/info/rfc7413)》）有所提升。\n\n“https”协议将权威性与",
+          "title": "RFC9114中文：HTTP/3",
+          "url": "https://autumnquiche.github.io/RFC9114_Chinese_Simplified"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://rfc-editor.org/info/rfc9114"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://dx.doi.org/10.17487/rfc9114"
+        },
+        {
+          "snippet": "| Document | Type | | This is an older version of an Internet-Draft that was ultimately published as [RFC 9114](https://datatracker.ietf.org/doc/rfc9114/). |\n\nThe QUIC transport protocol has several features that are desirable\nin a transport for HTTP, such as stream multiplexing, per-stream flow\ncon",
+          "title": "Hypertext Transfer Protocol Version 3 (HTTP/3)",
+          "url": "https://datatracker.ietf.org/doc/draft-ietf-quic-http/27"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://ietf.org/rfc/rfc9114"
+        },
+        {
+          "snippet": "QUIC also incorporates TLS 1.3 ( ) at the\ntransport layer, oﬀering comparable conﬁdentiality and integrity to running TLS over TCP, with\nthe improved connection setup latency of TCP Fast Open ( ).\n\nA client  attempt access to a resource with an \"https\" URI by resolving the host identiﬁer to an\nIP ad",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://ietf.org/rfc/rfc9114.pdf"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://rfc-editor.org/rfc/rfc9114.html?format=pdf"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4295,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 5659,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "HTTP/3 在 TLS 握手的 ALPN 扩展中使用令牌 **\"h3\"**（除非通过其他机制选择 HTTP/3）[1]。HTTP 源还可以通过 Alt-Svc 响应头或 HTTP/2 的 ALTSVC 帧，用 \"h3\" 这个 ALPN 令牌通告等效 HTTP/3 端点的可用性[1]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 2,
+      "citations_valid": 2,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-04",
+      "mode": "search_only",
+      "model_ms": 3133,
+      "ms": 5373,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2240,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "\"https\" 方案将权威与拥有客户端认为对 URI 的权威组件标识的主机可信的证书相关联。在 TLS 握手中收到服务器证书后, 客户端必须使用 [HTTP] 第 4.3.4 节中描述的过程验证该证书是否与 URI 的源服务器可接受匹配。如果证书无法针对 URI 的源服务器进行验证, 客户端禁止将该服务器视为该源的权威服务器。\n客户端可以尝试通过将主机标识符解析为 IP 地址、在指定端口上与该地址建立 QUIC 连接 (包括如上所述验证服务器证书), 以及通过该安全连接向服务器发送针对 URI 的 HTTP/3 请求消息来访问具有 \"https\" URI 的资源。除非使用其他机制来选择 HTT",
+          "title": "3. 连接建立与管理 (Connection Setup and Management) | RFCinfo",
+          "url": "https://rfcinfo.com/rfc-9114/3"
+        },
+        {
+          "snippet": "QUIC传输协议中包含着流的多路复用和每条流上的流量控制，这和HTTP/2分帧层提供的功能类似。通过在单条流层面上提供的可靠性和在整条连接层面上提供的拥塞控制机制，比起TCP映射，QUIC有着提升HTTP性能的能力。QUIC还在传输层使用了TLS 1.3（详见《[TLS](https://www.rfc-editor.org/info/rfc8446)》），这能提供与基于TCP的TLS相近的可信度和完整性保证，而且建立连接所需的延迟比起TCP快速打开（详见《[TFO](https://www.rfc-editor.org/info/rfc7413)》）有所提升。\n\n“https”协议将权威性与",
+          "title": "RFC9114中文：HTTP/3",
+          "url": "https://autumnquiche.github.io/RFC9114_Chinese_Simplified"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://rfc-editor.org/info/rfc9114"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://dx.doi.org/10.17487/rfc9114"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://ietf.org/rfc/rfc9114"
+        },
+        {
+          "snippet": "QUIC also incorporates TLS 1.3 ( ) at the\ntransport layer, oﬀering comparable conﬁdentiality and integrity to running TLS over TCP, with\nthe improved connection setup latency of TCP Fast Open ( ).\n\nA client  attempt access to a resource with an \"https\" URI by resolving the host identiﬁer to an\nIP ad",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://ietf.org/rfc/rfc9114.pdf"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://rfc-editor.org/rfc/rfc9114.html?format=pdf"
+        },
+        {
+          "snippet": "The QUIC transport protocol has several features that are desirable in a transport for HTTP, such as stream multiplexing, per-stream flow control, and low-latency connection establishment. This document describes a mapping of HTTP semantics over QUIC. This document also identifies HTTP/2 features th",
+          "title": "RFC 9114: HTTP/3 | RFC Editor",
+          "url": "https://rfc-editor.org/rfc/rfc9114"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2240,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "**X 列表示暂存区（index，相对于 HEAD）的状态，Y 列表示工作区（相对于暂存区，即尚未 `git add` 的部分）的状态**；两列合起来形成两位状态码 `XY`，其中 `X` 表示你已经暂存的改动，`Y` 表示你尚未暂存的改动 [1][3][6]。\n\n- **X 列的含义**：比较 index 与 HEAD，即执行 `git commit` 后会发生的变化 [2][6]。\n- **Y 列的含义**：比较工作区与 index，即如果先执行 `git add`、再执行 `git commit`，最终会进入 commit 的变化 [2][6]。\n- **代码字符**：`M` 表示 modified（修改）；`T` 表示 type changed（文件类型变更：普通文件、符号链接、子模块之间）；`A` 表示 added（新增）；`D` 表示 deleted（删除）；`R` 表示 renamed（重命名）；`C` 表示 copied（复制，需开启 `status.renames` 的 copy 检测）；`U` 表示 unmerged（更新但未合并）；`?` 表示未跟踪；`!` 表示被忽略 [1][6]。\n- **空白位的含义**：在 porcelain v1（`git status --porcelain`）中，如果某列没有变化，该列用空格表示，例如 ` M` 表示工作区有修改但尚未暂存，`M ` 表示已暂存修改 [1][6]；v2 格式则改用 `.` 表示无变化 [7]。\n- **未合并的特殊组合**：`DD`、`AU`、`UD`、`UA`、`DU`、`AA`、`UU` 等成对出现的状态表示冲突或未合并，例如 `UU` 表示双方都修改（both modified）、`AA` 表示双方都新增 [1]。\n\n常用示例：` M file` 表示只改了工作区；`M  file` 表示改动已暂存；`MM file` 表示暂存后又有新改动；`?? file` 表示未跟踪文件。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 13,
+      "citations_valid": 13,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-05",
+      "mode": "search_only",
+      "model_ms": 8138,
+      "ms": 11062,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 2924,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "- **--porcelain[=<版本>]** 以易于解析的格式给出脚本的输出。 这类似于简短的输出，但在不同的Git版本中，无论用户配置如何，都会保持稳定。详见下文。\n\n在下面的表格中，这三个类别分别显示在不同的部分，这些字符用于显示跟踪路径的前两个部分的 `X` 和 `Y` 字段：\n- '' = 未修改的\n- *M* = 修改过的\n- *T* = 文件类型已更改（常规文件、符号链接或子模块）\n- *A*=添加\n- *D* = 删除\n- *R* = 重命名\n- *C* = 已复制（如果配置选项 status.renames 设置为 “副本”）\n- *U*=更新但未合并\n```\nX Y的含义",
+          "title": "Git - git-status Documentation",
+          "url": "https://docs.devnet-academy.com/docs/Git/docs/git-status/zh_HANS-CN.html"
+        },
+        {
+          "snippet": "Displays paths that have differences between the index file and the\ncurrent HEAD commit, paths that have differences between the working\ntree and the index file, and paths in the working tree that are not\ntracked by Git (and are not ignored by linkgit:gitignore[5]). The first\nare what you _would_ co",
+          "title": "git/Documentation/git-status.txt at 5e83cca0b83b4a915f9ed246c2bcfeeb5a58b86b · git/git",
+          "url": "https://github.com/git/git/blob/5e83cca0b83b4a915f9ed246c2bcfeeb5a58b86b/Documentation/git-status.txt"
+        },
+        {
+          "snippet": "- **`--porcelain`[`=`*<version>*]** Give the output in an easy-to-parse format for scripts. This is similar to the short output, but will remain stable across Git versions and regardless of user configuration. See below for details.\n\nIn the short-format, the status of each path is shown as one of th",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status"
+        },
+        {
+          "snippet": "Displays paths that have differences between the index file and the current HEAD commit, paths that have differences between the working tree and the index file, and paths in the working tree that are not tracked by Git (and are not ignored by [gitignore[5]](https://git-scm.com/docs/gitignore)). The",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status/2.21.0"
+        },
+        {
+          "snippet": "Displays paths that have differences between the index file and the current HEAD commit, paths that have differences between the working tree and the index file, and paths in the working tree that are not tracked by Git (and are not ignored by [gitignore(5)](https://web.mit.edu/git/arch/common/share",
+          "title": "git-status(1) Manual Page",
+          "url": "https://web.mit.edu/git/arch/common/share/doc/git/git-status.html"
+        },
+        {
+          "snippet": "- **`--porcelain`[`=`*<version>*]** Give the output in an easy-to-parse format for scripts. This is similar to the short output, but will remain stable across Git versions and regardless of user configuration. See below for details.\n\n```\n<xy> <path>\n<xy> <orig-path> -> <path>\n```\nwhere *<orig-path>*",
+          "title": "git-status(1) Manual Page",
+          "url": "https://kernel.org/pub/software/scm/git/docs/git-status.html"
+        },
+        {
+          "snippet": "`--porcelain=v2` gives the detailed, stable format. `-z` terminates entries with NUL instead of newline and turns off path quoting. `--branch` adds header lines about the current branch and its upstream.\n\nOrdinary entries (`1`) and renames (`2`) carry a two-character `XY` field: X is the staged (ind",
+          "title": "Parsing git status Porcelain Output",
+          "url": "https://git-automation.com/git-automation-cicd-hook-engineering/scripting-git-with-plumbing-commands/parsing-git-status-porcelain-output"
+        },
+        {
+          "snippet": "Package statusv2 parses the output of `git status --porcelain=v2`.\nThis package provides parsing for Git's machine-readable status format, supporting both regular line-terminated output and NUL-terminated output (with -z flag).\n\n#### Git Status Format ¶\nThis package parses Git's porcelain=v2 format,",
+          "title": "statusv2 package - github.com/mroth/porcelain/statusv2 - Go Packages",
+          "url": "https://pkg.go.dev/github.com/mroth/porcelain/statusv2"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2924,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        }
+      ]
+    },
+    {
+      "answer": "在 `git status --porcelain`（短格式）的输出中，每一行记录开头是一个两字母状态码 `XY`：**当路径没有冲突时，X 表示索引（暂存区，即 index）相对于 HEAD 的状态，Y 表示工作区（work tree）相对于索引的状态** [1][7][8]。\n\n- **单个字母的含义**：空格表示未修改；`M` 表示已修改；`T` 表示类型改变（普通文件、符号链接、子模块之间互换）；`A` 表示新增；`D` 表示删除；`R` 表示重命名；`C` 表示复制；`U` 表示已更新但未合并 [1][7]。\n- **常见组合**：` M` 表示“工作区改了但没暂存”；`M ` 表示“暂存区改了但工作区没再改”；`MM` 表示两处都改了；`A ` 表示新文件已加入暂存区；`D `、` D` 分别表示在暂存区删除、在工作区删除 [1]。\n- **重命名或复制**：当 X 或 Y 为 `R`、`C` 时，会额外输出 `XY 旧路径 -> 新路径`；`->` 后面的部分只在发生重命名或复制时出现 [1][8]。\n- **未跟踪文件与忽略文件**：未跟踪路径的 `XY` 固定为 `??`；配合 `--ignored` 时，被忽略文件的 `XY` 为 `!!` [7]。\n- **合并冲突路径**：对于处于未合并状态的路径，`X`、`Y` 不再表示索引和工作区的状态，而改为表示合并两侧的状态：`X` 是 stage #2（ours，我方）的状态，`Y` 是 stage #3（theirs，对方）的状态，所以才会出现 `UU`、`AA`、`DD` 这类组合 [8]。\n\n一句话记法：**X 表示“从 HEAD 到索引改了什么”，Y 表示“从索引到工作区改了什么”；有冲突时，这两个位置改看两个合并分支** [7][8]。`--porcelain` 与 `--short` 内容相同，但前者输出格式跨 Git 版本和配置保持稳定，适合给脚本解析 [1]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 13,
+      "citations_valid": 13,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-05",
+      "mode": "tools",
+      "model_ms": 11598,
+      "ms": 18912,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 1,
+      "read_calls": 2,
+      "read_failed": 0,
+      "read_ms": 2469,
+      "read_ok": 2,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 4,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4845,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "- **`--porcelain`[`=`*<version>*]** Give the output in an easy-to-parse format for scripts. This is similar to the short output, but will remain stable across Git versions and regardless of user configuration. See below for details.\n\nIn the short-format, the status of each path is shown as one of th",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status"
+        },
+        {
+          "snippet": "- **--porcelain[=<版本>]** 以易于解析的格式给出脚本的输出。 这类似于简短的输出，但在不同的Git版本中，无论用户配置如何，都会保持稳定。详见下文。\n\n在下面的表格中，这三个类别分别显示在不同的部分，这些字符用于显示跟踪路径的前两个部分的 `X` 和 `Y` 字段：\n- '' = 未修改的\n- *M* = 修改过的\n- *T* = 文件类型已更改（常规文件、符号链接或子模块）\n- *A*=添加\n- *D* = 删除\n- *R* = 重命名\n- *C* = 已复制（如果配置选项 status.renames 设置为 “副本”）\n- *U*=更新但未合并\n```\nX Y的含义",
+          "title": "Git - git-status Documentation",
+          "url": "https://docs.devnet-academy.com/docs/Git/docs/git-status/zh_HANS-CN.html"
+        },
+        {
+          "snippet": "- **--porcelain** Give the output in an easy-to-parse format for scripts. This is similar to the short output, but will remain stable across Git versions and regardless of user configuration. See below for details.\n\n- **-z** Terminate entries with NUL, instead of LF. This implies the `--porcelain` o",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status/2.5.6"
+        },
+        {
+          "snippet": "Displays paths that have differences between the index file and the\ncurrent HEAD commit, paths that have differences between the working\ntree and the index file, and paths in the working tree that are not\ntracked by Git (and are not ignored by linkgit:gitignore[5]). The first\nare what you _would_ co",
+          "title": "git/Documentation/git-status.txt at 5e83cca0b83b4a915f9ed246c2bcfeeb5a58b86b · git/git",
+          "url": "https://github.com/git/git/blob/5e83cca0b83b4a915f9ed246c2bcfeeb5a58b86b/Documentation/git-status.txt"
+        },
+        {
+          "snippet": "Displays paths that have differences between the index file and the\ncurrent HEAD commit, paths that have differences between the working\ntree and the index file, and paths in the working tree that are not\ntracked by Git (and are not ignored by linkgit:gitignore[5]). The first\nare what you _would_ co",
+          "title": "git/Documentation/git-status.txt at 8fac776f441c69af60825452a3b5d4adecd47ad9 · git/git",
+          "url": "https://github.com/git/git/blob/8fac776f441c69af60825452a3b5d4adecd47ad9/Documentation/git-status.txt"
+        },
+        {
+          "snippet": "- **`--porcelain`[`=`*<version>*]** Give the output in an easy-to-parse format for scripts. This is similar to the short output, but will remain stable across Git versions and regardless of user configuration. See below for details.\n\n```\n<xy> <path>\n<xy> <orig-path> -> <path>\n```\nwhere *<orig-path>*",
+          "title": "git-status(1) Manual Page",
+          "url": "https://kernel.org/pub/software/scm/git/docs/git-status.html"
+        },
+        {
+          "snippet": "It's under the [Short Format](https://git-scm.com/docs/git-status#_short_format) section of `git status`:\n> or paths with merge conflicts, `X` and `Y` show the modification states of each side of the merge. For paths that do not have merge conflicts, `X` shows the status of the index, and `Y` shows ",
+          "title": "Reference for git status shorthand",
+          "url": "https://stackoverflow.com/questions/44448087/reference-for-git-status-shorthand"
+        },
+        {
+          "snippet": "In short-format, the status of each path is shown as\n```\nXY PATH1 -> PATH2\n```\nwhere `PATH1` is the path in the `HEAD`, and `-> PATH2` part is shown only when `PATH1` corresponds to a different path in the index/worktree (i.e. renamed).\nFor unmerged entries, `X` shows the status of stage #2 (i.e. ou",
+          "title": "git status --porcelain is a mess that needs fixing · kernelthread",
+          "url": "https://kernelthread.org/t/20100409184608.C7C61475FEF@snark.thyrsus.com"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4845,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2469,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": true,
+          "kind": "ok",
+          "ms": 0,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "1 加 1 等于 **2**。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "no_search",
+      "citation_required_hit": null,
+      "citations_total": 0,
+      "citations_valid": 0,
+      "error": null,
+      "evidence_hit": null,
+      "id": "nosearch-01",
+      "mode": "tools",
+      "model_ms": 539,
+      "ms": 539,
+      "no_tools_required_hit": true,
+      "official_hit": null,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 1,
+      "search_cache_hits": 0,
+      "search_calls": 0,
+      "search_errors": 0,
+      "search_ms": 0,
+      "sources": 0,
+      "sources_detail": [],
+      "state": "done",
+      "tool_trace": []
+    },
+    {
+      "answer": "1 加 1 等于 **2**。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "no_search",
+      "citation_required_hit": null,
+      "citations_total": 0,
+      "citations_valid": 0,
+      "error": null,
+      "evidence_hit": null,
+      "id": "nosearch-01",
+      "mode": "search_only",
+      "model_ms": 552,
+      "ms": 552,
+      "no_tools_required_hit": true,
+      "official_hit": null,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 1,
+      "search_cache_hits": 0,
+      "search_calls": 0,
+      "search_errors": 0,
+      "search_ms": 0,
+      "sources": 0,
+      "sources_detail": [],
+      "state": "done",
+      "tool_trace": []
+    },
+    {
+      "answer": "```rust\nfn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n```\n\n**说明**：在 debug 模式下，溢出会触发 panic；若需要显式处理溢出，有两种写法：`a.wrapping_add(b)` 会按位回绕；`a.checked_add(b)` 返回 `Option<i32>`，溢出时为 `None`。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "no_search",
+      "citation_required_hit": null,
+      "citations_total": 0,
+      "citations_valid": 0,
+      "error": null,
+      "evidence_hit": null,
+      "id": "nosearch-05",
+      "mode": "search_only",
+      "model_ms": 1465,
+      "ms": 1465,
+      "no_tools_required_hit": true,
+      "official_hit": null,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 1,
+      "search_cache_hits": 0,
+      "search_calls": 0,
+      "search_errors": 0,
+      "search_ms": 0,
+      "sources": 0,
+      "sources_detail": [],
+      "state": "done",
+      "tool_trace": []
+    },
+    {
+      "answer": "```rust\nfn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n```\n\n**溢出说明**：`a + b` 在 debug 模式下溢出会 panic，在 release 模式下则按补码回绕。若要避免溢出，可以改用 `a.wrapping_add(b)`（结果回绕）或 `a.checked_add(b)`（返回 `Option<i32>`）。\n\n**调用示例**：`assert_eq!(add(2, 3), 5);`",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "no_search",
+      "citation_required_hit": null,
+      "citations_total": 0,
+      "citations_valid": 0,
+      "error": null,
+      "evidence_hit": null,
+      "id": "nosearch-05",
+      "mode": "tools",
+      "model_ms": 1425,
+      "ms": 1425,
+      "no_tools_required_hit": true,
+      "official_hit": null,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 0,
+      "read_failed": 0,
+      "read_ms": 0,
+      "read_ok": 0,
+      "read_required_hit": null,
+      "read_success_required_hit": null,
+      "read_timeouts": 0,
+      "rounds": 1,
+      "search_cache_hits": 0,
+      "search_calls": 0,
+      "search_errors": 0,
+      "search_ms": 0,
+      "sources": 0,
+      "sources_detail": [],
+      "state": "done",
+      "tool_trace": []
+    }
+  ],
+  "generated_at_ms": 1798268038247,
+  "model": "deepseek-v4.1-flash-1214",
+  "modes": {
+    "search_only": {
+      "by_category": {
+        "english": {
+          "answer_hit": 3,
+          "avg_model_ms": 2601.3333333333335,
+          "avg_ms": 5322.0,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 2.0,
+          "avg_search_calls": 1.0,
+          "avg_search_ms": 2720.6666666666665,
+          "cases": 3,
+          "citation_required_cases": 3,
+          "citation_required_hit": 3,
+          "citations_total": 16,
+          "citations_valid": 16,
+          "evidence_cases": 3,
+          "evidence_hit": 3,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 3,
+          "official_hit": 3,
+          "p50_ms": 5311,
+          "p95_ms": 5688,
+          "pass": 3,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "fresh": {
+          "answer_hit": 2,
+          "avg_model_ms": 3003.0,
+          "avg_ms": 5594.0,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 2.0,
+          "avg_search_calls": 1.0,
+          "avg_search_ms": 2591.0,
+          "cases": 2,
+          "citation_required_cases": 2,
+          "citation_required_hit": 2,
+          "citations_total": 19,
+          "citations_valid": 19,
+          "evidence_cases": 2,
+          "evidence_hit": 2,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 2,
+          "official_hit": 0,
+          "p50_ms": 5500,
+          "p95_ms": 5688,
+          "pass": 2,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "needs_body": {
+          "answer_hit": 5,
+          "avg_model_ms": 10967.4,
+          "avg_ms": 14001.4,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 2.2,
+          "avg_search_calls": 1.0,
+          "avg_search_ms": 3034.0,
+          "cases": 5,
+          "citation_required_cases": 5,
+          "citation_required_hit": 5,
+          "citations_total": 36,
+          "citations_valid": 36,
+          "evidence_cases": 5,
+          "evidence_hit": 5,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 5,
+          "official_hit": 5,
+          "p50_ms": 9492,
+          "p95_ms": 38284,
+          "pass": 5,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "no_search": {
+          "answer_hit": 2,
+          "avg_model_ms": 1008.5,
+          "avg_ms": 1008.5,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 1.0,
+          "avg_search_calls": 0.0,
+          "avg_search_ms": 0.0,
+          "cases": 2,
+          "citation_required_cases": 0,
+          "citation_required_hit": 0,
+          "citations_total": 0,
+          "citations_valid": 0,
+          "evidence_cases": 0,
+          "evidence_hit": 0,
+          "no_tools_cases": 2,
+          "no_tools_hit": 2,
+          "official_cases": 0,
+          "official_hit": 0,
+          "p50_ms": 552,
+          "p95_ms": 1465,
+          "pass": 2,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "proper_noun": {
+          "answer_hit": 2,
+          "avg_model_ms": 5007.5,
+          "avg_ms": 8420.0,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 2.5,
+          "avg_search_calls": 1.5,
+          "avg_search_ms": 3412.5,
+          "cases": 2,
+          "citation_required_cases": 2,
+          "citation_required_hit": 2,
+          "citations_total": 13,
+          "citations_valid": 13,
+          "evidence_cases": 2,
+          "evidence_hit": 2,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 2,
+          "official_hit": 2,
+          "p50_ms": 5530,
+          "p95_ms": 11310,
+          "pass": 2,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 1,
+          "search_errors": 0
+        }
+      },
+      "total": {
+        "answer_hit": 14,
+        "avg_model_ms": 5762.785714285715,
+        "avg_ms": 8287.0,
+        "avg_read_calls": 0.0,
+        "avg_read_ms": 0.0,
+        "avg_rounds": 2.0,
+        "avg_search_calls": 0.9285714285714286,
+        "avg_search_ms": 2524.214285714286,
+        "cases": 14,
+        "citation_required_cases": 12,
+        "citation_required_hit": 12,
+        "citations_total": 84,
+        "citations_valid": 84,
+        "evidence_cases": 12,
+        "evidence_hit": 12,
+        "no_tools_cases": 2,
+        "no_tools_hit": 2,
+        "official_cases": 12,
+        "official_hit": 10,
+        "p50_ms": 5530,
+        "p95_ms": 38284,
+        "pass": 14,
+        "read_cache_hits": 0,
+        "read_cases": 0,
+        "read_failed": 0,
+        "read_hit": 0,
+        "read_ok": 0,
+        "read_success_cases": 0,
+        "read_success_hit": 0,
+        "read_timeouts": 0,
+        "search_cache_hits": 1,
+        "search_errors": 0
+      }
+    },
+    "tools": {
+      "by_category": {
+        "english": {
+          "answer_hit": 3,
+          "avg_model_ms": 2744.3333333333335,
+          "avg_ms": 8703.666666666666,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 2.0,
+          "avg_search_calls": 1.0,
+          "avg_search_ms": 5959.333333333333,
+          "cases": 3,
+          "citation_required_cases": 3,
+          "citation_required_hit": 3,
+          "citations_total": 14,
+          "citations_valid": 14,
+          "evidence_cases": 3,
+          "evidence_hit": 3,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 3,
+          "official_hit": 3,
+          "p50_ms": 7695,
+          "p95_ms": 11945,
+          "pass": 3,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "fresh": {
+          "answer_hit": 2,
+          "avg_model_ms": 3582.0,
+          "avg_ms": 6831.0,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 2.0,
+          "avg_search_calls": 1.0,
+          "avg_search_ms": 3249.0,
+          "cases": 2,
+          "citation_required_cases": 2,
+          "citation_required_hit": 2,
+          "citations_total": 20,
+          "citations_valid": 20,
+          "evidence_cases": 2,
+          "evidence_hit": 2,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 2,
+          "official_hit": 0,
+          "p50_ms": 5577,
+          "p95_ms": 8085,
+          "pass": 2,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "needs_body": {
+          "answer_hit": 5,
+          "avg_model_ms": 10859.0,
+          "avg_ms": 20163.6,
+          "avg_read_calls": 1.6,
+          "avg_read_ms": 5538.4,
+          "avg_rounds": 3.4,
+          "avg_search_calls": 1.2,
+          "avg_search_ms": 3766.2,
+          "cases": 5,
+          "citation_required_cases": 5,
+          "citation_required_hit": 5,
+          "citations_total": 39,
+          "citations_valid": 39,
+          "evidence_cases": 5,
+          "evidence_hit": 5,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 5,
+          "official_hit": 5,
+          "p50_ms": 18912,
+          "p95_ms": 33384,
+          "pass": 5,
+          "read_cache_hits": 3,
+          "read_cases": 5,
+          "read_failed": 1,
+          "read_hit": 5,
+          "read_ok": 7,
+          "read_success_cases": 5,
+          "read_success_hit": 4,
+          "read_timeouts": 1,
+          "search_cache_hits": 0,
+          "search_errors": 1
+        },
+        "no_search": {
+          "answer_hit": 2,
+          "avg_model_ms": 982.0,
+          "avg_ms": 982.0,
+          "avg_read_calls": 0.0,
+          "avg_read_ms": 0.0,
+          "avg_rounds": 1.0,
+          "avg_search_calls": 0.0,
+          "avg_search_ms": 0.0,
+          "cases": 2,
+          "citation_required_cases": 0,
+          "citation_required_hit": 0,
+          "citations_total": 0,
+          "citations_valid": 0,
+          "evidence_cases": 0,
+          "evidence_hit": 0,
+          "no_tools_cases": 2,
+          "no_tools_hit": 2,
+          "official_cases": 0,
+          "official_hit": 0,
+          "p50_ms": 539,
+          "p95_ms": 1425,
+          "pass": 2,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 0,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        },
+        "proper_noun": {
+          "answer_hit": 1,
+          "avg_model_ms": 5794.0,
+          "avg_ms": 17351.5,
+          "avg_read_calls": 0.5,
+          "avg_read_ms": 4341.5,
+          "avg_rounds": 2.5,
+          "avg_search_calls": 1.5,
+          "avg_search_ms": 7216.0,
+          "cases": 2,
+          "citation_required_cases": 2,
+          "citation_required_hit": 2,
+          "citations_total": 17,
+          "citations_valid": 17,
+          "evidence_cases": 2,
+          "evidence_hit": 1,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 2,
+          "official_hit": 1,
+          "p50_ms": 15592,
+          "p95_ms": 19111,
+          "pass": 1,
+          "read_cache_hits": 0,
+          "read_cases": 0,
+          "read_failed": 0,
+          "read_hit": 0,
+          "read_ok": 1,
+          "read_success_cases": 0,
+          "read_success_hit": 0,
+          "read_timeouts": 0,
+          "search_cache_hits": 1,
+          "search_errors": 0
+        }
+      },
+      "total": {
+        "answer_hit": 13,
+        "avg_model_ms": 5946.0,
+        "avg_ms": 12661.285714285714,
+        "avg_read_calls": 0.6428571428571429,
+        "avg_read_ms": 2598.214285714286,
+        "avg_rounds": 2.4285714285714284,
+        "avg_search_calls": 1.0,
+        "avg_search_ms": 4117.071428571428,
+        "cases": 14,
+        "citation_required_cases": 12,
+        "citation_required_hit": 12,
+        "citations_total": 90,
+        "citations_valid": 90,
+        "evidence_cases": 12,
+        "evidence_hit": 11,
+        "no_tools_cases": 2,
+        "no_tools_hit": 2,
+        "official_cases": 12,
+        "official_hit": 9,
+        "p50_ms": 8702,
+        "p95_ms": 33384,
+        "pass": 13,
+        "read_cache_hits": 3,
+        "read_cases": 5,
+        "read_failed": 1,
+        "read_hit": 5,
+        "read_ok": 8,
+        "read_success_cases": 5,
+        "read_success_hit": 4,
+        "read_timeouts": 1,
+        "search_cache_hits": 1,
+        "search_errors": 1
+      }
+    }
+  },
+  "run": {
+    "cache_isolation": "clear search query cache and read_page cache before each attempt",
+    "mode_order": "interleaved per case, rotated by case index",
+    "modes": [
+      "tools",
+      "search_only"
+    ]
+  },
+  "version": 2
+}

@@ -141,3 +141,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-launch.ps1 -N
 - **下发 exe**：主机 `python -m http.server 8123 --bind 0.0.0.0 --directory D:\MyFiles\projects\floatlite\target\release`；guest 下载到 `C:\FloatLiteTest\floatlite.exe`（例如 `Invoke-WebRequest http://169.254.156.119:8123/floatlite.exe -OutFile C:\FloatLiteTest\floatlite.exe`），或用 `vmctl.ps1 put .\target\release\floatlite.exe -Remote C:\FloatLiteTest\floatlite-new.exe`。
 - **测试数据与真实 AI 配置**：guest 数据目录 `C:\Users\tester\AppData\Local\FloatLite`（`config.json`、`selection.json`、`history`、`logs`）。真实配置 + Windows 凭据按 D025 使用；主机 helper `D:\VMs\Win11-FloatLite\serve-env.ps1 -Token <一次性令牌> -ConfigPath "$env:LOCALAPPDATA\FloatLite\config.json"` 在 `0.0.0.0:8124` 只服务 guest 一次（guest 请求 `http://169.254.156.119:8124/env?token=<一次性令牌>`），由 guest 写入凭据 `FloatLite/AI-API-Key`（generic，LocalMachine）。密钥不打印、不落仓库 / 日志 / 截图。
 - 验收记录写清环境（VM / 分辨率 / DPI）；主机 2560×1600@150% 的历史数据仅作对照。
+
+## 8. 搜索固定评测（真实端点，消耗额度）
+
+评测手册、题集字段、指标读法与 013c 复测协议见 [eval/README.md](eval/README.md)；入口是 ignored 测试 `live_search_eval_manual`。全量 35 题 × 3 模式 = 95 次真实调用（上次约 640 s），会消耗真实 API 额度；只想看一部分用 `FLOATLITE_EVAL_MODES` / `FLOATLITE_EVAL_FILTER` 限定，产物分别是 `eval/search-eval-report.json`（全量）与 `eval/search-eval-report.partial.json`（子集），每次跑完先另存。

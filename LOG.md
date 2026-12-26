@@ -824,3 +824,90 @@
   4. `official_hit` 不宜作为 pass 硬条件（搜索通道未必返回官网）；真实模型对具体可核实事实常不主动搜索，提示词需强调但 `needs_body` 仍只有 2/5 题主动读页，读正文策略仍有提升空间。
   5. Esc 只在有活动会话（流式）时中断，答案完成后按 Esc 会关闭面板；VM 中断测试需在发送后 2 s 内按 Esc。
 - 遗留：真实 VM 未单独跑“模型不支持工具”场景（fixed 评测 35 题与 mock 单测覆盖）；`needs_body` 固定评测仅 2/5 调用读页、长页定位依赖模型 `find`（`sqlite.org/wal.html` 在 013b4 只读到 Overview）；ISSUE-0001 仍 open（按用户决定暂缓内存体检）；下一片 014 本地只读工具与工具卡片（待开）。
+
+## 2026-12-25 · 013b 人工复测反馈，先开 013c（文档阶段，未改代码）
+
+- 用户反馈：人工实测搜索能力相比之前有提升但耗时更长；让 FloatLite 里的 AI 自评搜索能力也不完善；具体评测交给 AI。用户要求先别写代码，先写文档。014 暂停。
+- 文档：新增 `SLICES/013c.md`（为什么 / 做什么 / 不做什么 / 验收与证据 / 文件 / 风险 + 本机 Copilot 边界）与 `eval/README.md`（题集与模式、运行命令、现行指标读法、013c 复测协议、保密规则）；`CURRENT.md` 指向 013c，`SLICES/README.md`、`SLICES/013b.md`、`SLICES/014.md`、`README.md`、`AGENTS.md`、`DEV.md`、`docs/FILEMAP.md` 同步。013b 改为已交付待验收 / 转 013c，不声称已完成。
+- 本机 Copilot：只读检查发现 GitHub Copilot CLI 1.0.129（VS Code shim）与 `copilot --help` 的 `-p`、`--allow-tool` / `--deny-tool`、`--max-ai-credits` 等参数可用；文档记录为「草稿工、非验收证据、不读仓库/真实数据、禁用工具、需用户确认后按小批调用」。**当时未调用 Copilot CLI、未消耗额度**（同日随后按用户指示调用做只读复核，见下一节；分析时只开放只读工具并限定在仓库与公开评测材料）。
+- 下一步：用户确认文档与 Copilot 范围后，先冻结基线并补测量（答案原文、读页成功/超时、阶段耗时、p50/p95），再做定向重复与最小修复；达标后 013b + 013c 一并人工验收。纯文档改动，本轮未跑 `check.ps1` 或评测，未改产品代码。
+
+## 2026-12-25 · 013c 文档复核：Copilot CLI（gpt-6-luna）只读独立分析（仍是文档阶段）
+
+- 用户指示：让我调用本机 Copilot 全面分析项目（怎样解决搜索能力太弱），要求用提示词尽量让它选择更强的 gpt-6-luna；不吝惜额度。先写文档、先别写代码仍有效。
+- 调用：GitHub Copilot CLI 1.0.129；工作目录=仓库，仅提供 `view`/`rg`/`glob` 只读工具（`--available-tools view rg glob --allow-tool read`），无写/命令/网络。用 `%TEMP%` 任务文件 + 短提示（避免长命令行换行启动失败）；初始 stdin 方案没有把任务内容送给模型，那次 1 次调用作废。最终有效运行：40 次工具调用、9 次模型调用、约 679 s、1 premium request、0 文件改动；输出 `%TEMP%loatlite-copilot-analysis-2.jsonl`，最终回答 4504 字（`…-final.md`）。
+- 模型：直接 `--model gpt-6-luna` 返回 "not available"；Fusion High/Max 在当前 plan 被禁用；`--model auto --auto-tier intelligence` + 任务提示明确写「高难度深度分析、优先 gpt-6-luna」后，`session.auto_mode_resolved` 记录 `chosenModel=gpt-6-luna`、`availableModels=[gpt-6-luna]`，全部模型字段为 gpt-6-luna。模型自己在首行报「Auto/系统未披露」，与路由元数据不符——以 CLI 路由事件为准（模型自报不可靠）。
+- 有效发现（已核实并写入 [SLICES/013c.md]、[eval/README.md]、[CURRENT.md]）：(1) 评测在同一进程按 tools→search_only→fixed 顺序跑，搜索查询缓存 `QUERY_CACHE` 进程级 300 s 且测试不清；tools 段约 338.8 s、search_only 段约 176.4 s，按报告逐题 ms 估算 22/30 个 search_only 题与对应 tools 题起始间隔 <300 s，后跑可能命中缓存 → 现行 11.29 s vs 5.88 s 不能直接当归因于读页的净成本，需要先隔离缓存/平衡顺序再冻结基线；(2) 现行 `pass` 混质量与流程，不能作唯一质量门槛；读页目标要核对“读成功且引用了摘要外关键事实”，不奖励无价值多读；(3) 3 次重复只是探索性下限，p95 在这么小样本下不稳定，报告逐题配对与区间；(4) ≤3 s 是暂定产品目标，不是 D036 硬约束，不能为它硬砍可重复质量收益；(5) 先补答案/读页结果/阶段耗时测量再改行为，不先扩预算/换模型或通道/改抽取。
+- 未直接采纳：模型建议“未读但摘要够也可算过”（只能作质量口径；关键结论需核对正文时流程合规仍单列）；“Rust 先按原问句确定性检索 / read_page 等搜索后再开放”属候选策略实验，D036 目前是模型自决搜索，若做门控需单独设计、误触发评估与决策记录，并先做 prompt-only 对照。
+- 本轮仍只改文档，未改产品代码、未跑评测或 `check.ps1`；Copilot 输出只是外部意见，不作验收证据。下一步：用户确认后按修订后的 `eval/README.md` 先做缓存隔离与测量补齐，冻结基线后再小步修复。
+
+## 2026-12-26 · 013c 评测 v2、干净基线、prompt-v1/prompt-v2 实验（进行中，未提交）
+
+- 评测 v2（`src/ai/engine.rs`、`src/ai/search.rs`）：每次 attempt 前 `clear_query_cache()`+`web_page::clear_cache()`；按 case index 旋转模式顺序；新增 `answer`/`answer_truncated`/`sources_detail`/`tool_trace`（search/read 的 ok/ms/kind/reason/cached）、`read_ok`/`read_timeouts`/`read_failed`/`read_cache_hits`/`read_success_required_hit`、`search_errors`/`search_cache_hits`、`search_ms`/`read_ms`/`model_ms`（残值），聚合加 p50/p95（nearest-rank）等；报告 version 2；新增单测 3 个（257 passed / 6 ignored，fmt/clippy 通过）。`eval/README.md` 同步 v2 口径。
+- 干净基线（2026-12-26 13:19，deepseek-v4.1-flash-1214，95 次真实调用，617.56 s，exit 0，attempts 全 1；`eval/runs/013c/baseline-20261226-1308.report.json` + `.log`；旧 v1 报告保存为 `eval/runs/013c/013b-baseline-v1.json`）：tools pass 23/30、answer 30/30、evidence 21/25、citation_required 21/25、read 要求 2/5（成功 1/5）、平均 9.27 s（p50 6.92 / p95 29.11）、平均 search/read/other 4.90/0.71/3.66 s；search_only pass 26/30、answer 29/30、evidence 21/25、citation 22/25、6.95 s（p50 6.02 / p95 16.84）；fixed 10/35、3.73 s。相对 v1 旧数字，search_only 的 5.88 s 在清缓存后变 6.95 s，tools-search_only 差从 +5.41 s 收窄到 +2.32 s；旧「读页使耗时翻倍」判断被高估。
+- 基线诊断：tools 的答案/证据/引用与 search_only 基本持平（30 vs 29、21=21、21 vs 22），pass 23<26 主要来自 needs_body 的 3 个读页要求、english-03 零搜索（proper-01 反向 tools 通过）；读页共 5 次（2 成功都在 body-03，3 次 Timeout：body-02、english-04×2）；零搜索引用题 tools proper-03、english-01/03/05；search_only proper-03、english-01/05。主要矛盾是工具调用合规与读页超时，不是已搜索题的召回质量（已搜引用题 21/21 evidence 命中）。
+- prompt-v1（仅改 `SEARCH_TOOL_PROMPT`，当前保留）：14 题定向子集 tools pass 7→14、search_only 10→12、tools 平均 9.15→12.92 s。全量（13:37，613 s，95 次，exit 0，attempts 全 1；`eval/runs/013c/prompt-v1-full-20261226-1327.report.json` + `.log`）：tools pass 27/30、answer 29/30、evidence 22/25、citation_required 24/25、valid 158/165、read 要求 5/5 成功 4/5、read 调用 17（11 ok/5 timeout）、平均 10.88 s（p50 5.67 / p95 31.21）、search/read/other 2.74/3.82/4.32 s；search_only pass 29/30、answer 29/30、evidence 24/25、citation 25/25、valid 154/154、平均 5.78 s（p50 5.71 / p95 10.47）。零搜索引用题 4→0；read 扩到非正文题（follow/fresh/english 等）是延迟主因，tools 仍低于 search_only（27<29、evidence 22<24、citation 24<25）；tools body-05 sources=0 而回答含 7 个引用 → citations_valid 0/7（其余 158 全有效），疑似 worker/来源回填异常，待查；同日单独重跑 body-05 tools（22 s）得到 sources=8、valid 9/9、pass=true，未复现，记为偶发待查。
+- prompt-v2（继续收窄 read_page：简单事实摘要够就不读、优先官方 URL、同 URL 不重复读、无来源不标 [n]）：14 题子集 256 s（`eval/runs/013c/prompt-v2-20261226-1339.report.partial.json`）tools pass 14→10、read 调用 11→5、body-01/02 不读而 fail、平均 12.92→10.37 s（对 search_only +2.54 s）；以丢掉 needs_body 读页合规为代价，**不接受，已回退到 prompt-v1**。v2 search_only body-03 也见 sources=0 异常。
+- 独立 Copilot 只读审查 harness（gpt-6-luna，约 5.4 min）：认可隔离与 p50/p95；指出 state=error 重试只保留最后一次 attempt、`full_run` 依模式顺序、`search_cache_hits` 是命中查询条数、`read_ok` 未含 matched、报告缺题目要求备注、`model_ms` 是残值——已写入 `SLICES/013c.md` / `eval/README.md` 的遗留说明；本基线 attempts 全 1，不受重试问题影响。
+- 当前：工作树含评测 v2 + prompt-v1（实验性、未提交、未验收）；`SLICES/013c.md`、`eval/README.md`、`README.md` 已记录；未跑完整 `scripts/check.ps1` / VM 实测。下一步：查 sources=0 异常；在保留 prompt-v1 搜索/读页覆盖的前提下，减少非正文读页与读页超时，收紧到耗时/质量门槛后再谈 013b+013c 验收。
+
+## 2026-12-26 · 013c 续：prompt-v3 与 copilot-luna 咨询（进行中，未提交）
+
+- 按用户新加的 `copilot-luna` skill 用 `scripts/invoke-copilot.ps1` 做只读咨询：`STATUS=OK`、`MODEL=gpt-6-luna`、chosen/call/assistant 均为 gpt-6-luna，155.1 s，1 premium request，view×9/rg×10；建议「先收紧 read_page 触发，再做同一 20 s 内预算重排；不要先加时/代码硬门控；按『所问内容是否被摘要直接支持』判定」。输出仅第二意见。
+- prompt-v3（当前工作树，仅改 `SEARCH_TOOL_PROMPT`）：题目点名具体官方文档/公告/标准/RFC/官方博客/手册且询问其中版本/事实/结论/条款/字段/格式/标识/完整清单/原文，或摘要不足以确认时必须读；无点名文档的简单名称/缩写/事实且摘要已支持时不读；优先官方来源、同 URL 不重复读、无来源不标 [n]。仍保留 v1 的搜索规则。
+- prompt-v3 子集（14 题，295 s，`eval/runs/013c/prompt-v3-20261226-1449.report.partial.json`）：tools pass 13/14、search_only 14/14；tools read 调用 9（8 ok / 1 timeout），needs_body 5/5 读，其中 4/5 读成功；平均 12.66 s（对 search_only +4.37，子集噪声大）。
+- prompt-v3 全量（15:04，586 s，95 次，exit 0，attempts 全 1；`eval/runs/013c/prompt-v3-full-20261226-1454.report.json` + `.log`）：tools pass 27/30、answer 29/30、evidence 22/25、citation_required 24/25、valid 164/176、read 5/5 调用/3/5 成功、read 调用 8（4 ok/3 timeout/4 failed）、平均 8.48 s（p50 5.95/p95 27.77；搜索/读页/其余 2.63/2.04/3.81）；search_only pass 29/30、answer 29/30、evidence 24/25、citation 25/25、valid 168/168、平均 6.94 s（p50 6.20/p95 14.50）。相对 v1，pass/evidence/citation 相同，读调用 17→8、超时 5→3、平均 10.88→8.48 s，平均耗时差对 search_only +5.11→+1.54 s（暂定 ≤3 内）；但 pass 27<29、evidence 22<24、citation 24<25 仍低于同批 search_only；v3 的 needs_body 5/5 调用读页，其中读成功的是 body-01/04/05（3/5），body-02/03 timeout，刚好达到 ≥3 成功的下限。
+- v3 tools 失败：proper-01（answer/evidence 错，search_only 也失败）、fresh-03（答案对但 evidence 错，检索源问题）、body-03（再次 `sources=0`，答案带 12 个 [n]，citations_valid 0/12，且读页 timeout）。`sources=0` 已跨 v1/v2/v3 出现 3 次（v1 body-05、v2 search_only body-03、v3 body-03），单次偶发，需查 worker Reset/来源回填路径；这也是 citations_valid 164/176 的来源，不能全归因于模型。
+- 验证：v3 后 `cargo test --lib` 257 passed / 6 ignored、fmt 通过；clippy 将在收尾再跑；完整 `scripts/check.ps1` 与 VM 未跑；未 commit。当前保留 prompt-v3 + 评测 v2。下一步：查 `sources=0`、重复确认 v3 稳定性/读成功，达标后跑全量、check 与 VM，再请人工验收 013b+013c。
+
+## 2026-12-26 · 013c：sources=0 根因（harness Reset）修复 + prompt-v3 重跑全量
+
+- 根因：评测 harness 的 `WorkerEvent::Reset` 分支在 `answer.clear()` 时也 `sources.clear()`，而前端 `delta_reset` 只清正文、来源由 `search_status done` 另行维护（`frontend/src/store/ai.ts:564-569, 496-512`）。工具轮附带文字/协议回退发 Reset 后不再有 SearchStatus Done，于是报告误记 sources=0，答案却带 [n]。**改 harness**（`src/ai/engine.rs` eval 事件收集处）只清正文、保留 sources 并加注释；产品代码不变。
+- 验证：body-03 tools 单跑 22 s → sources=8、valid 8/8、pass=true。重跑全量后所有 95 例 `citations_valid == citations_total`（tools 177/177、search_only 181/181），无 sources=0 异常。
+- 全量 prompt-v3 + Reset 修复（15:25，606 s，95 次，exit 0，attempts 全 1；`eval/runs/013c/prompt-v3-fix-full-20261226-1514.report.json` + `.log`）：tools pass 28/30、answer 30/30、evidence 24/25、citation_required 25/25、valid 177/177、no_search 4/5、read 5/5 调用/3/5 成功（body-01/03/04 成功；body-02/05 timeout）、read 调用 10（7 ok/3 timeout）、平均 9.77 s（p50 6.08/p95 26.70；搜索/读页/其余 3.47/2.28/4.02）；search_only pass 28/30、answer 30/30、evidence 24/25、citation 25/25、valid 181/181、no_search 4/5、平均 6.21 s（p50 6.23/p95 13.13）；fixed 10/35、3.58 s。
+- 质量四项与同批 search_only 持平；剩余问题：平均耗时差 +3.56 s 略超 ≤3 s；no_search 各 4/5（tools nosearch-05、search_only nosearch-03 过度搜索，题不同）；fresh-03 的 evidence_hit=false 是 `evidence_terms` 仅英文 nobel/literature 而 8 个来源全中文的误判（两模式同 fail）；non-body 读页 3 次（proper-03、follow-04、english-04）仍存在。未 commit；cargo test 257 passed / 6 ignored，fmt/clippy 将收尾复跑；完整 check.ps1/VM 未跑。
+- 下一步：修 fresh-03 evidence 量具（同步重算旧基线）、减掉非正文读页/超时到 ≤3 s 内并保住 no_search 5/5；然后重复评估、完整 check 与 VM 验收。
+
+## 2026-12-26 · 013c 续：fresh evidence 词表修正 + prompt-v4 全量（当前保留，未验收）
+
+- 量具：`eval/search-eval.json` fresh-01/02/03 的 `evidence_terms` 补中文同义词（诺贝尔/物理学/化学/文学）；原因：中文来源不含英文 nobel/literature，v3-fix 的 fresh-03 两模式误判；旧报告仍是旧词表数字；新词表下 v3-fix fresh-03 evidence 转 true、pass 28→29（both modes）。
+- prompt-v4（仅提示词）：删「不确定时宁可搜索」；明确无搜索情形（纯数学/翻译/常识/无具体产品标准时效的纯概念解释/生成小段示例代码）；读页补「点名产品名≠点名文档，简单缩写/名称/谁维护且摘要够时不读」；保留点名文档必读。
+- v4 子集（18 题，335 s，`eval/runs/013c/prompt-v4-20261226-1549.report.partial.json`）：tools 18/18、search_only 18/18、no_search 5/5、read 9 次 8ok/1timeout、needs_body 5/5 读且 5/5 有 Ok；avg 11.07 vs 7.51。
+- v4 全量（16:04，537 s，95 次，exit 0，attempts 全 1；`eval/runs/013c/prompt-v4-full-20261226-1555.report.json` + `.log`）：tools pass 29/30、answer 30/30、evidence 25/25、citation_required 25/25、valid 171/171、no_search 5/5、read 要求 4/5 调用/3/5 成功、read 调用 11（8 ok/2 timeout/3 failed）、平均 7.81 s（p50 4.99/p95 25.82；搜索/读页/其余 2.17/1.93/3.71）；search_only pass 30/30、answer 30/30、evidence 25/25、citation 25/25、valid 178/178、no_search 5/5、平均 5.62 s（p50 5.13/p95 11.81）；fixed 10/35、3.81 s。
+- tools 唯一失败 body-01：answer/evidence/citation 均对，仅未调 read_page（read_required_hit=false；与允许 needs_body ≥4/5 的下限冲突）。读页成功 body-03/04/05=3/5；body-02 timeout；body-01 未读；非正文 follow-03 3 次、follow-04 1 次仍多读。质量 answer/evidence/citation 已与 search_only 持平，平均差 +2.19 s 回到 ≤3 内；但 pass 29<30，不能称完成。未 commit；cargo tests 257 passed/6 ignored（v4 编译后跑过），clippy/fmt 收尾再跑；完整 check.ps1/VM 未做。
+
+## 2026-12-26 · 013c：v4 二次全量 + prompt-v5（点名文档优先读）全量（当前保留）
+
+- v4 第二次全量（16:18，499 s，95 次，exit 0，attempts 全 1；`eval/runs/013c/prompt-v4-repeat-full-20261226-1610.report.json`）：tools pass 29/30、answer 30/30、evidence 25/25、citation 25/25、valid 162/162、no_search 5/5；本次只差 body-04 没读页；read 4/5 调用、3/5 成功、8 次（6 ok/1 timeout/2 fail）、平均 7.15 s（p50 5.41/p95 23.25）；search_only 30/30、answer/evidence/citation 30/30·25/25·25/25、平均 5.74 s（p50 5.90/p95 12.13）。两次 v4 各只差一个 needs_body 漏读（body-01 / body-04）。
+- prompt-v5（当前工作树，仅提示词）：在读页规则中明确——点名官方文档/标准/RFC/公告/官方博客/手册并询问其中版本/事实/结论/条款/字段/格式/标识/列表/原文时，**必须读，且优先于「简单事实不读」的例外**；只有 read_page 实际失败才说明缺口继续答。搜索规则无改动。
+- v5 needs_body 定向三次（tools，5 题/次；`prompt-v5-body-r1/2/3-20261226-1619.report.partial.json`）：三次 pass/answer/evidence/citation 都 5/5；read 调用 5/5；read 成功 5/5、4/5、5/5；5 题平均 17.25/17.92/18.39 s；body-01 三次都读。
+- v5 全量（16:34，569 s，95 次，exit 0，attempts 全 1；`eval/runs/013c/prompt-v5-full-20261226-1625.report.json` + `.log`）：tools pass 30/30、answer 30/30、evidence 25/25、citation_required 25/25、valid 139/139、no_search 5/5、needs_body 5/5 调用/3/5 成功（body-02/05 timeout）、read 调用 9（6 ok/3 timeout）、平均 8.55 s（p50 5.52/p95 28.10；搜索/读页/其余 2.16/2.42/3.97）；search_only pass 29/30（proper-01 失败）、answer 29/30、evidence 24/25、citation 25/25、valid 176/176、no_search 5/5、平均 6.06 s（p50 5.74/p95 15.70）；fixed 10/35、3.69 s。
+- 对照 CURRENT 量化门槛：tools 各项质量 ≥ search_only（pass 30≥29、answer 30≥29、evidence 25≥24、citation 25=25）、no_search 5/5、needs_body 5/5 调用且 3/5 成功、零搜索引用题 0、citations 全部有效、平均耗时差 +2.48 s ≤3 s，且 tools 平均低于干净基线 9.27 s、p50 5.52 vs 5.74。**这一轮量化门槛全满足**；残留：读成功 3/5 触线、body-02/05 超时、p95 28.10 vs 15.70、单次 v5 全量、非正文读页 3 次（proper-01 超时、proper-05、follow-05）。
+- 仍只改代码/文档未 commit；完整 `scripts/check.ps1` 已启动（后台）与 Win11 VM 实测尚未完成；CURRENT 仍进行中，等证据齐后请人工验收。
+
+## 2026-12-26 · 013c：完整 check.ps1 CHECK OK + Win11 VM release 实测（待人工验收）
+
+- 完整 `scripts/check.ps1`（非 -Fast）退出 0，输出 `CHECK OK`，59 s；257 passed / 6 ignored，release 构建完成；完整日志归档 `eval/runs/013c/check-v5-20261226-1635.log`。
+- 恢复原先挂起的 Win11-FloatLite（`vmrun start ... nogui`），host 启动 `vm-proxy.py`；部署 `target/release/floatlite.exe` 到 VM `C:\FloatLiteTest\floatlite-013c.exe`，用 VM 现有 real 配置（deepseek-v4.1-flash-1214，web_search=true）运行 release。hotkey 打开面板，剪贴板输入问题并回车；每问前点「+」新会话。
+- VM 5 问结果（答案全部正确）：
+  1. Python 3.13 What's New 被移除 dead batteries 模块：搜索 1 次 hits=8，read_page 1 次 Timeout，worker done ms=23656；回答列出 19 个模块；截图 `docs/shots/013c-vm-body-python313.png`。
+  2. 2025 诺贝尔化学奖：搜索 1 次 hits=8，worker done ms=7082；正确（北川进/罗布森/亚吉）；截图 `docs/shots/013c-vm-fresh-nobel.png`。
+  3. 写 Rust i32 加法函数：`worker status=done rounds=1 calls=0 hits=0 searched=false ms=2741`；无搜索/无引用；截图 `docs/shots/013c-vm-nosearch-rust.png`。
+  4. Rust 1.85.0 稳定哪个 edition：搜索 1 次；`网页读取完成 added=0 total=8 chars=38 cached=false ms=13517` 后又 timeout；done ms=23796；回答 Rust 2024；截图 `docs/shots/013c-vm-body-rust185.png`。
+  5. RFC 9114 HTTP/3 ALPN：搜索 1 次；read_page 1 次 timeout；done ms=25578；回答 h3；截图 `docs/shots/013c-vm-body-progress.png`、`013c-vm-body-rfc9114.png`。
+- VM 实测注意：这几次 read_page 都未取得可用正文（超时/38 字后空），答案均靠搜索摘要且正确；host 评测读成功 3/5，不能由 VM 代替。原因未定位（可能 VM 经 proxy 的网络/耗时）；人工验收请留意。
+- 内存/残留：面板打开时 floatlite-013c 主进程 WS≈10MB/Private≈7MB，面板进程 6/4MB；FloatLite 的 WebView2 helper 6 个合计 WS≈97MB。强制结束主进程 4 秒后：无 floatlite 进程，剩余 7 个 msedgewebview2 全部是 Windows SearchHost（command line `--webview-exe-name=SearchHost.exe`），FloatLite 归属 0 —— 无 FloatLite WebView/面板残留。
+- 当前状态：prompt-v5 + 新词表 + harness v2/Reset 修复；全量质量/耗时门槛单轮满足；完整 check 与 VM 实测已留证；`CURRENT.md` 仍「进行中」，013c 未提交，待用户人工验收。
+
+## 2026-12-26 · 013c：用户人工复测反馈，剩余问题后置为 ISSUE-0031–0033（未验收/未提交）
+
+- 用户人工测试后，因只能看软件外表，直接与 FloatLite 内智能体对话；智能体自评“不能判定整体达标”：本轮 1 次检索成功、2 次读页全超时；只看到当日新闻里约 8 条中 6 条是无关搜索接入/评估技术文章；第二组检索返回「联网搜索次数已达上限」；看不到阶段耗时、样本量、eval 报告、check.ps1 和 VM 截图/残留，也没有调用 Copilot。完整要点已写入 `SLICES/013c.md` 的“用户人工复测反馈”小节。
+- 对照：该自评是单个对话样本、看不到 host 95 例 v5 全量（tools 30/30、needs_body 5/5 调用/3/5 成功、平均差 +2.48 s、完整 check CHECK OK、VM 5 问与截图皆已归档）；但 VM 经代理 read_page 多次 timeout/空正文、时效新闻相关性低、多查询触发上限是实际缺口。
+- 用户结论：相比之前从问答看，搜索能力显著提升；“反复修改也解决不了问题，这些可以先放到以后处理”。据此**停止本轮继续调 prompt/预算/词表**；新建 `docs/issues/0031-vm-read-page-timeouts.md`、`0032-news-relevance-precision.md`、`0033-multi-query-search-limit.md`（均 deferred，index 水位更新至 0033/next 0034）。`CURRENT.md` 仍“进行中”，未 commit/tag，待用户明确是否收口验收。
+- 教训：产品内智能体没有 host 评测/门禁的可见性，不能用它的自评替代工程证据；以后需要把“对话内可观测的体验”和“评测/门禁证据”分开说明，并让验收者能直接看到指标/截图；遗留不用反复调参硬追单次数字。
+
+## 2026-12-26 · 013c 人工验收通过，013b+013c 一并收口
+
+- 用户亲自人工测试并与 FloatLite 内智能体对话后，确认收口 013c；认可搜索能力相比之前显著提升。对话内智能体只看局部样本，未覆盖 host 评测/门禁/截图；用户决定将剩余问题后置处理。
+- 最终结果：评测 v2（缓存隔离/模式轮转/答案与来源/tool_trace/阶段耗时/p50/p95）+ sources Reset 修复 + fresh evidence 中文词表 + prompt-v5；v5 全量 tools pass 30/30、平均 8.55 s（对 search_only +2.48 s），needs_body 5/5 调用、3/5 成功，完整 `scripts/check.ps1` → CHECK OK（59 s，257 passed / 6 ignored），Win11 VM release 实测 5 问答案均正确并留 `docs/shots/013c-*.png`，无 FloatLite WebView 残留。
+- 收口后 013b 与 013c 均标记完成；遗留 VM/代理 read_page 超时（ISSUE-0031）、时效检索相关性（ISSUE-0032）、多查询搜索次数上限/缓存隔离（ISSUE-0033）为 deferred，后续单独处理。`CURRENT.md` 状态已按用户确认改为已完成；014 待开（未在本轮启动）。
