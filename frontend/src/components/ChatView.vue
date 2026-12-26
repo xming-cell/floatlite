@@ -17,20 +17,30 @@ import {
   openPendingImagePreview,
   toggleWebSearch,
 } from '../store/ai'
-import type { Message } from '../lib/ai'
+import type { Message, Source } from '../lib/ai'
 import { copyText } from '../lib/clipboard'
 import { computeContextStats, formatTokenCount } from '../lib/context'
 import { formatClock, formatDayLabel } from '../lib/format'
 import Icon from './Icon.vue'
 import MarkdownBody from './MarkdownBody.vue'
 import ChatErrorAlert from './ChatErrorAlert.vue'
+import SearchActivity from './SearchActivity.vue'
 
+type SearchPhase = 'searching' | 'supplementing' | 'reading' | 'done' | 'failed'
+interface SearchActivityModel {
+  phase: SearchPhase
+  hits: number
+  sources: Source[]
+  streaming: boolean
+  hasContent: boolean
+}
 interface MessageRow {
   key: string
   msg: Message
   index: number
   isLastMessage: boolean
-  searchLine: { kind: 'searching' | 'done' | 'failed'; text: string } | null
+  searchActivity: SearchActivityModel | null
+  answerPending: boolean
 }
 type Row = { kind: 'day'; key: string; label: string } | { kind: 'message'; key: string; data: MessageRow }
 
@@ -62,6 +72,10 @@ const inlineErrorIndex = computed(() =>
 )
 const standaloneError = computed(() => state.chatError !== null && inlineErrorIndex.value < 0)
 
+function hasVisibleText(text: string): boolean {
+  return /\S/.test(text)
+}
+
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
   let previousDay = ''
@@ -75,23 +89,43 @@ const rows = computed<Row[]>(() => {
       previousDay = day
       out.push({ kind: 'day', key: 'day-' + index + '-' + day, label: day })
     }
-    let searchLine: MessageRow['searchLine'] = null
+    let searchActivity: MessageRow['searchActivity'] = null
     if (msg.role === 'assistant') {
-      if (index === lastAssistantIndex.value && live) {
-        if (msg.status === 'interrupted') searchLine = null
-        else if (live.phase === 'searching') searchLine = { kind: 'searching', text: '正在搜索…' }
-        else if (live.phase === 'supplementing') searchLine = { kind: 'searching', text: '正在补充搜索…' }
-        else if (live.phase === 'reading') searchLine = { kind: 'searching', text: '正在阅读网页…' }
-        else if (live.phase === 'done') searchLine = { kind: 'done', text: `已完成搜索，找到 ${live.hits} 篇资料` }
-        else searchLine = { kind: 'failed', text: '检索失败，已按已有知识回答' }
+      if (index === lastAssistantIndex.value && live && msg.status !== 'interrupted') {
+        const sources = live.sources.length > 0 ? live.sources : (msg.sources ?? [])
+        searchActivity = {
+          phase: live.phase,
+          hits: live.hits || sources.length,
+          sources,
+          streaming: msg.status === 'streaming',
+          hasContent: hasVisibleText(msg.content),
+        }
       } else if (msg.sources && msg.sources.length > 0) {
-        searchLine = { kind: 'done', text: `已完成搜索，找到 ${msg.sources.length} 篇资料` }
+        searchActivity = {
+          phase: 'done',
+          hits: msg.sources.length,
+          sources: msg.sources,
+          streaming: false,
+          hasContent: hasVisibleText(msg.content),
+        }
       }
     }
+    const answerPending =
+      msg.role === 'assistant' &&
+      !searchActivity &&
+      msg.status === 'streaming' &&
+      !hasVisibleText(msg.content)
     out.push({
       kind: 'message',
       key: 'msg-' + index,
-      data: { key: 'msg-' + index, msg, index, isLastMessage: index === list.length - 1, searchLine },
+      data: {
+        key: 'msg-' + index,
+        msg,
+        index,
+        isLastMessage: index === list.length - 1,
+        searchActivity,
+        answerPending,
+      },
     })
   }
   return out
@@ -302,15 +336,17 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else class="msg-ai">
-        <div
-          v-if="row.data.searchLine"
-          class="search-status"
-          :class="'is-' + row.data.searchLine.kind"
-          role="status"
-          aria-live="polite"
-        >
-          <span class="search-dot" aria-hidden="true"></span>
-          <span>{{ row.data.searchLine.text }}</span>
+        <SearchActivity
+          v-if="row.data.searchActivity"
+          :phase="row.data.searchActivity.phase"
+          :hits="row.data.searchActivity.hits"
+          :sources="row.data.searchActivity.sources"
+          :streaming="row.data.searchActivity.streaming"
+          :has-content="row.data.searchActivity.hasContent"
+        />
+        <div v-else-if="row.data.answerPending" class="answer-pending" role="status" aria-live="polite">
+          <span class="answer-pending-dot" aria-hidden="true"></span>
+          <span>正在思考</span>
         </div>
         <MarkdownBody
           :content="row.data.msg.content"
@@ -499,40 +535,31 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.search-status {
-  flex: none;
+.answer-pending {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 0 0 8px;
-  padding: 5px 10px;
-  border: var(--stroke) solid var(--border-soft);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text-soft);
-  font-size: var(--fs-xs-l);
+  gap: 9px;
+  min-height: 28px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-base);
   line-height: var(--lh-snug);
 }
-.search-dot {
+.answer-pending-dot {
+  flex: none;
   width: 7px;
   height: 7px;
-  flex: none;
   border-radius: 50%;
-  background: var(--muted);
-}
-.search-status.is-searching .search-dot {
   background: var(--accent);
-  animation: search-pulse 1s ease-in-out infinite;
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  animation: answer-pending-breathe 1.4s ease-in-out infinite;
 }
-.search-status.is-done .search-dot { background: var(--success); }
-.search-status.is-failed {
-  color: var(--warn);
-  background: var(--warn-soft);
+@keyframes answer-pending-breathe {
+  0%, 100% { opacity: 0.45; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1); }
 }
-.search-status.is-failed .search-dot { background: var(--warn); }
-@keyframes search-pulse {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .answer-pending-dot { animation: none; opacity: 0.8; }
 }
 .chat-messages {
   overflow-y: auto;

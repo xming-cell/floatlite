@@ -61,7 +61,7 @@
 ### 前端 `frontend/src/`（Vue 3 + Vite + TS，单文件产物）
 - `main.ts` — 入口；`App.vue` — 对话/历史/配置三屏切换与外壳
 - `store/ai.ts` — 状态、IPC 请求/事件 reducer、流式与历史（含联网开关与检索状态、图片预览状态与 URL 校验）；`lib/ai.ts` — WebView2 IPC 封装
-- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关、每条 AI 消息顶部的检索状态行（实时按最后 assistant + 当前会话状态，历史按自身 `sources` 推导）、行内来源 chip 数据；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
+- `components/ChatView.vue` — 对话/输入/附件/错误/联网开关、每条 AI 消息的检索状态模型（实时按最后 assistant + 当前会话状态，历史按自身 `sources` 推导；`reading` 等无来源快照回退到消息已保存 sources）、无检索时的空正文等待提示、行内来源 chip 数据；`SearchActivity.vue` — 检索状态卡（搜索/补搜/阅读/完成待答/失败）与可折叠、可点击的来源列表；`ImagePreview.vue` — 全屏图片预览遮罩（缩放/拖拽/复位/复制/另存/关闭）；`ConfigView.vue` — AI 配置/模型列表/测试连接/密钥显隐；`HistoryView.vue` — 历史/搜索/删除清空
 - `components/MarkdownBody.vue` — Markdown 安全渲染；正文 `[n]` 渲染为截断网站标题 chip（`.md-cite`，原生 `title` 显示标题+摘要+URL，左键/Enter 经 `open_url` 交系统浏览器，Shift+点击复制 URL，可键盘聚焦）；`ChatErrorAlert.vue` — 错误条；`Icon.vue` — 图标
 - `lib/markdown.ts`（含正文 `[n]` 引用改写、来源标题截断、`.md-cite` 点击/复制 URL 判定） / `format.ts` / `clipboard.ts` / `context.ts` — 渲染/格式化/剪贴板/上下文估算与格式化；`env.d.ts` — 类型声明
 
@@ -82,7 +82,7 @@
 | 历史/会话恢复/缺图 | `ai/history.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts` |
 | 联网搜索不触发 / 检索失败 / 工具调用异常 / 引用链接打不开 / 检索资料明细为 0 | `ai/search.rs`, `ai/engine.rs`, `ai/tools.rs`, `ai/http.rs`, `core/ipc.rs`, `panel_child.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/ChatView.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/lib/context.ts` |
 | 网页读取失败 / 被拦截或重定向 / 正文抽取不对 / 日期缺失 / 阅读或补充搜索阶段不显示 | `ai/web_page.rs`, `ai/engine.rs`, `ai/tools.rs`, `ai/protocol.rs`, `frontend/src/store/ai.ts`, `frontend/src/components/ChatView.vue` |
-| 检索状态行不显示 / 行内来源 chip 不出现 / 悬停或点击不对 / 历史重开无来源 | `ai/engine.rs`, `ai/protocol.rs`, `ai/search.rs`, `ai/history.rs`, `frontend/src/components/ChatView.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/store/ai.ts`, `frontend/src/lib/markdown.ts` |
+| 检索状态卡不显示 / 阶段或动画不对 / 来源列表不展开或点击不对 / 行内来源 chip 不出现 / 历史重开无来源 | `ai/engine.rs`, `ai/protocol.rs`, `ai/search.rs`, `ai/history.rs`, `frontend/src/components/ChatView.vue`, `frontend/src/components/SearchActivity.vue`, `frontend/src/components/MarkdownBody.vue`, `frontend/src/store/ai.ts`, `frontend/src/lib/markdown.ts` |
 | 配置 / 密钥 / 模型列表 | `ai/config.rs`, `ai/credentials.rs`, `frontend/src/components/ConfigView.vue` |
 | 划词不出 / 选区为空 / 工具条位置 | `selection/mod.rs`, `selection/capture.rs`, `core/selection.rs`, `ui/selection.rs` |
 | 工具条不收起 / 固定无效 / 切窗误收 | `selection/mod.rs`, `selection/capture.rs`, `ui/selection.rs` |

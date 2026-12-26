@@ -10,7 +10,7 @@ const props = defineProps<{ content: string; streaming?: boolean; sources?: Sour
 const html = computed(
   () =>
     renderMarkdown(props.content, props.sources ?? undefined) +
-    (props.streaming ? '<span class="caret" aria-hidden="true"></span>' : ''),
+    (props.streaming && /\S/.test(props.content) ? '<span class="caret" aria-hidden="true"></span>' : ''),
 )
 
 async function copyCode(button: HTMLElement): Promise<void> {

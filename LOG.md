@@ -911,3 +911,11 @@
 - 用户亲自人工测试并与 FloatLite 内智能体对话后，确认收口 013c；认可搜索能力相比之前显著提升。对话内智能体只看局部样本，未覆盖 host 评测/门禁/截图；用户决定将剩余问题后置处理。
 - 最终结果：评测 v2（缓存隔离/模式轮转/答案与来源/tool_trace/阶段耗时/p50/p95）+ sources Reset 修复 + fresh evidence 中文词表 + prompt-v5；v5 全量 tools pass 30/30、平均 8.55 s（对 search_only +2.48 s），needs_body 5/5 调用、3/5 成功，完整 `scripts/check.ps1` → CHECK OK（59 s，257 passed / 6 ignored），Win11 VM release 实测 5 问答案均正确并留 `docs/shots/013c-*.png`，无 FloatLite WebView 残留。
 - 收口后 013b 与 013c 均标记完成；遗留 VM/代理 read_page 超时（ISSUE-0031）、时效检索相关性（ISSUE-0032）、多查询搜索次数上限/缓存隔离（ISSUE-0033）为 deferred，后续单独处理。`CURRENT.md` 状态已按用户确认改为已完成；014 待开（未在本轮启动）。
+
+## 2026-12-26 · 013d：检索等待状态卡与可展开来源列表（实现完成，待人工验收）
+
+- 用户反馈：搜索完成但 AI 还没出字时，页面只剩「已完成搜索，找到 8 篇资料」+ 孤立绿色光标 + 大片空白，不好看。用户确认范围：整个「搜索中 → 阅读/补搜 → 整理 → 正文」过程；想要更克制但有层次；来源保留为可点击列表；可参考豆包 / DeepSeek。
+- 观察参考：豆包网页版未登录公开聊天中，检索摘要行是「搜索 1 个关键词，参考 5 篇资料」带展开箭头，正文直接从其下开始；DeepSeek 网页版同以「已搜索到 N 个网页」作可展开摘要。仅借鉴「阶段摘要 + 可展开来源」，视觉继续用 FloatLite 瓷白松石 tokens。
+- 实现（纯前端，不改 Rust / 协议 / store / 日志）：新增 `frontend/src/components/SearchActivity.vue`，按 `phase` 显示搜索资料 / 补充搜索 / 阅读网页 / 完成 / 失败的轻量状态卡（图标、辅助说明、进度条、动画，支持 `prefers-reduced-motion`）；检索完成待答时显示「正在整理资料，准备回答」，来源默认展开为两列可点击卡片（编号、标题、域名；点击走既有 `open_url`）；首字到达后自动收起为单行摘要、仍可手动展开；历史来源默认收起可展开。`ChatView.vue` 的检索模型保留 `reading` 等无来源快照下的已保存 sources 回退；`MarkdownBody.vue` 仅在正文可见时追加光标；无检索的空正文显示轻量「正在思考」；来源列表展开不强行滚动到底部。`Icon.vue` 增加 `external` 图标；`docs/FILEMAP.md` 同步。
+- 验证：`pnpm --dir frontend typecheck` / build 通过；完整 `scripts/check.ps1` 退出 0 输出 `CHECK OK`（257 passed / 6 ignored，含 release 构建）。host headless Chrome 705×1060 与 420×700 以合成事件逐态截图/断言：搜索中、补充搜索、完成待答（8 张来源默认展开、无光标）、完成后再阅读（8 张来源仍在、无闪烁）、首字到达（自动收起、1 个光标）、手动展开（8 张）、历史折叠/展开、失败、普通等待、窄屏无横向溢出。截图 `docs/shots/013d-01-searching.png`、`013d-03-done-waiting.png`、`013d-04-reading-with-sources.png`、`013d-05-streaming-collapsed.png`、`013d-06-streaming-expanded.png`、`013d-07-history-collapsed.png`、`013d-08-history-expanded.png`、`013d-09-thinking.png`、`013d-10-failed.png`、`013d-11-narrow-waiting.png`。
+- 限制：预览用合成数据且浏览器无 `window.ipc`，点击来源只验证了降级 toast「无法打开链接，请手动复制」；真实系统浏览器打开、WebView2 字体/动效与真实端点交互尚未在 Win11 VM release 复测（D027）。`CURRENT.md` 保持进行中，待用户人工验收；014 仍未开。
