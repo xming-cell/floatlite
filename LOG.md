@@ -947,3 +947,13 @@
 - 实测：修复前 host 4 轮有 ok 的题 3/5、4/5、3/5、5/5；仪表化 VM 5 轮 25 次读页调用仅 3 次 ok（11 次 DNS 后 deadline、11 次 fetch timeout）。修复后 VM 正常 DNS 5 题 3/5 读成功（与 host 基线持平，body-02 大页仍 fetch timeout、body-03 模型未读）；慢 DNS 小测 body-01：sys 1506 ms error(-4) → DoH 175 ms → fetch 818 ms → ok 2507 ms；body-02 慢页仍 fetch timeout；驱动第 3 题未发出，慢 DNS 完整轮未完成。
 - 门禁：最终 `scripts/check.ps1` 退出 0 输出 `CHECK OK`（277 passed / 6 ignored，release 构建通过）；一次并行测试中旧的 `http::tests::maps_connection_failure` 偶发 WinHTTP Timeout 12002，单跑与再次完整门禁均通过。
 - 遗留：ISSUE-0031 保留 deferred（大页/慢响应 + 慢 DNS 完整轮复测）；0032/0033 仍 deferred。证据与细节见 `SLICES/015.md`、`eval/runs/015/`。
+
+## 2026-12-27 · 016 · 划词结果卡底部追问输入框中文 IME 修复（实现完成，待人工验收）
+
+- 问题：用户报告划词翻译/总结完成后，结果卡底部「继续追问…」输入框只能输入英文（新开 ISSUE-0034）。
+- 根因：`src/app.rs` 在壳主线程调用 `ImmDisableIME(0)`（003/D016 的内存取舍，当时壳不承载聊天输入）；006c 起追问 EDIT 由壳主线程创建，线程级禁用 IME 使其无可用输入法上下文、无法合成/上屏中文。面板子进程在禁用之前分流，不受影响。
+- 修复（`src/app.rs`）：移除 `ImmDisableIME(0)` 调用/import/旧注释，壳主线程不再禁用 IME；面板按需子进程架构不变。D039 记录取舍：只有实际在追问框使用中文输入法时，输入法模块才按需加载进壳并保留到退出。未新增单测（IME 合成只能真机验证）；`ime_composing`/Enter 拦截逻辑不变。
+- VM 实测（Win11 VM，2258×1360/96 DPI，仅 zh-Hans-CN Microsoft Pinyin、无搜狗；release；真实端点经 host proxy）：翻译结果卡点击底部 EDIT 后 `nihao` 出现候选条、空格上屏「你好」（`docs/shots/016-vm-composing.png` / `016-vm-composer-zh.png`）；合成中 Enter 不提交（EDIT 留 `nihao`、卡片保留、无 panel）；上屏后 Enter 提交 → 卡片关闭、panel 子进程启动、日志 `selection: ask dispatched` + `ipc: Ai(Ask …)`；总结路径 `shijie`→「世界」，Esc 关闭后 EDIT 隐藏清空、卡片隐藏。最终门禁后构建（SHA256 `68DB1B1E…`，与 VM `floatlite-016-final.exe` 哈希一致）复测翻译路径仍能上屏「你好」。
+- 内存（psutil，Shell PID 7080）：刚启动空闲 WS/Private 12.26/2.02 MB；结果卡+EDIT 可见 31.33/10.62；中文上屏后 34.33/10.79（Private +0.17 MB；`TextInputFramework.dll` 加入壳模块表约 +3 MB WS）；Esc 关闭卡片后 34.36/10.79，模块不立即卸载。VM 无搜狗，第三方 IME 加载量未实测，已在 D039 写明按 D027/D038 不在 host 做 GUI 验收及后续重审触发。
+- 门禁：完整 `scripts/check.ps1`（非 -Fast）退出 0、`CHECK OK`，277 passed / 0 failed / 6 ignored，含 release 构建；fmt/clippy 通过。
+- 收尾：实现完成，待用户人工验收；`CURRENT.md` / 本片状态保持「进行中」，ISSUE-0034 in-progress，验收通过后删 issue、收口并提交 tag `slice-016`。VM 与 host proxy 已停止，VM `floatlite*` 进程 0。

@@ -59,6 +59,6 @@ cargo run -- --devtools
 ## 当前状态
 
 - 已完成切片 001–012b、013a–014、015（tag `slice-001` … `slice-015`）；015 read_page 慢 DNS 根因定位与有界预检于 2026-12-27 经用户委托 AI 验收通过并收口（277 passed / 6 ignored，`check.ps1` → `CHECK OK`）；D038 测试网络分层生效。
-- **当前无进行中切片**，下一片待定。013c 遗留 ISSUE-0031–0033 仍 deferred（0031 主因已在 015 修复，遗留大页慢响应/慢 DNS 完整轮复测）；`CURRENT.md` 状态为已完成。
+- **016 进行中**：划词结果卡底部「继续追问…」输入框中文 IME 修复（ISSUE-0034）；壳不再 `ImmDisableIME(0)`（D039，接受输入法模块按需加载进壳的内存代价），VM release 已实测微软拼音合成/上屏、合成中 Enter 不误提交、上屏后 Enter 进面板；待用户人工验收，`CURRENT.md` 状态为进行中。013c 遗留 ISSUE-0031–0033 仍 deferred（0031 主因已在 015 修复，遗留大页慢响应/慢 DNS 完整轮复测）。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

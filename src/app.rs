@@ -16,7 +16,6 @@ use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::{
     GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows::Win32::UI::Input::Ime::ImmDisableIME;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_SPACE,
 };
@@ -114,10 +113,9 @@ fn run(cli: Cli, log_path: Option<PathBuf>) -> Result<(), String> {
         return Ok(());
     }
 
-    // 壳只画快窗、不承载聊天输入：禁用壳进程的输入法，避免第三方 IME（如搜狗 35 MB）注入常驻壳后永不卸载；
-    // 面板子进程不受影响，IME 只在 WebView2 所在进程里加载。
-    let ime_disabled = unsafe { ImmDisableIME(0) }.as_bool();
-    log::info!("shell: ime disabled in shell, ok={ime_disabled}");
+    // 016：这里不再调用 ImmDisableIME(0)。006c 起壳主线程拥有划词结果卡底部的原生追问 EDIT，
+    // 该线程被禁用 IME 时无法合成/上屏中文；面板子进程本就独立分流、不受影响。
+    // 代价：只有用户实际在追问框使用中文输入法时，输入法模块才会加载进常驻壳（D039）。
 
     let hinstance = win::hinstance();
     let icon = win::load_icon(ICON_BYTES).ok_or_else(|| "解析 assets/icon.ico 失败".to_string())?;
