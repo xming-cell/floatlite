@@ -6,10 +6,10 @@
 
 ## 当前状态（2026-12-27）
 
-- **已完成**：001–012b、013a–016（tag `slice-001` … `slice-016`）；016 为最新已收口片（2026-12-27 用户要求提交后收口：划词结果卡底部追问输入框中文 IME 修复，壳不再 `ImmDisableIME(0)`，D039）。完整 `scripts/check.ps1` → `CHECK OK`（277 passed / 6 ignored，含 release 构建）。
-- **当前阶段**：017 打开历史对话/历史列表时自动弹出划词助手（ISSUE-0035）进行中。016 已收口（证据见 `SLICES/016.md` 与 `docs/shots/016-vm-composing.png`、`docs/shots/016-vm-composer-zh.png`；D039：壳按需加载输入法模块的代价已记录）。
+- **已完成**：001–012b、013a–017（tag `slice-001` … `slice-017`）；017 为最新已收口片（2026-12-27 用户确认验收：打开历史对话/列表时自动弹出划词助手修复，排除 FloatLite 自身窗口触发划词捕获，ISSUE-0035）。完整 `scripts/check.ps1` → `CHECK OK`（278 passed / 6 ignored，含 release 构建）。
+- **当前阶段**：无进行中切片，下一片待定。017 收口证据见 `SLICES/017.md` 与 `docs/shots/017-vm-before-history-toolbar.png`、`docs/shots/017-vm-after-history-list.png`、`docs/shots/017-vm-after-history-conversation.png`；016 收口证据见 `SLICES/016.md`（D039 壳按需加载输入法模块的代价已记录）。
 - **开工入口**：只读根目录 `CURRENT.md` 与它指向的 `SLICES/<编号>.md`（或 issue）；每片档案在 `SLICES/`。历史 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；旧条目中的 `SPEC.md` 验收记录已迁入 `SLICES/<编号>.md`。
-- **未决台账**：`docs/issues/README.md`（1 open + 10 deferred + 1 in-progress：ISSUE-0035）；ISSUE-0034 已随 016 解决删除；013c 遗留 ISSUE-0031–0033 仍 deferred。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D039）。
+- **未决台账**：`docs/issues/README.md`（1 open + 10 deferred）；ISSUE-0034/0035 已随 016/017 解决删除；013c 遗留 ISSUE-0031–0033 仍 deferred。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D039）。
 - **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发）；`read_page` 只读公开 http/https（不执行 JS、不解析 PDF、不走浏览器），015 后 VM 正常 DNS 读页 3/5（与 host 基线一致），body-02 等大页慢响应的 fetch timeout 与慢 DNS 完整轮复测仍留作 ISSUE-0031 deferred，运行环境按 D038 分层（VM 默认经主机 DNS 转发，慢 DNS 按需小测）；014 本地工具已由用户人工验收；方程工具仅覆盖一元一次/二次、二元一次方程组、比例与有界数值根，不做任意符号计算，数值回退为有界扫描/局部极小、不保证找到所有根；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；016 起为支持划词追问框中文输入，壳不再禁用 IME——用户实际用中文输入法追问后输入法模块可能留在常驻壳（VM 微软拼音实测 Private +0.17 MB，搜狗等第三方 IME 未实测；D039）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 

@@ -58,7 +58,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–012b、013a–014、015（tag `slice-001` … `slice-015`）；015 read_page 慢 DNS 根因定位与有界预检于 2026-12-27 经用户委托 AI 验收通过并收口（277 passed / 6 ignored，`check.ps1` → `CHECK OK`）；D038 测试网络分层生效。
-- **016 已完成**（tag `slice-016`，2026-12-27 用户要求提交后收口）：划词结果卡底部「继续追问…」输入框中文 IME 修复（ISSUE-0034 已删除）；壳不再 `ImmDisableIME(0)`（D039，接受输入法模块按需加载进壳的内存代价），VM release 实测微软拼音合成/上屏、合成中 Enter 不误提交、上屏后 Enter 进面板。**017 进行中**（ISSUE-0035）：打开历史对话/历史列表时自动弹出划词助手——排除 FloatLite 自身窗口（壳 pid / 面板 `FloatLitePanel`）内的点击触发划词捕获；待人工验收。013c 遗留 ISSUE-0031–0033 仍 deferred（0031 主因已在 015 修复，遗留大页慢响应/慢 DNS 完整轮复测）。
+- 已完成切片 001–012b、013a–014、015、016、017（tag `slice-001` … `slice-017`）；015 read_page 慢 DNS 根因定位与有界预检于 2026-12-27 经用户委托 AI 验收通过并收口（`check.ps1` → `CHECK OK`，277 passed / 6 ignored）；D038 测试网络分层生效。
+- **016 已完成**（tag `slice-016`，2026-12-27 用户要求提交后收口）：划词结果卡底部「继续追问…」输入框中文 IME 修复（ISSUE-0034 已删除）；壳不再 `ImmDisableIME(0)`（D039，接受输入法模块按需加载进壳的内存代价），VM release 实测微软拼音合成/上屏、合成中 Enter 不误提交、上屏后 Enter 进面板。**017 已完成**（tag `slice-017`，2026-12-27 用户确认验收）：打开历史对话/列表时自动弹出划词助手修复（ISSUE-0035 已删除）——排除 FloatLite 自身窗口（壳 pid / 面板 `FloatLitePanel`）内点击触发划词捕获。**当前无进行中切片，下一片待定**；013c 遗留 ISSUE-0031–0033 仍 deferred（0031 主因已在 015 修复，遗留大页慢响应/慢 DNS 完整轮复测）。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

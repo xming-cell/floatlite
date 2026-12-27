@@ -967,3 +967,4 @@
 - VM 实测（Win11 VM，2258×1360/96 DPI，release，Microsoft Pinyin，划词 enabled）：修后打开面板点历史入口、点历史对话 + 再 3 轮（每次点历史图标→打开不同会话）均无 `FloatLiteSelection*`、日志只有 HistoryList/HistoryGet、无 `selection: captured`；回归记事本拖选→工具条→翻译结果卡→底部追问 `nihao` 上屏「你好」正常。截图 `docs/shots/017-vm-before-history-toolbar.png`、`017-vm-after-history-list.png`、`017-vm-after-history-conversation.png`。
 - 门禁：第一次完整 `scripts/check.ps1` 因已知偶发 `ai::http::tests::maps_connection_failure`（WinHTTP Timeout 12002）失败（277 passed / 1 failed / 6 ignored）；单跑通过；第二次完整 `scripts/check.ps1` 退出 0、`CHECK OK`（278 passed / 0 failed / 6 ignored，含 release 构建）。
 - 状态：实现与 VM 实测完成，待用户人工验收；`CURRENT.md` / ISSUE-0035 保持进行中，验收通过后删除 issue、收口并打 tag `slice-017`。VM/proxy 已停止，VM `floatlite*` 进程 0。
+- 收口（2026-12-27）：用户确认验收；实现提交 `318021c` 已推送 origin/main，按验收收口并打 tag `slice-017`；删除 ISSUE-0035，`CURRENT.md` 标记「已完成」。
