@@ -15,14 +15,15 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, KillTimer, PeekMessageW, PostThreadMessageW,
-    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
-    PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+    CallNextHookEx, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
+    GetWindowThreadProcessId, KillTimer, PeekMessageW, PostThreadMessageW, SetTimer,
+    SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, KBDLLHOOKSTRUCT, MSG,
+    MSLLHOOKSTRUCT, PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
 };
 
 use crate::core::layout::{scale, Rect};
@@ -34,6 +35,7 @@ use crate::core::selection_cards::{
     ask_handoff, display_answer, parse_translation, TranslationCard,
 };
 use crate::events::{push_event, push_event_wake, Event, SelectionAskRequest};
+use crate::panel_child::PANEL_WINDOW_CLASS;
 use crate::tts::{
     self, SpeakError, SpeakInfo, Speaker, SpeechLanguage, SpeechMark, SpeechPart, Voice,
 };
@@ -314,6 +316,37 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
     CallNextHookEx(None, code, wparam, lparam)
 }
 
+/// 只按根窗口判断：壳进程自己的窗口用 PID 识别；面板子进程的顶层窗口用固定的
+/// `PANEL_WINDOW_CLASS` 识别（点击落到的通常是 msedgewebview2 子窗口，需先取 root）。
+/// 抽成纯函数便于单测。
+fn is_own_root_window(pid: u32, class_name: &str, own_pid: u32) -> bool {
+    pid == own_pid || class_name == PANEL_WINDOW_CLASS
+}
+
+/// 点击是否落在 FloatLite 自己的窗口内（壳的窗口或面板子进程的 `FloatLitePanel`）。
+/// 自身窗口里的点击不能触发外部划词捕获：WebView2 的焦点 Document 覆盖整个面板，
+/// 其 TextPattern 可能残留选区，曾导致点历史入口/历史对话就自动弹出工具条（017）。
+fn point_in_own_window(point: POINT) -> bool {
+    unsafe {
+        let leaf = WindowFromPoint(point);
+        if leaf.0.is_null() {
+            return false;
+        }
+        let root = GetAncestor(leaf, GA_ROOT);
+        let root = if root.0.is_null() { leaf } else { root };
+        let mut pid = 0u32;
+        let _ = GetWindowThreadProcessId(root, Some(&mut pid));
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(root, &mut class);
+        let class_name = if len > 0 {
+            String::from_utf16_lossy(&class[..len as usize])
+        } else {
+            String::new()
+        };
+        is_own_root_window(pid, &class_name, GetCurrentProcessId())
+    }
+}
+
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -538,6 +571,8 @@ pub(crate) struct SelectionController {
     capture_ms: Option<u64>,
     copy_until: Option<Instant>,
     pointer_down_in_ui: bool,
+    /// LeftDown 发生在 FloatLite 自身窗口（面板/壳）内；本次 LeftUp 不触发外部划词捕获。
+    pointer_down_in_own: bool,
     ui_timer: bool,
     result_dirty: bool,
     target_window: Option<HWND>,
@@ -580,6 +615,7 @@ impl SelectionController {
             capture_ms: None,
             copy_until: None,
             pointer_down_in_ui: false,
+            pointer_down_in_own: false,
             ui_timer: false,
             result_dirty: false,
             target_window: None,
@@ -673,26 +709,30 @@ impl SelectionController {
             y: mouse.y,
         };
         let in_ui = self.ui.as_ref().is_some_and(|ui| ui.contains_point(point));
+        let in_own = !in_ui && point_in_own_window(point);
         match mouse.kind {
             SelectionMouseKind::LeftDown => {
                 self.cancel_pending_capture();
                 self.pointer_down_in_ui = in_ui;
+                self.pointer_down_in_own = in_own;
                 if !in_ui {
                     self.outside_press();
                 }
             }
             SelectionMouseKind::OtherDown => {
                 self.pointer_down_in_ui = false;
+                self.pointer_down_in_own = false;
                 if !in_ui {
                     self.outside_press();
                 }
             }
             SelectionMouseKind::LeftUp => {
+                let started_in_own = std::mem::take(&mut self.pointer_down_in_own);
                 if self.pointer_down_in_ui {
                     self.pointer_down_in_ui = false;
                     return;
                 }
-                if in_ui {
+                if in_ui || started_in_own || in_own {
                     return;
                 }
                 self.flow_click = Some(Instant::now());
@@ -2025,5 +2065,15 @@ mod tests {
         let debug = format!("{check:?}");
         assert!(!debug.contains("机密"));
         assert!(debug.contains("present"));
+    }
+
+    #[test]
+    fn own_root_windows_cover_shell_pid_and_panel_class_only() {
+        assert!(is_own_root_window(1234, "AnyClass", 1234));
+        assert!(is_own_root_window(4321, "FloatLitePanel", 1234));
+        assert!(is_own_root_window(1234, "FloatLitePanel", 1234));
+        assert!(!is_own_root_window(4321, "Notepad", 1234));
+        assert!(!is_own_root_window(4321, "Chrome_WidgetWin_1", 1234));
+        assert_eq!(PANEL_WINDOW_CLASS, "FloatLitePanel");
     }
 }

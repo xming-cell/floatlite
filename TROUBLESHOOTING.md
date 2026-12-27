@@ -17,6 +17,13 @@
 - 修复（016 / D039）：移除壳启动时的 `ImmDisableIME(0)`，面板子进程不受影响；VM release 用微软拼音实测候选/空格上屏、合成中 Enter 不提交、上屏后 Enter 进面板。
 - 避免回退：不要再为「壳不加载输入法」在壳主线程调用 `ImmDisableIME`；若要同时守住壳不加载 IME，需把追问输入隔离到按需子进程（仅换线程仍会把输入法加载进壳进程）。测试原生 EDIT 的中文输入必须走真实输入法（直接塞 Unicode/粘贴不覆盖 IME 合成路径）。
 
+## 划词助手在 FloatLite 面板里点历史/按钮时自动弹出
+
+- 现象：启用划词助手后，在面板点历史入口或历史对话，`FloatLiteSelectionToolbar2` 自动出现；日志 `selection: captured chars=1~2`（不记文本）。
+- 原因：全局 WH_MOUSE_LL 对每次 LeftUp 调度 capture；`selection/capture.rs::capture_at` 除 ElementFromPoint 外还把覆盖点击点的 FocusedElement 当候选——WebView2 的 Document 覆盖整个面板，其残留的 UIA TextPattern 选区被误认成新划词；壳/面板窗口（面板顶层类 `FloatLitePanel`，点击实际命中 msedgewebview2 子窗口）未从捕获中排除。
+- 修复（017）：`selection/mod.rs` 在 LeftDown 记录、LeftUp 跳过落在这类自身窗口的点击（`WindowFromPoint → GetAncestor(GA_ROOT)` 后按 PID 或 `PANEL_WINDOW_CLASS` 判定；面板类常量由 `panel_child.rs` 导出共用）；从自身窗口起手拖到外面松手同样不捕获。
+- 避免回退：新增全局鼠标触发时先排除 FloatLite 自身窗口（含面板子进程）；改 `FloatLitePanel` 类名要同步常量。不要用窗口标题识别；不要跳过 `outside_press()`（点外部仍应收起未固定卡片）。
+
 ## 图片预览一直加载 / 自定义协议图片 URL 写错 scheme
 
 - 现象：预览遮罩能打开，但图片不显示；原实现拼出的 URL 是 `floatlite://localhost/image/<token>`，与页面基址不一致。

@@ -57,6 +57,8 @@ use crate::imaging;
 use crate::platform::win;
 
 const ICON_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
+/// 面板子进程顶层窗口类名；壳的划词捕获用它识别「点击落在面板内」，改名前要同步。
+pub(crate) const PANEL_WINDOW_CLASS: &str = "FloatLitePanel";
 const INDEX_HTML: &[u8] = include_bytes!("../frontend/dist/index.html");
 const INDEX_URL: &str = "floatlite://localhost/index.html";
 /// 保留 wry 默认关闭的特色功能，再关掉后台联网/更新/扩展/sync 等用不到的能力。
@@ -140,9 +142,9 @@ fn run_inner(cli: &Cli) -> Result<(), String> {
     }
     let hinstance = win::hinstance();
     let icon = win::load_icon(ICON_BYTES).unwrap_or(HICON_NULL);
-    win::register_class("FloatLitePanel", Some(wndproc), icon, hinstance)?;
+    win::register_class(PANEL_WINDOW_CLASS, Some(wndproc), icon, hinstance)?;
 
-    let class = win::wide("FloatLitePanel");
+    let class = win::wide(PANEL_WINDOW_CLASS);
     let title = win::wide("FloatLite");
     let hwnd = unsafe {
         CreateWindowExW(
