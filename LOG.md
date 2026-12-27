@@ -957,3 +957,4 @@
 - 内存（psutil，Shell PID 7080）：刚启动空闲 WS/Private 12.26/2.02 MB；结果卡+EDIT 可见 31.33/10.62；中文上屏后 34.33/10.79（Private +0.17 MB；`TextInputFramework.dll` 加入壳模块表约 +3 MB WS）；Esc 关闭卡片后 34.36/10.79，模块不立即卸载。VM 无搜狗，第三方 IME 加载量未实测，已在 D039 写明按 D027/D038 不在 host 做 GUI 验收及后续重审触发。
 - 门禁：完整 `scripts/check.ps1`（非 -Fast）退出 0、`CHECK OK`，277 passed / 0 failed / 6 ignored，含 release 构建；fmt/clippy 通过。
 - 收尾：实现完成，待用户人工验收；`CURRENT.md` / 本片状态保持「进行中」，ISSUE-0034 in-progress，验收通过后删 issue、收口并提交 tag `slice-016`。VM 与 host proxy 已停止，VM `floatlite*` 进程 0。
+- 收口（2026-12-27）：用户要求提交；`c969b32` 已推送 origin/main，按用户指示收口并打 tag `slice-016`；ISSUE-0034 已解决并删除，`CURRENT.md` 标记「已完成」。搜狗等第三方 IME 加载量未实测（D039 重审触发保留）。

@@ -29,8 +29,6 @@
 | [0031](0031-vm-read-page-timeouts.md) | 真机/VM 经代理时 `read_page` 超时、读页成功率与长尾不稳 | deferred | 013c v5 全量 + VM 实测；人工对话 2026-12-26 | 015 已交付；遗留大页慢响应/慢 DNS 完整轮复测 |
 | [0032](0032-news-relevance-precision.md) | 时效/新闻检索结果相关性偏低（8 条中约 6 条无关技术文章） | deferred | 用户人工测试 2026-12-26（FloatLite 内智能体自述） | 013c 遗留 / 后续 |
 | [0033](0033-multi-query-search-limit.md) | 多查询/并发触发联网搜索次数上限，预算与缓存隔离待复核 | deferred | 用户人工测试 2026-12-26（FloatLite 内智能体自述） | 013c 遗留 / 后续 |
-| [0034](0034-selection-composer-ime.md) | 划词结果卡底部「继续追问…」输入框无法用中文输入法（壳线程 IME 被禁用） | in-progress | 用户报告 2026-12-27 | 016 |
-
 ## 编号水位
 
 - 本目录使用独立的 `ISSUE-NNNN` 四位编号，**与 `docs/decision-log.md` 的 D 编号互相独立**；新建 issue **不需要**查决策日志。
