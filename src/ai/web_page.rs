@@ -22,6 +22,8 @@ const MAX_FIND_TERMS: usize = 4;
 const MAX_FIND_SENTENCES: usize = 6;
 const MIN_MAIN_CHARS: usize = 80;
 const DOH_TIMEOUT: Duration = Duration::from_secs(4);
+/// 系统 DNS 预检的最长等待；到点后继续走现有有界 DoH，不能把共享预算耗在不可取消的同步解析上。
+const SYSTEM_DNS_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_DOH_RESPONSE_BYTES: usize = 32 * 1024;
 const DOH_ENDPOINT: &str = "https://223.5.5.5/resolve";
 
@@ -88,6 +90,27 @@ pub(crate) struct FetchedPage {
     pub(crate) location: Option<String>,
     pub(crate) content_type: Option<String>,
     pub(crate) body: Vec<u8>,
+}
+
+/// 单次 read_page 的诊断统计（只打耗时/计数/类别，不记 URL、host、IP、正文）。
+#[derive(Default)]
+struct ReadStats {
+    /// 进入 read_page_with 时距共享 deadline 的剩余毫秒（入口采样，不是后续每阶段实时的值）。
+    entry_remaining_ms: u64,
+    cached: bool,
+    /// 通过公开主机校验、即将调用 fetcher 的次数。
+    hops: usize,
+    /// 成功解析 Location 并继续跟随的次数；不含 Location 缺失/非法或达到跳数上限。
+    redirects: usize,
+    validate_ms: u128,
+    fetch_ms: u128,
+    extract_ms: u128,
+    /// fetcher 成功返回的响应体长度之和；HTTP 层失败前已收到但未交给 fetcher 的字节见 `page: http` 行的 recv_bytes。
+    bytes: usize,
+    /// 抽取出的主文字符数（最多 6000）；失败时为 0。
+    main_chars: usize,
+    /// 传入的 find 在 trim 后是否非空。
+    find_requested: bool,
 }
 
 pub(crate) type PageFetcher<'a> =
@@ -183,18 +206,65 @@ pub(crate) fn read_page_with(
     fetcher: &PageFetcher<'_>,
     resolver: &HostResolver<'_>,
 ) -> Result<PageResult, PageError> {
-    let parsed = parse_page_url(url)?;
+    let started = Instant::now();
+    let mut stats = ReadStats {
+        entry_remaining_ms: deadline.saturating_duration_since(started).as_millis() as u64,
+        ..ReadStats::default()
+    };
+    let result = read_page_inner(url, find, cancel, deadline, fetcher, resolver, &mut stats);
+    let (ok, kind, reason) = match &result {
+        Ok(_) => ("true".to_string(), "none".to_string(), "none".to_string()),
+        Err(error) => (
+            "false".to_string(),
+            format!("{:?}", error.kind),
+            error.reason.to_string(),
+        ),
+    };
+    let (excerpt_chars, matched) = match &result {
+        Ok(page) => (page.excerpt.chars().count(), page.matched),
+        Err(_) => (0, false),
+    };
+    log::info!(
+        "page: read ok={ok} kind={kind} reason={reason} total_ms={} entry_rem_ms={} cached={} hops={} redirects={} validate_ms={} fetch_ms={} extract_ms={} bytes={} main_chars={} excerpt_chars={excerpt_chars} find={} matched={matched}",
+        started.elapsed().as_millis(),
+        stats.entry_remaining_ms,
+        stats.cached,
+        stats.hops,
+        stats.redirects,
+        stats.validate_ms,
+        stats.fetch_ms,
+        stats.extract_ms,
+        stats.bytes,
+        stats.main_chars,
+        stats.find_requested,
+    );
+    result
+}
+
+fn read_page_inner(
+    url: &str,
+    find: Option<&str>,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    fetcher: &PageFetcher<'_>,
+    resolver: &HostResolver<'_>,
+    stats: &mut ReadStats,
+) -> Result<PageResult, PageError> {
     let find = find
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string);
+    stats.find_requested = find.is_some();
+    let parsed = parse_page_url(url)?;
     let key = url_string(&parsed);
     if let Ok(mut cache) = global_cache().lock() {
         if let Some(page) = cache.get(&key, Instant::now()) {
+            stats.cached = true;
+            stats.main_chars = page.text.chars().count();
             return Ok(build_result(page, find, true));
         }
     }
-    let page = fetch_and_extract(&parsed, cancel, deadline, fetcher, resolver)?;
+    let page = fetch_and_extract(&parsed, cancel, deadline, fetcher, resolver, stats)?;
     if let Ok(mut cache) = global_cache().lock() {
         let now = Instant::now();
         if page.url != key {
@@ -235,19 +305,66 @@ fn resolve_host(
         .and_then(|value| value.strip_suffix(']'))
         .unwrap_or(host);
     if let Ok(ip) = bare.parse::<IpAddr>() {
+        log::info!("page: dns mode=ip sys_ms=0 sys_status=ok sys_code=0 sys_addrs=1 doh_ms=0 doh_status=none doh_addrs=0");
         return Ok(vec![ip]);
     }
-    let ips: Vec<IpAddr> = (bare, port)
-        .to_socket_addrs()
-        .map(|addrs| addrs.map(|addr| addr.ip()).collect())
-        .unwrap_or_default();
+    let sys_started = Instant::now();
+    let remaining = deadline.saturating_duration_since(sys_started);
+    let (sys_kind, sys_code, ips) = if remaining.is_zero() {
+        ("skipped", 0, Vec::new())
+    } else {
+        let sys_timeout = remaining.min(SYSTEM_DNS_TIMEOUT);
+        match system_resolve(bare, port, sys_timeout) {
+            Ok(ips) if !ips.is_empty() => ("ok", 0, ips),
+            Ok(_) => ("empty", 0, Vec::new()),
+            Err(code) => ("error", code, Vec::new()),
+        }
+    };
+    let sys_ms = sys_started.elapsed().as_millis();
     if !ips.is_empty() {
+        log::info!(
+            "page: dns mode=system sys_ms={sys_ms} sys_status={sys_kind} sys_code={sys_code} sys_addrs={} doh_ms=0 doh_status=none doh_addrs=0",
+            ips.len()
+        );
         return Ok(ips);
     }
     // 系统 DNS 不可用时（例如只能经系统代理出网的测试机/受限网络）走
     // 明文 JSON DoH 拿公网地址，仍交给 validate_public_host 校验私网；
     // 代理解析出的真实目标 IP 无法在这里复核，这是该回退的已知边界。
-    resolve_doh(bare.trim_end_matches('.'), cancel, deadline)
+    let doh_started = Instant::now();
+    let doh = resolve_doh(bare.trim_end_matches('.'), cancel, deadline);
+    let doh_ms = doh_started.elapsed().as_millis();
+    let (doh_status, doh_addrs) = match &doh {
+        Ok(ips) => ("ok", ips.len()),
+        Err(error) => (error.reason, 0),
+    };
+    log::info!(
+        "page: dns mode=doh sys_ms={sys_ms} sys_status={sys_kind} sys_code={sys_code} sys_addrs=0 doh_ms={doh_ms} doh_status={doh_status} doh_addrs={doh_addrs}"
+    );
+    doh
+}
+
+/// 有界的系统 DNS 解析（Windows 8+ 的 GetAddrInfoExW 同步超时），只取地址用于公开 IP 校验；
+/// 到点返回错误，由调用方继续走 DoH。原 `to_socket_addrs` 在 DNS 不可达时可阻塞十余秒且不理会 deadline。
+/// 用一个短期线程跑系统解析并最多等待 `timeout`；超时后该线程由系统解析超时自行结束，不阻塞读页主路径。
+fn system_resolve(host: &str, port: u16, timeout: Duration) -> Result<Vec<IpAddr>, i32> {
+    let host = host.to_string();
+    let (sender, receiver) = std::sync::mpsc::channel::<Result<Vec<IpAddr>, i32>>();
+    let _ = std::thread::Builder::new()
+        .name("dns-preflight".to_string())
+        .spawn(move || {
+            let result = (host.as_str(), port)
+                .to_socket_addrs()
+                .map(|addrs| addrs.map(|addr| addr.ip()).collect::<Vec<IpAddr>>())
+                .map_err(|_| 1);
+            let _ = sender.send(result);
+        });
+    match receiver.recv_timeout(timeout) {
+        Ok(Ok(ips)) => Ok(ips),
+        Ok(Err(code)) => Err(code),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(-4),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(-5),
+    }
 }
 
 fn resolve_doh(
@@ -470,7 +587,9 @@ fn fetch_once(
         ("Accept-Encoding", "identity"),
         ("User-Agent", "FloatLite/0.4"),
     ];
-    let head = http::request(
+    let request_started = Instant::now();
+    let mut timing = http::HttpTiming::default();
+    let head_result = http::request_timed(
         "GET",
         url,
         &headers,
@@ -486,8 +605,30 @@ fn fetch_once(
             body.extend_from_slice(chunk);
             Ok(())
         },
-    )
-    .map_err(|error| map_http_error(error.kind))?;
+        &mut timing,
+    );
+    let request_ms = request_started.elapsed().as_millis();
+    match &head_result {
+        Ok(head) => log::info!(
+            "page: http ok=true ms={request_ms} send_ms={} headers_ms={} body_ms={} status={} bytes={} recv_bytes={}",
+            timing.send_ms,
+            timing.headers_ms,
+            timing.body_ms,
+            head.status,
+            body.len(),
+            timing.body_bytes,
+        ),
+        Err(error) => log::info!(
+            "page: http ok=false ms={request_ms} send_ms={} headers_ms={} body_ms={} kind={:?} bytes={} recv_bytes={}",
+            timing.send_ms,
+            timing.headers_ms,
+            timing.body_ms,
+            error.kind,
+            body.len(),
+            timing.body_bytes,
+        ),
+    }
+    let head = head_result.map_err(|error| map_http_error(error.kind))?;
     Ok(FetchedPage {
         status: head.status,
         location: head.location,
@@ -522,6 +663,7 @@ fn fetch_and_extract(
     deadline: Instant,
     fetcher: &PageFetcher<'_>,
     resolver: &HostResolver<'_>,
+    stats: &mut ReadStats,
 ) -> Result<ExtractedPage, PageError> {
     let mut current = initial.clone();
     for hop in 0..=MAX_REDIRECTS {
@@ -531,8 +673,16 @@ fn fetch_and_extract(
         if Instant::now() >= deadline {
             return Err(PageError::new(PageErrorKind::Timeout, "deadline"));
         }
-        validate_public_host(&current, resolver)?;
-        let fetched = fetcher(&current, cancel, deadline)?;
+        let validate_started = Instant::now();
+        let validation = validate_public_host(&current, resolver);
+        stats.validate_ms += validate_started.elapsed().as_millis();
+        validation?;
+        stats.hops += 1;
+        let fetch_started = Instant::now();
+        let fetched_result = fetcher(&current, cancel, deadline);
+        stats.fetch_ms += fetch_started.elapsed().as_millis();
+        let fetched = fetched_result?;
+        stats.bytes += fetched.body.len();
         if cancel.load(Ordering::Relaxed) {
             return Err(PageError::new(PageErrorKind::Cancelled, "cancelled"));
         }
@@ -548,13 +698,20 @@ fn fetch_and_extract(
                 .as_deref()
                 .ok_or_else(|| PageError::new(PageErrorKind::Redirect, "redirect-missing"))?;
             current = resolve_location(&current, location)?;
+            stats.redirects += 1;
             continue;
         }
         if !(200..300).contains(&fetched.status) {
             return Err(PageError::new(PageErrorKind::Http, "http-status"));
         }
         let content_type = fetched.content_type.as_deref().unwrap_or("");
-        return extract_page(&current, content_type, &fetched.body);
+        let extract_started = Instant::now();
+        let extracted = extract_page(&current, content_type, &fetched.body);
+        stats.extract_ms += extract_started.elapsed().as_millis();
+        if let Ok(page) = &extracted {
+            stats.main_chars = page.text.chars().count();
+        }
+        return extracted;
     }
     Err(PageError::new(PageErrorKind::Redirect, "redirect-limit"))
 }
@@ -1622,6 +1779,61 @@ mod tests {
     }
 
     #[test]
+    fn slow_fetch_that_overruns_deadline_is_reported_as_timeout() {
+        let cancel = AtomicBool::new(false);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let fetcher = move |_url: &HttpUrl, _cancel: &AtomicBool, _deadline: Instant| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(150));
+            Ok(html_page(
+                "<html><body><article><p>较慢的正文响应，已经超过调用方给的截止时间，仍然必须判为超时而不是成功。</p></article></body></html>",
+            ))
+        };
+        let error = read_page_with(
+            "https://example.com/slow-fetch",
+            None,
+            &cancel,
+            Instant::now() + Duration::from_millis(80),
+            &fetcher,
+            &public_resolver(),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, PageErrorKind::Timeout);
+        assert_eq!(error.reason, "deadline");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn slow_resolver_overrun_still_calls_fetch_then_deadline_times_out() {
+        let cancel = AtomicBool::new(false);
+        let resolver = |_host: &str, _port: u16| {
+            std::thread::sleep(Duration::from_millis(350));
+            Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))])
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let fetcher = move |_url: &HttpUrl, _cancel: &AtomicBool, _deadline: Instant| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            Ok(html_page(
+                "<html><body><article><p>解析已经超过截止时间，随后取回也必须被判定为超时；这里记录解析阶段本身不受 deadline 约束。正文继续补足字数。</p></article></body></html>",
+            ))
+        };
+        let error = read_page_with(
+            "https://example.com/slow-resolve",
+            None,
+            &cancel,
+            Instant::now() + Duration::from_millis(250),
+            &fetcher,
+            &resolver,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, PageErrorKind::Timeout);
+        assert_eq!(error.reason, "deadline");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn stops_when_cancelled_inside_fetch() {
         let cancel = AtomicBool::new(false);
         let fetcher = |_url: &HttpUrl, cancel: &AtomicBool, _deadline| {
@@ -1664,6 +1876,19 @@ mod tests {
         let (full, matched) = find_excerpt(&long, "不存在的关键词");
         assert!(!matched);
         assert_eq!(full.chars().count(), 700);
+    }
+
+    #[test]
+    fn find_excerpt_can_be_much_shorter_than_the_main_text() {
+        let filler = format!("{}。", "背景信息".repeat(40));
+        let text = format!(
+            "{filler}{filler}{filler}紧邻上一句。官方公告原文：This stabilizes the 2024 edition as well. 紧邻下一句。{filler}{filler}{filler}"
+        );
+        let (excerpt, matched) = find_excerpt(&text, "2024 edition");
+        assert!(matched);
+        assert!(excerpt.contains("stabilizes the 2024 edition"));
+        assert!(excerpt.chars().count() < 80);
+        assert!(text.chars().count() > 80);
     }
 
     #[test]

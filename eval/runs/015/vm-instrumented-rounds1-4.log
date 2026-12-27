@@ -1,0 +1,142 @@
+2026-12-27T07:27:49.090Z [+     0 ms] INFO  shell: log file C:\Users\tester\AppData\Local\FloatLite\logs\floatlite.log
+2026-12-27T07:27:49.094Z [+     4 ms] INFO  shell: ime disabled in shell, ok=true
+2026-12-27T07:27:49.124Z [+    34 ms] INFO  shell: windows ready (tray=true, hotkey=true, timer=true)
+2026-12-27T07:27:51.136Z [+  2046 ms] INFO  hotkey: Ctrl+Shift+Space
+2026-12-27T07:27:51.156Z [+  2066 ms] INFO  panel: open begin rect=(1738,688 420x600) dpi=96
+2026-12-27T07:27:51.162Z [+  2072 ms] INFO  panel: child spawned pid=10536
+2026-12-27T07:27:51.212Z [+     1 ms] INFO  shell: log file C:\Users\tester\AppData\Local\FloatLite\logs\floatlite.log
+2026-12-27T07:27:52.325Z [+  1113 ms] INFO  panel: child initialized in 1109 ms
+2026-12-27T07:27:52.344Z [+  1132 ms] INFO  panel: prepare 420x600 at 1738,688 dpi=96
+2026-12-27T07:27:52.461Z [+  1250 ms] INFO  panel: page load started http://floatlite.localhost/index.html
+2026-12-27T07:27:52.531Z [+  1320 ms] INFO  ipc: PageReady
+2026-12-27T07:27:52.532Z [+  1321 ms] INFO  ipc: Ai(Sync)
+2026-12-27T07:27:52.543Z [+  1332 ms] INFO  panel: page load finished http://floatlite.localhost/index.html
+2026-12-27T07:27:52.543Z [+  1332 ms] INFO  panel: webview ready in 1328 ms
+2026-12-27T07:27:52.543Z [+  3454 ms] INFO  panel: child ready
+2026-12-27T07:27:52.687Z [+  1476 ms] INFO  panel: shown in 143 ms
+2026-12-27T07:27:52.691Z [+  3602 ms] INFO  panel: shown
+2026-12-27T07:28:08.885Z [+ 17674 ms] INFO  ipc: Ai(NewChat)
+2026-12-27T07:28:11.201Z [+ 19990 ms] INFO  ipc: Ai(Send { session_id: None, text_chars: 47, has_attachment: false, web_search: Some(true) })
+2026-12-27T07:28:13.155Z [+ 24066 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:28:13.328Z [+ 24238 ms] INFO  search: provider=keenable hits=8 ms=815 status=ok
+2026-12-27T07:28:13.543Z [+ 24453 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:28:14.408Z [+ 25318 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:28:15.676Z [+ 26586 ms] INFO  search: provider=exa hits=8 ms=1268 status=ok
+2026-12-27T07:28:15.685Z [+ 26595 ms] INFO  search: round hits=16 providers=2 ms=3184 status=ok
+2026-12-27T07:28:15.905Z [+ 26816 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:28:16.173Z [+ 27083 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:28:16.419Z [+ 27329 ms] INFO  search: provider=keenable hits=8 ms=732 status=ok
+2026-12-27T07:28:16.972Z [+ 27882 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:28:17.556Z [+ 28466 ms] INFO  search: provider=exa hits=8 ms=583 status=ok
+2026-12-27T07:28:17.566Z [+ 28477 ms] INFO  search: round hits=16 providers=2 ms=1881 status=ok
+2026-12-27T07:28:17.789Z [+ 28699 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:28:18.032Z [+ 28942 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:28:18.123Z [+ 29033 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:28:18.169Z [+ 29079 ms] INFO  search: provider=keenable hits=8 ms=600 status=ok
+2026-12-27T07:28:18.923Z [+ 29833 ms] INFO  search: provider=exa hits=8 ms=799 status=ok
+2026-12-27T07:28:18.924Z [+ 29834 ms] INFO  search: round hits=16 providers=2 ms=1357 status=ok
+2026-12-27T07:28:18.925Z [+ 29836 ms] INFO  search: 工具检索完成 added=8 total=8 provider=keenable+exa ms=6429
+2026-12-27T07:28:32.209Z [+ 43119 ms] INFO  page: dns mode=doh sys_ms=12044 sys_status=error sys_addrs=0 doh_ms=233 doh_status=ok doh_addrs=4
+2026-12-27T07:28:32.794Z [+ 43704 ms] INFO  page: http ok=false ms=584 send_ms=568 headers_ms=0 body_ms=0 kind=Timeout bytes=0 recv_bytes=0
+2026-12-27T07:28:32.794Z [+ 43704 ms] INFO  page: read ok=false kind=Timeout reason=timeout total_ms=12863 entry_rem_ms=12569 cached=false hops=1 redirects=0 validate_ms=12278 fetch_ms=584 extract_ms=0 bytes=0 main_chars=0 excerpt_chars=0 find=true matched=false
+2026-12-27T07:28:32.794Z [+ 43704 ms] WARN  search: 网页读取失败 kind=Timeout reason=timeout total=8
+2026-12-27T07:28:34.508Z [+ 45419 ms] INFO  search: worker status=done rounds=3 calls=1 hits=8 searched=true ms=23271
+2026-12-27T07:28:34.510Z [+ 45421 ms] INFO  ai: usage session=1a2b6665bc426a00 prompt_tokens=3573 messages=1
+2026-12-27T07:28:36.643Z [+ 45432 ms] INFO  ipc: Ai(NewChat)
+2026-12-27T07:28:39.052Z [+ 47840 ms] INFO  ipc: Ai(Send { session_id: None, text_chars: 67, has_attachment: false, web_search: Some(true) })
+2026-12-27T07:28:40.504Z [+ 51414 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:28:40.755Z [+ 51665 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:28:40.838Z [+ 51748 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:28:41.689Z [+ 52599 ms] INFO  search: provider=keenable hits=8 ms=1430 status=ok
+2026-12-27T07:28:41.910Z [+ 52820 ms] INFO  search: provider=exa hits=8 ms=1071 status=ok
+2026-12-27T07:28:41.915Z [+ 52825 ms] INFO  search: round hits=16 providers=2 ms=1657 status=ok
+2026-12-27T07:28:42.158Z [+ 53068 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:28:42.409Z [+ 53319 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:28:42.490Z [+ 53400 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:28:42.606Z [+ 53516 ms] INFO  search: provider=keenable hits=8 ms=688 status=ok
+2026-12-27T07:28:43.824Z [+ 54735 ms] INFO  search: provider=exa hits=8 ms=1334 status=ok
+2026-12-27T07:28:43.835Z [+ 54745 ms] INFO  search: round hits=16 providers=2 ms=1919 status=ok
+2026-12-27T07:28:44.069Z [+ 54979 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:28:44.315Z [+ 55226 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:28:44.402Z [+ 55312 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:28:44.570Z [+ 55480 ms] INFO  search: provider=keenable hits=8 ms=732 status=ok
+2026-12-27T07:28:45.310Z [+ 56220 ms] INFO  search: provider=exa hits=8 ms=908 status=ok
+2026-12-27T07:28:45.317Z [+ 56228 ms] INFO  search: round hits=16 providers=2 ms=1481 status=ok
+2026-12-27T07:28:45.318Z [+ 56228 ms] INFO  search: 工具检索完成 added=8 total=8 provider=keenable+exa ms=5060
+2026-12-27T07:28:58.525Z [+ 69435 ms] INFO  page: dns mode=doh sys_ms=12042 sys_status=error sys_addrs=0 doh_ms=24 doh_status=ok doh_addrs=4
+2026-12-27T07:29:00.700Z [+ 71610 ms] INFO  page: http ok=false ms=2175 send_ms=390 headers_ms=0 body_ms=0 kind=Timeout bytes=227842 recv_bytes=0
+2026-12-27T07:29:00.701Z [+ 71611 ms] INFO  page: read ok=false kind=Timeout reason=timeout total_ms=14243 entry_rem_ms=13800 cached=false hops=1 redirects=0 validate_ms=12067 fetch_ms=2175 extract_ms=0 bytes=0 main_chars=0 excerpt_chars=0 find=true matched=false
+2026-12-27T07:29:00.701Z [+ 71611 ms] WARN  search: 网页读取失败 kind=Timeout reason=timeout total=8
+2026-12-27T07:29:02.472Z [+ 73382 ms] INFO  search: worker status=done rounds=3 calls=1 hits=8 searched=true ms=23398
+2026-12-27T07:29:02.474Z [+ 73384 ms] INFO  ai: usage session=1a2b666c88e26a01 prompt_tokens=3758 messages=1
+2026-12-27T07:29:04.375Z [+ 73163 ms] INFO  ipc: Ai(NewChat)
+2026-12-27T07:29:06.645Z [+ 75433 ms] INFO  ipc: Ai(Send { session_id: None, text_chars: 38, has_attachment: false, web_search: Some(true) })
+2026-12-27T07:29:08.502Z [+ 79412 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:29:08.748Z [+ 79659 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:29:08.839Z [+ 79750 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:29:08.955Z [+ 79866 ms] INFO  search: provider=keenable hits=8 ms=670 status=ok
+2026-12-27T07:29:09.977Z [+ 80887 ms] INFO  search: provider=exa hits=8 ms=1137 status=ok
+2026-12-27T07:29:09.984Z [+ 80894 ms] INFO  search: round hits=16 providers=2 ms=1700 status=ok
+2026-12-27T07:29:10.205Z [+ 81115 ms] INFO  search: provider=bing-rss hits=8 ms=220 status=ok
+2026-12-27T07:29:10.254Z [+ 81164 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:29:10.729Z [+ 81639 ms] INFO  search: provider=keenable hits=8 ms=744 status=ok
+2026-12-27T07:29:11.072Z [+ 81983 ms] INFO  search: provider=exa hits=8 ms=818 status=ok
+2026-12-27T07:29:11.082Z [+ 81993 ms] INFO  search: round hits=24 providers=3 ms=1098 status=ok
+2026-12-27T07:29:11.305Z [+ 82215 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:29:11.542Z [+ 82452 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:29:11.638Z [+ 82549 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:29:11.790Z [+ 82700 ms] INFO  search: provider=keenable hits=8 ms=706 status=ok
+2026-12-27T07:29:12.621Z [+ 83532 ms] INFO  search: provider=exa hits=8 ms=982 status=ok
+2026-12-27T07:29:12.628Z [+ 83539 ms] INFO  search: round hits=16 providers=2 ms=1545 status=ok
+2026-12-27T07:29:12.632Z [+ 83542 ms] INFO  search: 工具检索完成 added=8 total=8 provider=keenable+exa+bing-rss ms=4349
+2026-12-27T07:29:26.273Z [+ 97183 ms] INFO  page: dns mode=doh sys_ms=12052 sys_status=error sys_addrs=0 doh_ms=99 doh_status=ok doh_addrs=1
+2026-12-27T07:29:28.675Z [+ 99585 ms] INFO  page: http ok=false ms=2402 send_ms=2394 headers_ms=0 body_ms=0 kind=Timeout bytes=0 recv_bytes=0
+2026-12-27T07:29:28.675Z [+ 99585 ms] INFO  page: read ok=false kind=Timeout reason=timeout total_ms=14553 entry_rem_ms=14161 cached=false hops=1 redirects=0 validate_ms=12151 fetch_ms=2402 extract_ms=0 bytes=0 main_chars=0 excerpt_chars=0 find=true matched=false
+2026-12-27T07:29:28.675Z [+ 99586 ms] WARN  search: 网页读取失败 kind=Timeout reason=timeout total=8
+2026-12-27T07:29:37.769Z [+108680 ms] INFO  search: worker status=done rounds=3 calls=1 hits=8 searched=true ms=31093
+2026-12-27T07:29:37.771Z [+108681 ms] INFO  ai: usage session=1a2b667345b26a02 prompt_tokens=3891 messages=1
+2026-12-27T07:29:39.752Z [+108541 ms] INFO  ipc: Ai(NewChat)
+2026-12-27T07:29:42.090Z [+110879 ms] INFO  ipc: Ai(Send { session_id: None, text_chars: 43, has_attachment: false, web_search: Some(true) })
+2026-12-27T07:29:43.367Z [+114278 ms] INFO  search: provider=bing-rss hits=8 ms=228 status=ok
+2026-12-27T07:29:43.698Z [+114608 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:29:43.968Z [+114879 ms] INFO  search: provider=keenable hits=8 ms=829 status=ok
+2026-12-27T07:29:44.851Z [+115762 ms] INFO  search: provider=exa hits=8 ms=1153 status=ok
+2026-12-27T07:29:44.856Z [+115767 ms] INFO  search: round hits=24 providers=3 ms=1718 status=ok
+2026-12-27T07:29:45.083Z [+115993 ms] INFO  search: provider=bing-rss hits=8 ms=226 status=ok
+2026-12-27T07:29:45.605Z [+116516 ms] INFO  search: provider=keenable hits=8 ms=748 status=ok
+2026-12-27T07:29:45.904Z [+116814 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:29:46.820Z [+117731 ms] INFO  search: provider=exa hits=8 ms=916 status=ok
+2026-12-27T07:29:46.829Z [+117740 ms] INFO  search: round hits=24 providers=3 ms=1972 status=ok
+2026-12-27T07:29:46.831Z [+117742 ms] INFO  search: 工具检索完成 added=8 total=8 provider=keenable+exa+bing-rss ms=3694
+2026-12-27T07:29:59.068Z [+129979 ms] INFO  page: dns mode=doh sys_ms=12050 sys_status=error sys_addrs=0 doh_ms=186 doh_status=ok doh_addrs=2
+2026-12-27T07:30:02.971Z [+133882 ms] INFO  page: http ok=true ms=3902 send_ms=1280 headers_ms=0 body_ms=2615 status=200 bytes=388636 recv_bytes=388636
+2026-12-27T07:30:02.992Z [+133903 ms] INFO  page: read ok=true kind=none reason=none total_ms=16159 entry_rem_ms=16304 cached=false hops=1 redirects=0 validate_ms=12236 fetch_ms=3902 extract_ms=20 bytes=388636 main_chars=6000 excerpt_chars=2400 find=false matched=true
+2026-12-27T07:30:02.994Z [+133905 ms] INFO  search: 网页读取完成 added=0 total=8 chars=2400 cached=false ms=16160
+2026-12-27T07:30:05.082Z [+135993 ms] INFO  search: worker status=done rounds=2 calls=1 hits=8 searched=true ms=22965
+2026-12-27T07:30:05.084Z [+135995 ms] INFO  ai: usage session=1a2b667becc26a03 prompt_tokens=6054 messages=1
+2026-12-27T07:30:06.873Z [+135662 ms] INFO  ipc: Ai(NewChat)
+2026-12-27T07:30:09.188Z [+137978 ms] INFO  ipc: Ai(Send { session_id: None, text_chars: 47, has_attachment: false, web_search: Some(true) })
+2026-12-27T07:30:11.735Z [+142646 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:30:11.977Z [+142888 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:30:12.195Z [+143106 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:30:12.312Z [+143223 ms] INFO  search: provider=keenable hits=8 ms=808 status=ok
+2026-12-27T07:30:13.222Z [+144133 ms] INFO  search: provider=exa hits=8 ms=1026 status=ok
+2026-12-27T07:30:13.225Z [+144136 ms] INFO  search: round hits=16 providers=2 ms=1721 status=ok
+2026-12-27T07:30:13.466Z [+144377 ms] INFO  search: provider=bing-rss hits=8 ms=233 status=ok
+2026-12-27T07:30:13.800Z [+144711 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:30:13.845Z [+144756 ms] INFO  search: provider=keenable hits=8 ms=615 status=ok
+2026-12-27T07:30:14.085Z [+144996 ms] INFO  search: provider=exa status=InvalidResponse reason=exa parsed 0 items
+2026-12-27T07:30:14.092Z [+145003 ms] INFO  search: round hits=16 providers=2 ms=866 status=ok
+2026-12-27T07:30:14.317Z [+145228 ms] INFO  search: provider=bing-rss hits=8 status=low-relevance
+2026-12-27T07:30:14.562Z [+145473 ms] INFO  search: provider=bing-html hits=8 status=low-relevance
+2026-12-27T07:30:14.655Z [+145566 ms] INFO  search: provider=firecrawl status=Transient reason=http status
+2026-12-27T07:30:14.967Z [+145878 ms] INFO  search: provider=keenable hits=8 ms=871 status=ok
+2026-12-27T07:30:15.464Z [+146375 ms] INFO  search: provider=exa hits=8 ms=808 status=ok
+2026-12-27T07:30:15.465Z [+146376 ms] INFO  search: round hits=16 providers=2 ms=1372 status=ok
+2026-12-27T07:30:15.468Z [+146379 ms] INFO  search: 工具检索完成 added=8 total=8 provider=keenable+exa+bing-rss ms=3964
+2026-12-27T07:30:27.550Z [+158461 ms] INFO  page: dns mode=doh sys_ms=12050 sys_status=error sys_addrs=0 doh_ms=31 doh_status=ok doh_addrs=2
+2026-12-27T07:30:31.804Z [+162714 ms] INFO  page: http ok=false ms=4253 send_ms=4246 headers_ms=0 body_ms=0 kind=Timeout bytes=0 recv_bytes=0
+2026-12-27T07:30:31.804Z [+162715 ms] INFO  page: read ok=false kind=Timeout reason=timeout total_ms=16335 entry_rem_ms=16034 cached=false hops=1 redirects=0 validate_ms=12081 fetch_ms=4253 extract_ms=0 bytes=0 main_chars=0 excerpt_chars=0 find=true matched=false
+2026-12-27T07:30:31.804Z [+162715 ms] WARN  search: 网页读取失败 kind=Timeout reason=timeout total=8
+2026-12-27T07:30:37.721Z [+168631 ms] INFO  search: worker status=done rounds=2 calls=1 hits=8 searched=true ms=28513
+2026-12-27T07:30:37.723Z [+168633 ms] INFO  ai: usage session=1a2b66828a626a04 prompt_tokens=3684 messages=1

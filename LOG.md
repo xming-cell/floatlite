@@ -939,3 +939,11 @@
 - 用户确认已完成 014 人工验收，并同意收口、提交、推送。014（本地只读工具与工具卡片，实现提交 `b11cc8a`）收口，未记录新增问题。
 - 最终交付：`calculate` / `convert_units` / `solve_equations` / `current_datetime` 纯 Rust 只读工具（联网关闭也可用、每次回答最多 8 次、结果只进当轮请求）；assistant 可选 `tools` 痕迹与 `ToolActivity.vue` 可展开卡片；完整 `scripts/check.ps1` → `CHECK OK`（274 passed / 6 ignored，含 release 构建）；8 张 host 合成预览截图 `docs/shots/014-*.png`；Copilot `gpt-6-luna` 独立审查发现的 4 项中等问题已修复并复验。
 - 状态：`CURRENT.md` / `SLICES/014.md` / `SLICES/README.md` / `AGENTS.md` / `README.md` 同步为完成；tag `slice-014` 指向本次收口提交。当前无进行中切片，下一片待定；013c 遗留 ISSUE-0031–0033 仍 deferred。
+
+## 2026-12-27 · 015 · read_page 慢 DNS 根因定位与有界预检（ISSUE-0031）
+
+- 结果：完成（用户委托 AI 做 VM 验收并授权提交推送）。根因：VM 无直连 DNS 时 `to_socket_addrs` 同步阻塞约 12 s 且不受 deadline 约束；读页入场仅剩 2.8–16.7 s，11/15 次在 DoH/fetch 开始前撞 deadline；旧 `chars=38` 是 `find` 摘句，host 也有大页慢响应超时。
+- 交付：`src/ai/web_page.rs` 系统 DNS 预检改为短期线程 + 1.5 s 超时，超时/失败走现有有界 DoH（公开 IP/逐跳校验不变）；`http.rs`/`web_page.rs` 隐私安全分阶段日志与 3 个单测；D038 测试网络分层（VM 默认经主机 DNS 转发，慢 DNS 按需小测；脚本在 `D:\VMs\Win11-FloatLite` 不进仓库）。
+- 实测：修复前 host 4 轮有 ok 的题 3/5、4/5、3/5、5/5；仪表化 VM 5 轮 25 次读页调用仅 3 次 ok（11 次 DNS 后 deadline、11 次 fetch timeout）。修复后 VM 正常 DNS 5 题 3/5 读成功（与 host 基线持平，body-02 大页仍 fetch timeout、body-03 模型未读）；慢 DNS 小测 body-01：sys 1506 ms error(-4) → DoH 175 ms → fetch 818 ms → ok 2507 ms；body-02 慢页仍 fetch timeout；驱动第 3 题未发出，慢 DNS 完整轮未完成。
+- 门禁：最终 `scripts/check.ps1` 退出 0 输出 `CHECK OK`（277 passed / 6 ignored，release 构建通过）；一次并行测试中旧的 `http::tests::maps_connection_failure` 偶发 WinHTTP Timeout 12002，单跑与再次完整门禁均通过。
+- 遗留：ISSUE-0031 保留 deferred（大页/慢响应 + 慢 DNS 完整轮复测）；0032/0033 仍 deferred。证据与细节见 `SLICES/015.md`、`eval/runs/015/`。

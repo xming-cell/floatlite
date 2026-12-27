@@ -26,7 +26,7 @@
 | [0019](0019-selection-clipboard-compat.md) | 划词选区捕获的可选「兼容模式」（剪贴板）待评估；006a 已实测记事本 / Edge UIA 可用，006b 追问路径 VM 剪贴板哨兵实测不读不写，仍默认不读剪贴板 | deferred | 006a 决策 2026-12-18（D026） | 006a / 006b 后续 / 后续 |
 | [0020](0020-window-pin.md) | 面板窗口固定（always-on-top / pin）开关 | deferred | 用户反馈 2026-12-18（D026） | 后续 |
 | [0021](0021-overlay-quickwindow-visual.md) | 框选覆盖层与原生快窗视觉打磨（006c 工具条 / 结果卡已验收关闭） | deferred | 用户反馈 2026-12-19（D027） | 005 覆盖层 / 原生快窗 |
-| [0031](0031-vm-read-page-timeouts.md) | 真机/VM 经代理时 `read_page` 超时、读页成功率与长尾不稳 | deferred | 013c v5 全量 + VM 实测；人工对话 2026-12-26 | 013c 遗留 / 后续 |
+| [0031](0031-vm-read-page-timeouts.md) | 真机/VM 经代理时 `read_page` 超时、读页成功率与长尾不稳 | deferred | 013c v5 全量 + VM 实测；人工对话 2026-12-26 | 015 已交付；遗留大页慢响应/慢 DNS 完整轮复测 |
 | [0032](0032-news-relevance-precision.md) | 时效/新闻检索结果相关性偏低（8 条中约 6 条无关技术文章） | deferred | 用户人工测试 2026-12-26（FloatLite 内智能体自述） | 013c 遗留 / 后续 |
 | [0033](0033-multi-query-search-limit.md) | 多查询/并发触发联网搜索次数上限，预算与缓存隔离待复核 | deferred | 用户人工测试 2026-12-26（FloatLite 内智能体自述） | 013c 遗留 / 后续 |
 

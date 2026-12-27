@@ -5533,6 +5533,11 @@ mod tests {
 
         fn log(&self, record: &log::Record<'_>) {
             let message = record.args().to_string();
+            if message.starts_with("page: ")
+                && std::env::var_os("FLOATLITE_EVAL_TRACE_PAGES").is_some()
+            {
+                eprintln!("{message}");
+            }
             if message.starts_with("search: worker status=")
                 || message.starts_with("search: query-cache ")
             {

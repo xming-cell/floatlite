@@ -1,6 +1,7 @@
 //! WinHTTP 流式请求：响应头/错误分类/超时；SSE 解码交给 `ai::sse`。
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::GetLastError;
@@ -40,6 +41,20 @@ impl Default for HttpTimeouts {
         }
     }
 }
+
+/// 一次 HTTP 请求的墙钟分段（只用于诊断日志，不改变超时/请求语义）。
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct HttpTiming {
+    /// WinHttpSendRequest 返回耗时（含解析代理、建连、TLS、发送）。
+    pub(crate) send_ms: u64,
+    /// WinHttpReceiveResponse 等待响应头耗时。
+    pub(crate) headers_ms: u64,
+    /// 读完响应体耗时（含 WinHttpQueryDataAvailable/ReadData）。
+    pub(crate) body_ms: u64,
+    pub(crate) body_bytes: u64,
+}
+
+type ChunkCallback<'a> = dyn FnMut(&ResponseHead, &[u8]) -> Result<(), HttpError> + 'a;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HttpErrorKind {
@@ -166,6 +181,59 @@ pub(crate) fn request(
     cancel: &AtomicBool,
     mut on_chunk: impl FnMut(&ResponseHead, &[u8]) -> Result<(), HttpError>,
 ) -> Result<ResponseHead, HttpError> {
+    let mut timing = HttpTiming::default();
+    request_inner(
+        method,
+        url,
+        headers,
+        body,
+        timeouts,
+        redirect,
+        cancel,
+        &mut on_chunk,
+        &mut timing,
+    )
+}
+
+/// 与 `request` 相同，另带分阶段墙钟耗时；只给 read_page 的诊断日志用。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn request_timed(
+    method: &str,
+    url: &HttpUrl,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeouts: HttpTimeouts,
+    redirect: RedirectPolicy,
+    cancel: &AtomicBool,
+    mut on_chunk: impl FnMut(&ResponseHead, &[u8]) -> Result<(), HttpError>,
+    timing: &mut HttpTiming,
+) -> Result<ResponseHead, HttpError> {
+    *timing = HttpTiming::default();
+    request_inner(
+        method,
+        url,
+        headers,
+        body,
+        timeouts,
+        redirect,
+        cancel,
+        &mut on_chunk,
+        timing,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn request_inner(
+    method: &str,
+    url: &HttpUrl,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeouts: HttpTimeouts,
+    redirect: RedirectPolicy,
+    cancel: &AtomicBool,
+    on_chunk: &mut ChunkCallback<'_>,
+    timing: &mut HttpTiming,
+) -> Result<ResponseHead, HttpError> {
     if body.map_or(0, |b| b.len()) > u32::MAX as usize {
         return Err(HttpError::too_large());
     }
@@ -258,6 +326,7 @@ pub(crate) fn request(
     }
     let body_ptr = body.map(|b| b.as_ptr() as *const c_void);
     let body_len = body.map_or(0, |b| b.len()) as u32;
+    let send_started = Instant::now();
     let send_result = unsafe {
         WinHttpSendRequest(
             request.0,
@@ -272,11 +341,15 @@ pub(crate) fn request(
             0,
         )
     };
+    let send_ms = send_started.elapsed().as_millis() as u64;
+    timing.send_ms = send_ms;
     header_wide.fill(0);
     send_result.map_err(|err| HttpError::from_windows(&err))?;
 
-    unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) }
-        .map_err(|err| HttpError::from_windows(&err))?;
+    let headers_started = Instant::now();
+    let headers_result = unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) };
+    timing.headers_ms = headers_started.elapsed().as_millis() as u64;
+    headers_result.map_err(|err| HttpError::from_windows(&err))?;
 
     let mut status: u32 = 0;
     let mut status_len = std::mem::size_of::<u32>() as u32;
@@ -324,35 +397,44 @@ pub(crate) fn request(
     };
 
     let mut buffer = vec![0u8; READ_BUFFER_BYTES];
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(HttpError::cancelled());
-        }
-        let mut available: u32 = 0;
-        unsafe { WinHttpQueryDataAvailable(request.0, &mut available) }
+    let body_started = Instant::now();
+    let mut body_bytes: u64 = 0;
+    let body_result = (|| -> Result<(), HttpError> {
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(HttpError::cancelled());
+            }
+            let mut available: u32 = 0;
+            unsafe { WinHttpQueryDataAvailable(request.0, &mut available) }
+                .map_err(|err| HttpError::from_windows(&err))?;
+            if available == 0 {
+                break;
+            }
+            let want = available.min(buffer.len() as u32);
+            let mut read: u32 = 0;
+            unsafe {
+                WinHttpReadData(
+                    request.0,
+                    buffer.as_mut_ptr() as *mut c_void,
+                    want,
+                    &mut read,
+                )
+            }
             .map_err(|err| HttpError::from_windows(&err))?;
-        if available == 0 {
-            break;
+            if read == 0 {
+                break;
+            }
+            body_bytes = body_bytes.saturating_add(read as u64);
+            if cancel.load(Ordering::Relaxed) {
+                return Err(HttpError::cancelled());
+            }
+            on_chunk(&head, &buffer[..read as usize])?;
         }
-        let want = available.min(buffer.len() as u32);
-        let mut read: u32 = 0;
-        unsafe {
-            WinHttpReadData(
-                request.0,
-                buffer.as_mut_ptr() as *mut c_void,
-                want,
-                &mut read,
-            )
-        }
-        .map_err(|err| HttpError::from_windows(&err))?;
-        if read == 0 {
-            break;
-        }
-        if cancel.load(Ordering::Relaxed) {
-            return Err(HttpError::cancelled());
-        }
-        on_chunk(&head, &buffer[..read as usize])?;
-    }
+        Ok(())
+    })();
+    timing.body_ms = body_started.elapsed().as_millis() as u64;
+    timing.body_bytes = body_bytes;
+    body_result?;
     Ok(head)
 }
 

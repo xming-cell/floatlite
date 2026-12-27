@@ -11,7 +11,7 @@
 - 不为了“顺手”扩大切片；改动尽量小、可回滚。每条不可逆决策写进 `docs/decision-log.md`。
 - PowerShell 脚本含中文必须存为 **UTF-8 with BOM**（PS 5.1 否则解析失败）。
 - 没有实测证据不许声称完成：唯一完成信号是 `scripts/check.ps1` 退出码 0 且输出 `CHECK OK`，再加内存/交互实测记录。
-- 默认真机 / 交互测试在 Windows 11 虚拟机进行（D027、README「测试环境」、`DEV.md` §7）：除非用户明确要求在主机测试。
+- 默认真机 / 交互测试在 Windows 11 虚拟机进行（D027、D038、README「测试环境」、`DEV.md` §7）：默认 VM 经主机 DNS 转发（normal）；慢 DNS 只在用户指认或涉及 DNS/HTTP 超时/读页改动时按需小测，除非用户明确要求在主机测试。
 
 ## 开工阅读（按需，不全读）
 
@@ -58,7 +58,7 @@ cargo run -- --devtools
 
 ## 当前状态
 
-- 已完成切片 001–012b、013a–014（tag `slice-001` … `slice-014`）；014 本地只读工具与工具卡片于 2026-12-27 人工验收通过，为最新已收口切片。274 个单元测试通过 / 6 ignored，完整 `check.ps1` → `CHECK OK`。
-- **当前无进行中切片**，下一片待定；013c 遗留 ISSUE-0031–0033（VM/代理 read_page 超时、时效检索相关性、多查询搜索上限）仍 deferred，后续单独处理。`CURRENT.md` 状态为已完成。
+- 已完成切片 001–012b、013a–014、015（tag `slice-001` … `slice-015`）；015 read_page 慢 DNS 根因定位与有界预检于 2026-12-27 经用户委托 AI 验收通过并收口（277 passed / 6 ignored，`check.ps1` → `CHECK OK`）；D038 测试网络分层生效。
+- **当前无进行中切片**，下一片待定。013c 遗留 ISSUE-0031–0033 仍 deferred（0031 主因已在 015 修复，遗留大页慢响应/慢 DNS 完整轮复测）；`CURRENT.md` 状态为已完成。
 - 问题台账只认 `docs/issues/README.md`（open / deferred；已解决问题按约定删除，历史见 `LOG.md`）；新建 issue 的编号规则与水位见该 README，与 `docs/decision-log.md` 的 D 编号互相独立，不要在其他文档再维护第二份问题清单。
 - 各片交付、实测内存与验收截图见 `LOG.md`、`README.md`、`docs/shots/`；不要在这里追加流水账。

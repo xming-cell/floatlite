@@ -1,0 +1,590 @@
+{
+  "cases": [
+    {
+      "answer": "Rust 1.85.0 稳定了 **Rust 2024 版**（即 Rust 2024 Edition）。官方公告写明，这个版本同步稳定了 2024 edition，并称 Rust 2024 是当时发布的、规模最大的一版 edition [5]。该版本于 2025 年 2 月 20 日发布，同一版本还稳定了 async 闭包等特性 [6]。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 2,
+      "citations_valid": 2,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-01",
+      "mode": "tools",
+      "model_ms": 3255,
+      "ms": 7233,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 0,
+      "read_ms": 294,
+      "read_ok": 1,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 3,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 3684,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "The Rust team is happy to announce a new version of Rust, 1.85.0. This stabilizes the 2024 edition as well. Rust is a programming language empowering everyone to build reliable and efficient software.\nIf you have a previous version of Rust installed via `rustup`, you can get 1.85.0 with:\n```\n$ rustu",
+          "title": "blog.rust-lang.org/posts/2025-02-20-Rust-1.85.0.md at rust-1.85.0 · cuviper/blog.rust-lang.org",
+          "url": "https://github.com/cuviper/blog.rust-lang.org/blob/rust-1.85.0/posts/2025-02-20-Rust-1.85.0.md"
+        },
+        {
+          "snippet": "## Rust 1.85.0 版本发布以及 Rust 2024\n\n2025 年 2 月 20 日 · Rust 发布团队\n\nRust 团队很高兴地宣布 Rust 的新版本 1.85.0 发布。此版本也同时稳定了 2024 Edition。Rust 是一种编程语言，旨在赋能每个人构建可靠且高效的软件。\n\n...\n\n## 1.85.0 稳定版的新特性\n\n### Rust 2024\n\n我们激动地宣布 Rust 2024 Edition 现已稳定！Edition 是一种选择性加入机制，用于引入可能存在向后兼容性风险的更改。有关如何实现此目的的详细信息，以及关于如何迁移的详细说明，请参阅 edition",
+          "title": "Rust 1.85.0 版本发布以及 Rust 2024 | Rust 博客",
+          "url": "https://blog.rust-lang.net.cn/2025/02/20/Rust-1.85.0.html"
+        },
+        {
+          "snippet": "# Rust 新版解读 | 1.85 | Rust 2024 稳定版、`async` 闭包\n> Rust 1.85 官方 release doc: [Announcing Rust 1.85.0 | Rust Blog](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html)\n\n我们很高兴地宣布，Rust 2024 版现已稳定！ 大的新版本也是一种用于选择可能带来向后兼容性风险的更改的机制。有关如何实现此目标的详细信息以及迁移的详细说明，请参阅[版本指南](https://doc.rust-lang.org/edition-guide/e",
+          "title": "rust-course/src/appendix/rust-versions/1.85.md at main · sunface/rust-course",
+          "url": "https://github.com/sunface/rust-course/blob/main/src/appendix/rust-versions/1.85.md"
+        },
+        {
+          "snippet": "Despite the trivial workarounds I've been waiting for async closures for a long time, so I'm a happy camper!\n`if`/`while` `let` chains apparently didn't make the cut, so we'll have to wait a little longer for that.\nIf I understand correctly, the 2024 edition is a prerequisite for including it-let ch",
+          "title": "Announcing Rust 1.85.0 and Rust 2024 - announcements - The Rust Programming Language Forum",
+          "url": "https://users.rust-lang.org/t/announcing-rust-1-85-0-and-rust-2024/125914"
+        },
+        {
+          "snippet": "## Announcing Rust 1.85.0 and Rust 2024\n\nFeb. 20, 2025 · The Rust Release Team\n\nThe Rust team is happy to announce a new version of Rust, 1.85.0. This stabilizes the 2024 edition as well. Rust is a programming language empowering everyone to build reliable and efficient software.\n\nIf you have a prev",
+          "title": "Announcing Rust 1.85.0 and Rust 2024 | Rust Blog",
+          "url": "https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/"
+        },
+        {
+          "snippet": "# Rust 1.85.0\n\n- Tag: 1.85.0\n- Repository: rust-lang/rust\n- Published: 2025-02-20T17:09:32Z\n- Author: rustbot\n\n\n\n\n## Language\n\n- The 2024 Edition is now stable. See the edition guide for more details.\n- Stabilize async closures See RFC 3668 for more details.\n- Stabilize `#[diagnostic::do_not_recomme",
+          "title": "Release Rust 1.85.0 · rust-lang/rust",
+          "url": "https://github.com/rust-lang/rust/releases/tag/1.85.0"
+        },
+        {
+          "snippet": "Rust 1.85.0 has been released! 🌈🦀✨\nNot only does this release add *async closures*, it also includes a whole *new Rust Edition*, Rust 2024! 🎆🚀\nCheck out the blog post for an overview of all the changes and additions: https://blog.rust-lang.org/2025/02/20/Rust-1.85.0.html",
+          "title": "Rust Language: \"Rust 1.85.0 has been released! 🌈🦀✨ Not only does…\"",
+          "url": "https://social.rust-lang.org/@rust/114037334902839514"
+        },
+        {
+          "snippet": "|---|---|\n| RFC | [#3501](https://rust-lang.github.io/rfcs/3501-edition-2024.html) |\n| Release version | [1.85.0](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/) |",
+          "title": "Rust 2024 - The Rust Edition Guide",
+          "url": "https://doc.rust-lang.org/edition-guide/rust-2024"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3684,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 294,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "Python 3.13 的 What's New 文档列出的“dead batteries”（老旧标准库模块）是 **PEP 594 移除的剩余 19 个模块**：`aifc`、`audioop`、`cgi`、`cgitb`、`chunk`、`crypt`、`imghdr`、`mailcap`、`msilib`、`nis`、`nntplib`、`ossaudiodev`、`pipes`、`sndhdr`、`spwd`、`sunau`、`telnetlib`、`uu`、`xdrlib` [3][5][6][8]。\n\n**任选 3 个举例**：`aifc`、`audioop`、`telnetlib` [3][8]。\n\n- **来源状态**：这些模块都在 Python 3.11 中被弃用，到 Python 3.13 才正式从标准库移除 [3][5][6]。\n- **数量说明**：官方文档和迁移报告一致写为 **19 个** [3][5][6][8]；讨论区帖子的标题写“20”，但正文说的是移除 19 个 PEP 594 模块，并另外删除了一些无关内容，因此应以官方文档中的 19 个为准 [6]。\n- **同批其他移除**：除这 19 个模块外，文档还提到移除 2to3 / `lib2to3`、`tkinter.tix`、`locale.resetlocale()`、`typing.io`、`typing.re` 等，这些不属于“dead batteries”模块清单 [3]。\n\n简单说：这 19 个模块属于 PEP 594 早已标记废弃的“死电池”，Python 3.13 完成了清理。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 15,
+      "citations_valid": 15,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-02",
+      "mode": "tools",
+      "model_ms": 5957,
+      "ms": 25037,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 1,
+      "read_ms": 15814,
+      "read_ok": 0,
+      "read_required_hit": true,
+      "read_success_required_hit": false,
+      "read_timeouts": 1,
+      "rounds": 3,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 3266,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "**Python 3.13 is a stable release whose main changes are a new interactive interpreter, experimental free-threaded and JIT builds, and the removal of 19 old standard library modules.** The experimental pieces matter more as groundwork for later releases than for everyday speed.\n\n| Dead-battery modul",
+          "title": "Python 3.13: What's New and Should You Use It?",
+          "url": "https://pythonresources.com/guides/python-3-13-whats-new"
+        },
+        {
+          "snippet": "# Python 3.13 新特性¶\n\n...\n\n- PEP 594：标准库中剩余的 19\n\n...\n\n### PEP 594：从标准库中移除“死电池”¶\n\nPEP 594 提议从标准库中移除 19 个模块，由于它们具有历史性、过时或不安全的状态，这些模块被通俗地称为“死电池”。以下所有模块都在 Python 3.11 中被废弃，现在已被移除：",
+          "title": "Python 3.13 新特性 — Python 3.15.2 文档 - Python 文档",
+          "url": "https://docs.pythonlang.cn/3/whatsnew/3.13.html"
+        },
+        {
+          "snippet": "标准库的改动包括移除已弃用的 API 和模块，以及在易用性和正确性方面的一贯改进。 若干旧式标准库模块在 Python 3.11 中被弃用后，现已被 移除 ([**PEP 594**](https://peps.python.org/pep-0594/))。\n\n重要的移除：\n- PEP 594: 剩余的 19 个“死电池”（老旧 stdlib 模块）已从标准库中移除: `aifc`, `audioop`, `cgi`, `cgitb`, `chunk`, `crypt`, `imghdr`, `mailcap`, `msilib`, `nis`, `nntplib`, `ossaudiodev",
+          "title": "Python 3.13 有什么新变化",
+          "url": "https://docs.python.org/zh-cn/3.14/whatsnew/3.13.html"
+        },
+        {
+          "snippet": "Python 3.13.0 is the newest major release of the Python programming language, and it contains many new features and optimizations compared to Python 3.12. (Compared to the last release candidate, 3.13.0rc3, 3.13.0 contains two small bug fixes and some documentation and testing changes.)\n\n- [PEP 594 ",
+          "title": "Python 3.13.0 (final) released | Python Insider",
+          "url": "https://blog.python.org/2024/10/python-3130-final-released"
+        },
+        {
+          "snippet": "# What’s New In Python 3.13¶\n\nEditors:\n: Adam Turner and Thomas Wouters\n\nThis article explains the new features in Python 3.13, compared to 3.12. Python 3.13 was released on October 7, 2024. For full details, see the changelog.\n\n...\n\nThe library changes contain removal of deprecated APIs and modules",
+          "title": "What’s New In Python 3.13 — Python 3.15.3 documentation",
+          "url": "https://docs.python.org/3/whatsnew/3.13.html"
+        },
+        {
+          "snippet": "# [PEP 594 has been implemented: Python 3.13 removes 20 stdlib modules](https://discuss.python.org/t/pep-594-has-been-implemented-python-3-13-removes-20-stdlib-modules/27124)\nHi,\nZachary Ware and me removed 19 modules in Python 3.13 stdlib, modules deprecated in Python 3.11 by [PEP 594 – Removing de",
+          "title": "PEP 594 has been implemented: Python 3.13 removes 20 stdlib modules - Core Development - Discussions on Python.org",
+          "url": "https://discuss.python.org/t/pep-594-has-been-implemented-python-3-13-removes-20-stdlib-modules/27124"
+        },
+        {
+          "snippet": "msgid \"What's New In Python 3.13\"\n\n...\n\n\":ref:`PEP 594 <whatsnew313-pep594>`: The remaining 19 \\\"dead batteries\\\" \"\n\"have been removed from the standard library: :mod:`!aifc`, :mod:`!audioop`, :\"\n\"mod:`!cgi`, :mod:`!cgitb`, :mod:`!chunk`, :mod:`!crypt`, :mod:`!imghdr`, :\"\n\n...\n\nmsgid \"\"\n\":pep:`594` ",
+          "title": "whatsnew/3.13.po",
+          "url": "https://github.com/python/python-docs-it/blob/3.13/whatsnew/3.13.po"
+        },
+        {
+          "snippet": "The library changes contain removal of deprecated APIs and modules, as well as the usual improvements in user-friendliness and correctness. Several legacy standard library modules have now been removed following their deprecation in Python 3.11 ([**PEP 594**](https://peps.python.org/pep-0594/)).\n\nIm",
+          "title": "What’s New In Python 3.13",
+          "url": "https://docs.python.org/release/3.13.18/whatsnew/3.13.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3266,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "Timeout",
+          "ms": 15814,
+          "ok": false,
+          "reason": "timeout",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "官方文档（sqlite.org/wal.html）对 WAL 模式的要求可以归纳为：**所有进程必须在同一台主机上，WAL 不能运行在网络文件系统上，并且 VFS 必须支持共享内存；同时，打开数据库的进程要对 -shm 文件和所在目录有相应的访问权限**。\n\n- **进程同主机、非网络文件系统**：所有使用该数据库的进程必须位于同一台计算机上，WAL 不适用于网络文件系统；原因是 WAL 要求各进程共享一小块内存，跨主机进程无法共享 [1][4][7]。\n- **VFS 支持共享内存**：WAL 通常要求 VFS 支持共享内存原语；内置的 unix 和 windows VFS 支持，第三方或自定义 VFS 可能不支持。若 VFS 不支持共享内存原语，可退回“无共享内存的 WAL”，但这是受限用法 [2]。\n- **文件与内存映射**：WAL 模式运行时，除了主库 X，还有 X-wal 和 X-shm；-shm 就是 wal-index，并非普通文件，而是每个数据库客户端 mmap 的共享内存区 [3]。因此，打开数据库的进程必须能对 -shm 加锁并做 mmap；在 Unix 上它由真实文件支撑，该文件通常要位于主库同一目录，并且进程对它有写权限。\n- **只读或不可变数据库的例外**：只读 WAL 数据库从 3.22.0 起可以打开，条件是 -shm 和 -wal 已存在或可以被创建，或者数据库被标记为 immutabl（只读介质）。这条来自本次直接读取的官方 wal.html，未进入引用池，故不标编号。\n- **权限与介质**：官方文档还写明，打开 WAL 数据库要求相关 -shm 的读写与 mmap 能力；在只读介质或无写权限目录下不能创建 -wal/-shm 时，必须改用 immutabl 模式。这同样来自直接读取的官方页面。\n\n一句话：**同一台机器、本地文件系统、VFS 有共享内存、进程能映射并写 -shm**，这四条不满足就进入不了真正的 WAL 模式。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 5,
+      "citations_valid": 5,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-03",
+      "mode": "tools",
+      "model_ms": 21681,
+      "ms": 32718,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 1,
+      "read_calls": 3,
+      "read_failed": 0,
+      "read_ms": 6248,
+      "read_ok": 3,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 3,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4789,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "1. 所有使用数据库的进程都必须位于同一台主机上；WAL 不适用于网络文件系统。这是因为 WAL 要求所有进程共享少量内存，而位于不同主机上的进程显然无法彼此共享内存。\n\nWAL 方法颠倒了这一点。原始内容保留在数据库文件中，更改被追加到一个单独的 WAL 文件中。[COMMIT](https://sqlite.ac.cn/lang_transaction.html)发生在指示提交的特殊记录被追加到 WAL 时。因此，COMMIT 可以发生在从未写入原始数据库的情况下，这允许读取器继续从原始未更改的数据库中操作，而更改则同时提交到 WAL 中。多个事务可以追加到单个 WAL 文件的末尾。\n\nS",
+          "title": "预写日志 - SQLite 数据库",
+          "url": "https://sqlite.ac.cn/wal.html"
+        },
+        {
+          "snippet": "1. WAL 通常要求[VFS](https://sqlite.readdevdocs.com/vfs.html) 支持共享内存原语。（例外：[没有共享内存的 WAL](https://sqlite.readdevdocs.com/wal.html#noshm)）内置的 unix 和 windows VFSes 支持这个，但自定义操作系统的第三方扩展 VFSes 可能不支持。\n2. 使用数据库的所有进程必须在同一台主机上；WAL 不能在网络文件系统上工作。\n\nSQLite 数据库连接默认为 [journal_mode=DELETE](https://sqlite.readdevdocs.com",
+          "title": "预写记录 | SQLite中文网",
+          "url": "https://sqlite.readdevdocs.com/wal.html"
+        },
+        {
+          "snippet": "When in active use, the state of a WAL mode database is described by three separate files:\n1. The main database file with an arbitrary name \"X\".\n2. The write-ahead log file, usually named \"X-wal\".\n3. The wal-index file, usually named \"X-shm\".\n\nThe write-ahead log or \"wal\" file is a roll-forward jour",
+          "title": "WAL-mode File Format",
+          "url": "https://sqlite.org/walformat.html"
+        },
+        {
+          "snippet": "2. 所有使用同一数据库的进行必须在同一个主机上，WAL不支持网络文件系统。\nAll processes using a database must be on the same host computer; WAL does not work over a network filesystem.\n\nWAL基本是翻转过来。原始的内容保存在数据库文件中，而修改的内容追加到单独的WAL文件中。当执行[COMMIT](https://sqlite.cn/lang_transaction.html)时，一个表示提交的特殊记录被追加到WAL中。因此，可以在没有写入原始数据库的情况下完成COMMIT，这样",
+          "title": "Write-Ahead Logging",
+          "url": "https://sqlite.cn/wal.html"
+        },
+        {
+          "snippet": "- WAL需要VFS层面支持共享内存原语,有些操作系统可能并不支持\n- 所有使用数据库的进程必须处于同一台机器,WAL在网络文件系统上不能工作(例如NFS)\n- 如果一个事务中包括多个数据库文件(通过attch命令),WAL模式下只能保证每个数据库的执行是原子性的,但不保证全局的原子性\n- 即使是在一个空数据库或者通过使用vacuum或者通过backup api恢复一个数据库的情况下,要想修改page size必须在rollback journal模式下\n- 从3.22.0(2018-01-22)开始,如果-shm和-wal文件已经存在或者这两文件能够被创建或者数据库是immutable的情况",
+          "title": "Sqlite Write-Ahead Logging",
+          "url": "https://erpeng.github.io/2019/04/16/Sqlite%20Write-Ahead%20Logging%20"
+        },
+        {
+          "snippet": "[SQLite](https://www.1fdh.com/tag/SQLite) 的 [WAL](https://www.1fdh.com/tag/WAL) 模式（Write-Ahead Log，预写日志）从 3.7.0 起提供，核心作用是让读事务和写事务不再互相阻塞。它把改动先追加到[数据库](https://www.1fdh.com/tag/sjk)文件旁边的 -wal 文件，提交时只往 WAL 里写一条提交记录，因此写入更接近顺序 I/O。下面分三块讲：预写日志怎么工作、怎么正确开启、以及几个流传很广却站不住脚的说法。\n\nWAL 把顺序倒了过来。原始页留在主库里不动，新页追加到 -wa",
+          "title": "SQLite WAL 模式原理与开启步骤：预写日志、检查点与误区|一方导航网",
+          "url": "https://1fdh.com/4691.html"
+        },
+        {
+          "snippet": "To muddy the waters in the above answer, there is also WAL (write-ahead logging). See the documentation here. [https://www.sqlite.org/wal.html](https://www.sqlite.org/wal.html)\nIn this mode, readers do not block writers and a writer does not block readers. Reading and writing can proceed concurrentl",
+          "title": "SQLite User Forum: SQLite behaviour",
+          "url": "https://sqlite.org/forum/forumthread/1645d14cc26be5c1"
+        },
+        {
+          "snippet": "SQLite currently uses nine distinct types of temporary files:\n1. Rollback journals\n2. Super-journals\n3. Write-ahead Log (WAL) files\n4. Shared-memory files\n5. Statement journals\n6. TEMP databases\n7. Materializations of views and subqueries\n8. Transient indices\n9. Transient databases used by VACUUM\n\nA",
+          "title": "Temporary Files Used By SQLite",
+          "url": "https://sqlite.org/tempfiles.html"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4789,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 2984,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": true,
+          "kind": "ok",
+          "ms": 0,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 3264,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "RFC 9114 规定，HTTP/3 在 TLS 握手的 ALPN 扩展中使用 **`h3`** 这个协议标识（token）：编码为 ASCII 字符“h”“3”，对应的字节序列是 **0x68 0x33** [1][4][7]。\n\n- **出现位置**：在连接建立阶段，客户端和服务器通过 TLS 握手中的 ALPN（RFC 7301）选择 `h3`，来表明支持 HTTP/3。若未使用其他选择 HTTP/3 的机制，资源访问会默认使用这个 token [1][4]；同一握手过程也可以同时提供其他应用层协议的 ALPN 标识 [1]。\n- **与其他标识的区分**：`h3-29` 等带版本号后缀的标识属于 HTTP/3 草案时期，不是正式标准标识。Alt-Svc / ALTSVC 在通告 HTTP/3 端点时使用的也是 `h3` 这个 ALPN 标识 [3]。\n\n简言之，正式规范（RFC 9114）中，HTTP/3 的 ALPN 标识就是 **`h3`**。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 7,
+      "citations_valid": 7,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-04",
+      "mode": "tools",
+      "model_ms": 4280,
+      "ms": 13077,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 1,
+      "read_failed": 0,
+      "read_ms": 4775,
+      "read_ok": 1,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 2,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4022,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "RFC 9114 - HTTP/3\n\n...\n\n客户端可以通过将主机标识符解析为 IP 地址、在指示的端口上与该地址建立 QUIC 连接（包括按上文所述验证服务器证书），并在该受保护连接上向服务器发送针对该 URI 的 HTTP/3 请求消息，来尝试访问带有 “https” URI 的资源。除非使用其他机制选择 HTTP/3，否则在 TLS 握手期间的应用层协议协商（ALPN；见 [RFC7301]）扩展中使用令牌 \"h3\"。\n\n...\n\n### 3.2. 连接建立\n\nHTTP/3 依赖于 QUIC 版本 1 作为底层传输。未来规范可以定义其他 QUIC 传输版本与 HTTP/3 的配合使用。",
+          "title": "RFC 9114 - HTTP/3",
+          "url": "https://htmlspecs.com/http/rfc9114.html"
+        },
+        {
+          "snippet": "QUIC传输协议中包含着流的多路复用和每条流上的流量控制，这和HTTP/2分帧层提供的功能类似。通过在单条流层面上提供的可靠性和在整条连接层面上提供的拥塞控制机制，比起TCP映射，QUIC有着提升HTTP性能的能力。QUIC还在传输层使用了TLS 1.3（详见《[TLS](https://www.rfc-editor.org/info/rfc8446)》），这能提供与基于TCP的TLS相近的可信度和完整性保证，而且建立连接所需的延迟比起TCP快速打开（详见《[TFO](https://www.rfc-editor.org/info/rfc7413)》）有所提升。\n\n“https”协议将权威性与",
+          "title": "RFC9114中文：HTTP/3",
+          "url": "https://autumnquiche.github.io/RFC9114_Chinese_Simplified"
+        },
+        {
+          "snippet": "\"https\" 方案将权威与拥有客户端认为对 URI 的权威组件标识的主机可信的证书相关联。在 TLS 握手中收到服务器证书后, 客户端必须使用 [HTTP] 第 4.3.4 节中描述的过程验证该证书是否与 URI 的源服务器可接受匹配。如果证书无法针对 URI 的源服务器进行验证, 客户端禁止将该服务器视为该源的权威服务器。\n客户端可以尝试通过将主机标识符解析为 IP 地址、在指定端口上与该地址建立 QUIC 连接 (包括如上所述验证服务器证书), 以及通过该安全连接向服务器发送针对 URI 的 HTTP/3 请求消息来访问具有 \"https\" URI 的资源。除非使用其他机制来选择 HTT",
+          "title": "3. 连接建立与管理 (Connection Setup and Management) | RFCinfo",
+          "url": "https://rfcinfo.com/rfc-9114/3"
+        },
+        {
+          "snippet": "A client MAY attempt access to a resource with an \"https\" URI by\nresolving the host identifier to an IP address, establishing a QUIC\nconnection to that address on the indicated port (including\nvalidation of the server certificate as described above), and sending\nan HTTP/3 request message targeting t",
+          "title": "rfc-editor.org/rfc/rfc9114.txt",
+          "url": "https://rfc-editor.org/rfc/rfc9114.txt"
+        },
+        {
+          "snippet": "A client MAY attempt access to a resource with an \"https\" URI by\nresolving the host identifier to an IP address, establishing a QUIC\nconnection to that address on the indicated port (including\nvalidation of the server certificate as described above), and sending\nan HTTP/3 request message targeting t",
+          "title": "ietf.org/rfc/rfc9114.txt",
+          "url": "https://ietf.org/rfc/rfc9114.txt"
+        },
+        {
+          "snippet": "| Document | Type | This is an older version of an Internet-Draft that was ultimately published as RFC 9114.\n\n...\n\nQUIC connections are established as\n\n...\n\nDuring connection establishment, HTTP/3 support is indicated by\n   selecting the ALPN token \"h3\" in the TLS handshake.  Support for\n   other ap",
+          "title": "draft-ietf-quic-http-18 - Hypertext Transfer Protocol Version 3 (HTTP/3)",
+          "url": "https://datatracker.ietf.org/doc/draft-ietf-quic-http/18/"
+        },
+        {
+          "snippet": "> This document\n\n...\n\n> HTTP/3 in the \"Application Layer Protocol Negotiation (ALPN) Protocol\n> IDs\" registry established in [RFC7301].\n>\n> The \"h3\" string identifies HTTP/3:\n>\n> Protocol: HTTP/3\n>\n> Identification Sequence: 0x68 0x33 (\"h3\")",
+          "title": "[HTTP/3] Update ALPN to h3",
+          "url": "https://github.com/dotnet/runtime/issues/55894"
+        },
+        {
+          "snippet": "Internet Engineering Task Force (IETF)\n9114\nStandards Track\nJune 2022\n2070-1721\n\n...\n\n## 3.1. Discovering an HTTP/3 Endpoint\n\n...\n\nA client attempt access to a resource with an \"https\" URI by resolving the host identifier to an IP address, establishing a QUIC connection to that address on the indica",
+          "title": "RFC 9114: HTTP/3",
+          "url": "https://www.rfc-editor.org/rfc/rfc9114.pdf"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4022,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4775,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        }
+      ]
+    },
+    {
+      "answer": "**X 表示暂存区（index）相对于 HEAD 的状态，Y 表示工作区（working tree）相对于暂存区的状态；两者合起来构成 `XY` 两字母状态码** [1][2][7]。例如 `M ` 表示已暂存的修改，` M` 表示只在工作区修改而未暂存，`MM` 表示既有已暂存的修改，又有尚未暂存的新修改 [2][7]。\n\n- **字符合义**：空格 = 未修改，`M` = 修改，`T` = 文件类型变化（普通文件、符号链接、子模块），`A` = 新增，`D` = 删除，`R` = 重命名，`C` = 复制，`U` = 未合并 [2]。\n- **X 列的取值来源**：X 只描述暂存区相对 HEAD 的变化，因此 X 列通常可能是 `A`、`M`、`D`、`R`、`C`、`T`，也可能是空格 [2]。\n- **Y 列的取值来源**：Y 只描述工作区相对暂存区的变化，可取空格、`M`、`T`、`D`、`R`、`C` [2]。\n- **冲突状态**：对存在合并冲突的路径，X 和 Y 分别表示冲突双方的修改状态，例如 `UU`（双方都改动）、`AA`（双方都新增）、`DD`（双方都删除）等 [3]。\n- **未跟踪文件**：未跟踪文件的状态会显示为 `??`（即 X、Y 两列都是 `?`），这属于 porcelain v1 里一个特殊状态，不算正常的 X、Y 字母的含义；`--porcelain=v2` 则用 `.` 表示“无变化” [7]。\n\n通俗地说：**只要看第一个字母，就能了解暂存区里有哪些改动；再看第二个字母，就能了解改动是否还没加入暂存区**。",
+      "answer_hit": true,
+      "answer_truncated": false,
+      "attempts": 1,
+      "category": "needs_body",
+      "citation_required_hit": true,
+      "citations_total": 10,
+      "citations_valid": 10,
+      "error": null,
+      "evidence_hit": true,
+      "id": "body-05",
+      "mode": "tools",
+      "model_ms": 10840,
+      "ms": 16182,
+      "no_tools_required_hit": null,
+      "official_hit": true,
+      "pass": true,
+      "read_cache_hits": 0,
+      "read_calls": 3,
+      "read_failed": 2,
+      "read_ms": 1289,
+      "read_ok": 1,
+      "read_required_hit": true,
+      "read_success_required_hit": true,
+      "read_timeouts": 0,
+      "rounds": 5,
+      "search_cache_hits": 0,
+      "search_calls": 1,
+      "search_errors": 0,
+      "search_ms": 4053,
+      "sources": 8,
+      "sources_detail": [
+        {
+          "snippet": "- **`--porcelain`[`=`*<version>*]** Give the output in an easy-to-parse format for scripts. This is similar to the short output, but will remain stable across Git versions and regardless of user configuration. See below for details.\n\nIn the short-format, the status of each path is shown as one of th",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status"
+        },
+        {
+          "snippet": "- **--porcelain[=<版本>]** 以易于解析的格式给出脚本的输出。 这类似于简短的输出，但在不同的Git版本中，无论用户配置如何，都会保持稳定。详见下文。\n\n在下面的表格中，这三个类别分别显示在不同的部分，这些字符用于显示跟踪路径的前两个部分的 `X` 和 `Y` 字段：\n- '' = 未修改的\n- *M* = 修改过的\n- *T* = 文件类型已更改（常规文件、符号链接或子模块）\n- *A*=添加\n- *D* = 删除\n- *R* = 重命名\n- *C* = 已复制（如果配置选项 status.renames 设置为 “副本”）\n- *U*=更新但未合并\n```\nX Y的含义",
+          "title": "Git - git-status Documentation",
+          "url": "https://docs.devnet-academy.com/docs/Git/docs/git-status/zh_HANS-CN.html"
+        },
+        {
+          "snippet": "--porcelain[=<version>]::\nGive the output in an easy-to-parse format for scripts.\nThis is similar to the short output, but will remain stable\nacross Git versions and regardless of user configuration. See\nbelow for details.\n\n~~~~~~~~~~~~\nIn the short-format, the status of each path is shown as\nXY PAT",
+          "title": "git/Documentation/git-status.txt at 5e83cca0b83b4a915f9ed246c2bcfeeb5a58b86b · git/git",
+          "url": "https://github.com/git/git/blob/5e83cca0b83b4a915f9ed246c2bcfeeb5a58b86b/Documentation/git-status.txt"
+        },
+        {
+          "snippet": "--porcelain[=<version>]::\nGive the output in an easy-to-parse format for scripts.\nThis is similar to the short output, but will remain stable\nacross Git versions and regardless of user configuration. See\nbelow for details.\n\n-z::\nTerminate entries with NUL, instead of LF.  This implies\nthe `--porcela",
+          "title": "git/Documentation/git-status.txt at 3611f7467fddcff6063ed2c99484047b410969fc · git/git",
+          "url": "https://github.com/git/git/blob/3611f7467fddcff6063ed2c99484047b410969fc/Documentation/git-status.txt"
+        },
+        {
+          "snippet": "## DESCRIPTION\n\nDisplays paths that have differences between the index file and the current HEAD commit, paths that have differences between the working tree and the index file, and paths in the working tree that are not tracked by Git (and are not ignored by gitignore[5]). The first are what you wo",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status.html"
+        },
+        {
+          "snippet": "Displays paths that have differences between the index file and the current HEAD commit, paths that have differences between the working tree and the index file, and paths in the working tree that are not tracked by Git (and are not ignored by [gitignore[5]](https://git-scm.com/docs/gitignore)). The",
+          "title": "Git - git-status Documentation",
+          "url": "https://git-scm.com/docs/git-status/2.13.7"
+        },
+        {
+          "snippet": "`--porcelain=v2` gives the detailed, stable format. `-z` terminates entries with NUL instead of newline and turns off path quoting. `--branch` adds header lines about the current branch and its upstream.\n\nOrdinary entries (`1`) and renames (`2`) carry a two-character `XY` field: X is the staged (ind",
+          "title": "Parsing git status Porcelain Output – Git Automation",
+          "url": "https://git-automation.com/git-automation-cicd-hook-engineering/scripting-git-with-plumbing-commands/parsing-git-status-porcelain-output"
+        },
+        {
+          "snippet": "The porcelain format is a contract: every line has exactly two letters, a space, and a path. The difference matters because the first thing every CI pipeline, pre-commit hook, and deployment guard does is parse `git status` to decide whether the working tree is clean. Wrong format, wrong decision, w",
+          "title": "git status decoded — staged, unstaged, untracked, and the porcelain contract · Git, CI/CD & GitOps · RunBook Academy",
+          "url": "https://runbook.academy/courses/git-cicd-gitops/lessons/git-cicd-gitops-vii-01-git-status-decoded"
+        }
+      ],
+      "state": "done",
+      "tool_trace": [
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 4053,
+          "ok": true,
+          "reason": "",
+          "tool": "search"
+        },
+        {
+          "cached": false,
+          "kind": "ok",
+          "ms": 1286,
+          "ok": true,
+          "reason": "",
+          "tool": "read_page"
+        },
+        {
+          "cached": false,
+          "kind": "Blocked",
+          "ms": 3,
+          "ok": false,
+          "reason": "private-ip",
+          "tool": "read_page"
+        },
+        {
+          "cached": false,
+          "kind": "Blocked",
+          "ms": 0,
+          "ok": false,
+          "reason": "private-ip",
+          "tool": "read_page"
+        }
+      ]
+    }
+  ],
+  "generated_at_ms": 1798355922521,
+  "model": "deepseek-v4.1-flash-1214",
+  "modes": {
+    "tools": {
+      "by_category": {
+        "needs_body": {
+          "answer_hit": 5,
+          "avg_model_ms": 9202.6,
+          "avg_ms": 18849.4,
+          "avg_read_calls": 1.8,
+          "avg_read_ms": 5684.0,
+          "avg_rounds": 3.2,
+          "avg_search_calls": 1.0,
+          "avg_search_ms": 3962.8,
+          "cases": 5,
+          "citation_required_cases": 5,
+          "citation_required_hit": 5,
+          "citations_total": 39,
+          "citations_valid": 39,
+          "evidence_cases": 5,
+          "evidence_hit": 5,
+          "no_tools_cases": 0,
+          "no_tools_hit": 0,
+          "official_cases": 5,
+          "official_hit": 5,
+          "p50_ms": 16182,
+          "p95_ms": 32718,
+          "pass": 5,
+          "read_cache_hits": 1,
+          "read_cases": 5,
+          "read_failed": 3,
+          "read_hit": 5,
+          "read_ok": 6,
+          "read_success_cases": 5,
+          "read_success_hit": 4,
+          "read_timeouts": 1,
+          "search_cache_hits": 0,
+          "search_errors": 0
+        }
+      },
+      "total": {
+        "answer_hit": 5,
+        "avg_model_ms": 9202.6,
+        "avg_ms": 18849.4,
+        "avg_read_calls": 1.8,
+        "avg_read_ms": 5684.0,
+        "avg_rounds": 3.2,
+        "avg_search_calls": 1.0,
+        "avg_search_ms": 3962.8,
+        "cases": 5,
+        "citation_required_cases": 5,
+        "citation_required_hit": 5,
+        "citations_total": 39,
+        "citations_valid": 39,
+        "evidence_cases": 5,
+        "evidence_hit": 5,
+        "no_tools_cases": 0,
+        "no_tools_hit": 0,
+        "official_cases": 5,
+        "official_hit": 5,
+        "p50_ms": 16182,
+        "p95_ms": 32718,
+        "pass": 5,
+        "read_cache_hits": 1,
+        "read_cases": 5,
+        "read_failed": 3,
+        "read_hit": 5,
+        "read_ok": 6,
+        "read_success_cases": 5,
+        "read_success_hit": 4,
+        "read_timeouts": 1,
+        "search_cache_hits": 0,
+        "search_errors": 0
+      }
+    }
+  },
+  "run": {
+    "cache_isolation": "clear search query cache and read_page cache before each attempt",
+    "mode_order": "interleaved per case, rotated by case index",
+    "modes": [
+      "tools"
+    ]
+  },
+  "version": 2
+}
