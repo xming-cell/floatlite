@@ -23,6 +23,13 @@ export interface Source {
   snippet: string
 }
 
+export interface ToolTrace {
+  name: string
+  status: 'ok' | 'error'
+  input: string
+  output: string
+}
+
 export interface Message {
   role: 'user' | 'assistant'
   content: string
@@ -30,6 +37,7 @@ export interface Message {
   created_at: number
   image?: ImageMeta | null
   sources?: Source[] | null
+  tools?: ToolTrace[] | null
 }
 
 export type SessionOrigin = 'selection_ask'
@@ -129,6 +137,15 @@ export type AiEvent =
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'delta'; session_id: string; index: number; delta: string }
   | { type: 'delta_reset'; session_id: string; index: number }
+  | {
+      type: 'tool_trace'
+      session_id: string
+      index: number
+      name: string
+      status: 'ok' | 'error'
+      input: string
+      output: string
+    }
   | { type: 'chat_state'; session_id: string; state: ChatStatus; error: UiError | null }
   | { type: 'attachment'; attachment: ImageAttachment | null }
   | { type: 'notice'; level: 'info' | 'error' | 'success'; message: string }
@@ -145,6 +162,7 @@ const EVENT_TYPES = [
   'sessions',
   'delta',
   'delta_reset',
+  'tool_trace',
   'chat_state',
   'attachment',
   'notice',

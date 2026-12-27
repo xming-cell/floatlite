@@ -25,6 +25,7 @@ import Icon from './Icon.vue'
 import MarkdownBody from './MarkdownBody.vue'
 import ChatErrorAlert from './ChatErrorAlert.vue'
 import SearchActivity from './SearchActivity.vue'
+import ToolActivity from './ToolActivity.vue'
 
 type SearchPhase = 'searching' | 'supplementing' | 'reading' | 'done' | 'failed'
 interface SearchActivityModel {
@@ -81,13 +82,14 @@ const rows = computed<Row[]>(() => {
   let previousDay = ''
   const list = messages.value
   const session = state.session
+  const sessionKey = session?.id ?? ''
   const live = state.searchStatus && session && state.searchStatus.sessionId === session.id ? state.searchStatus : null
   for (let index = 0; index < list.length; index += 1) {
     const msg = list[index]
     const day = formatDayLabel(msg.created_at)
     if (day !== previousDay) {
       previousDay = day
-      out.push({ kind: 'day', key: 'day-' + index + '-' + day, label: day })
+      out.push({ kind: 'day', key: 'day-' + sessionKey + '-' + index + '-' + day, label: day })
     }
     let searchActivity: MessageRow['searchActivity'] = null
     if (msg.role === 'assistant') {
@@ -117,9 +119,9 @@ const rows = computed<Row[]>(() => {
       !hasVisibleText(msg.content)
     out.push({
       kind: 'message',
-      key: 'msg-' + index,
+      key: 'msg-' + sessionKey + '-' + index + '-' + msg.created_at,
       data: {
-        key: 'msg-' + index,
+        key: 'msg-' + sessionKey + '-' + index + '-' + msg.created_at,
         msg,
         index,
         isLastMessage: index === list.length - 1,
@@ -255,7 +257,10 @@ watch(
   },
 )
 watch(
-  () => (lastMessage.value ? lastMessage.value.content.length : 0),
+  () =>
+    lastMessage.value
+      ? lastMessage.value.content.length + ':' + (lastMessage.value.tools?.length ?? 0)
+      : '0',
   () => {
     void nextTick(() => scrollToBottom())
   },
@@ -343,6 +348,12 @@ onBeforeUnmount(() => {
           :sources="row.data.searchActivity.sources"
           :streaming="row.data.searchActivity.streaming"
           :has-content="row.data.searchActivity.hasContent"
+        />
+        <ToolActivity
+          v-if="row.data.msg.tools && row.data.msg.tools.length > 0"
+          :traces="row.data.msg.tools"
+          :streaming="row.data.msg.status === 'streaming'"
+          :has-content="hasVisibleText(row.data.msg.content)"
         />
         <div v-else-if="row.data.answerPending" class="answer-pending" role="status" aria-live="polite">
           <span class="answer-pending-dot" aria-hidden="true"></span>

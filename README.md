@@ -4,13 +4,13 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-## 当前状态（2026-12-26）
+## 当前状态（2026-12-27）
 
-- **已完成**：001–012b、013a–013d（tag `slice-001` … `slice-013d`）；013d 为最新已人工验收片（2026-12-26 用户确认收口：检索等待状态卡与可展开来源列表，纯前端）。当前代码完整 `scripts/check.ps1` → `CHECK OK`（257 passed / 6 ignored，含 release 构建）。
-- **当前阶段**：无进行中切片；下一片为 **014 本地只读工具与工具卡片（计算器 / 单位换算 / 方程 / 当前时间）** 待开，入口 `SLICES/014.md`（本轮未开）。013d 收口证据见 `SLICES/013d.md` 与 `docs/shots/013d-*.png`；013c 收口证据与遗留见 `CURRENT.md` / `SLICES/013c.md`：VM 经代理的 read_page 多次超时/空正文、时效检索相关性、多查询搜索次数上限已登记 ISSUE-0031–0033（deferred）。评测手册 `eval/README.md`。
+- **已完成**：001–012b、013a–013d（tag `slice-001` … `slice-013d`）；013d 为最新已人工验收片（2026-12-26 用户确认收口：检索等待状态卡与可展开来源列表，纯前端）。当前代码完整 `scripts/check.ps1` → `CHECK OK`（274 passed / 6 ignored，含 release 构建）。
+- **当前阶段**：**014 本地只读工具与工具卡片**进行中（`SLICES/014.md`）：calculate / convert_units / solve_equations / current_datetime 纯 Rust 只读工具 + 通用可展开工具卡片与 assistant `tools` 痕迹；实现、单测与 host 合成预览已完成，等待 Win11 VM release 人工验收（D027），CURRENT 保持进行中。013d 收口证据见 `SLICES/013d.md` 与 `docs/shots/013d-*.png`；014 预览见 `docs/shots/014-*.png`。013c 遗留 ISSUE-0031–0033 仍 deferred。
 - **开工入口**：只读根目录 `CURRENT.md` 与它指向的 `SLICES/<编号>.md`（或 issue）；每片档案在 `SLICES/`。历史 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；旧条目中的 `SPEC.md` 验收记录已迁入 `SLICES/<编号>.md`。
 - **未决台账**：`docs/issues/README.md`（1 open + 10 deferred）；ISSUE-0030 已随 013a 解决并删除，ISSUE-0026/0029 已随 012b 解决并删除，0025/0027/0028 已随 012 解决并删除；013c 遗留 ISSUE-0031–0033 均为 deferred。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D037）。
-- **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；`read_page` 只读公开 http/https（不执行 JS、不解析 PDF、不走浏览器），长页定位依赖模型 `find`，013b 干净基线中 needs_body 仅 2/5 主动读页；013c prompt-v5 的 needs_body 5/5 调用、3/5 成功（body-02/05 超时），p95 读页长尾仍高，VM 经 proxy 的 read_page 多次超时/未取得可用正文；此前 `sources=0` 已查明是评测 harness 在 Reset 时误清来源（前端与 worker 不丢），已修 harness；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
+- **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发），实时 searching/failed 状态行沿用 011 mock 验收、切会话/缩放未单独 VM 取图；007b 的检索失败 / HTML 回退只做单测，部分中文问句在 Bing 兜底路径仍可能只返回通用页；`read_page` 只读公开 http/https（不执行 JS、不解析 PDF、不走浏览器），长页定位依赖模型 `find`，013b 干净基线中 needs_body 仅 2/5 主动读页；013c prompt-v5 的 needs_body 5/5 调用、3/5 成功（body-02/05 超时），p95 读页长尾仍高，VM 经 proxy 的 read_page 多次超时/未取得可用正文；此前 `sources=0` 已查明是评测 harness 在 Reset 时误清来源（前端与 worker 不丢），已修 harness；014 本地工具只在 host 单测与合成事件预览验证，Win11 VM release + 真实端点 function calling 尚未人工验收；方程工具仅覆盖一元一次/二次、二元一次方程组、比例与有界数值根，不做任意符号计算；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 
 2026-12-23 完成 **008 对话视觉重做**（tag `slice-008`，用户五项体验改进第 1 项）：用户消息右对齐气泡、去掉「你」并用更明显的松石浅底；AI 回复无气泡、背景跟随面板画布（不纯白）、去掉每轮标头；正文 15px / 行高 1.7，标题 / 加粗 / 列表 / 代码块 / 表格向豆包看齐；操作行悬停或键盘 `focus-within` 显示，时间移入操作行。完整 `check.ps1` → `CHECK OK`（173 tests / release 28.19s）；视觉证据 `docs/shots/008-*.png`；因 VM 未运行，本片在 host 实测，详见 `SPEC.md` 与 `LOG.md`。

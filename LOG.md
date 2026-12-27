@@ -925,3 +925,11 @@
 - 用户确认已人工验收完成，013d「检索等待阶段的状态层次与可展开来源列表」收口。实现提交 `30abcf9`（纯前端：SearchActivity / ChatView / MarkdownBody / Icon，附文档与 11 张合成状态预览），未改 Rust / 协议 / store / 日志。
 - 证据沿用实现提交：完整 `scripts/check.ps1` 退出 0、输出 `CHECK OK`（257 passed / 6 ignored，含 release 构建）；705×1060 与 420×700 合成事件预览覆盖搜索中、补搜、阅读、完成待答、流式折叠/展开、历史折叠/展开、失败、普通等待。D027 真机/VM release 人工交互验收由用户完成，未记录新增问题。
 - 状态：`CURRENT.md` 改为「已完成」，`SLICES/013d.md` / `SLICES/README.md` / `AGENTS.md` / `README.md` 已同步；tag `slice-013d` 随收口文档提交移至收口提交。下一片 014 本地只读工具与工具卡片待开（未在本轮启动）。
+
+## 2026-12-27 · 014 本地只读工具与通用工具卡片（实现完成，待人工验收）
+
+- 用户确认继续主线（不先清 deferred 积压）；014 开工并完成实现。范围：纯 Rust 本地只读 `calculate` / `convert_units` / `solve_equations` / `current_datetime`，接入 013 工具循环（联网关闭也可用，每次回答本地调用最多 8 次，结果只进当轮请求），assistant 可选 `tools` 痕迹（≤8、仅本地工具、不参与后续上下文/上下文估算/日志正文），以及前端 `ToolActivity.vue` 可展开卡片与 `tool_trace` 实时事件。
+- 约束保持：不改搜索逻辑/预算/提示词，不引入运行时/新依赖（仅启用现有 windows crate 的 Win32_System_SystemInformation feature 以读本地时间）；不执行代码/文件/终端；旧会话无 tools 键兼容。
+- 验证：local_tools 10 项、engine 5 项、history 1 项、protocol 1 项新单测；完整 `scripts/check.ps1`（非 -Fast）退出 0、输出 `CHECK OK`（274 passed / 6 ignored，含 release 构建）；fmt/clippy 通过；前端 typecheck/build 通过。Host headless Chrome 705×1060 与 420×700 合成事件预览逐步断言：等待默认展开、正文到达自动收起、Enter/Space 手动切换、历史默认收起/展开 4 工具、错误态、窄屏无横向溢出（418=418，body 420）、无工具普通等待仍显示「正在思考」；8 张截图见 `docs/shots/014-*.png`。
+- 独立审查：让 Copilot `gpt-6-luna` 对 014 工作树做只读代码审查（约 497 s，1 premium request，模型门禁通过）。它指出并已修复：二元一次方程组由采样拟合改为 AST 严格线性化（拒绝未知数乘积/高次幂/变量分母/非线性函数）；二次与方程组容差改为相对系数尺度；数值求根补中点与切触根局部极小化（`((abs(x)-1)^2)=0`）；ChatView 消息 key 含 session id/created_at（切会话不再复用旧工具卡的展开状态）；历史只接受四个本地工具名且参数拒绝额外键；工具输出限高滚动。补测 1 项并重跑完整门禁 → 274 passed / 6 ignored、`CHECK OK`；会话切换预览额外确认旧会话手动展开后切到新会话工具卡恢复默认收起。
+- 限制/待人工：未在 Win11 VM release 或真实端点验证 function calling/WebView2 渲染/重启链路；数值回退仍是有界扫描/局部极小，不保证找到所有根（范围外、区间边界或极窄根可能漏）；按 D027 由用户人工验收，`CURRENT.md` 保持进行中；013c 遗留 ISSUE-0031–0033 仍 deferred。

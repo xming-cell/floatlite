@@ -16,6 +16,8 @@ import type {
   View,
 } from '../lib/ai'
 
+const MAX_MESSAGE_TOOL_TRACES = 8
+
 export type ToastKind = 'success' | 'danger' | 'warn' | 'info'
 export interface Toast { kind: ToastKind; text: string }
 export type ChatErrorKind = 'send' | 'generate' | null
@@ -565,6 +567,24 @@ export function handleAiMessage(value: unknown): boolean {
       if (!state.session || value.session_id !== state.session.id) break
       const message = state.session.messages[value.index]
       if (message && message.role === 'assistant') message.content = ''
+      break
+    }
+    case 'tool_trace': {
+      if (!state.session || value.session_id !== state.session.id) break
+      const message = state.session.messages[value.index]
+      if (!message || message.role !== 'assistant') break
+      const tools = Array.isArray(message.tools) ? message.tools : []
+      if (tools.length >= MAX_MESSAGE_TOOL_TRACES) break
+      // Rust 侧同样限制最多 8 条；事件只追加到当前 assistant 消息，不进入正文或上下文。
+      message.tools = [
+        ...tools,
+        {
+          name: value.name,
+          status: value.status === 'error' ? 'error' : 'ok',
+          input: value.input,
+          output: value.output,
+        },
+      ]
       break
     }
     case 'chat_state':

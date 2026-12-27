@@ -110,6 +110,11 @@ defineProps<{ name: string }>()
     <template v-else-if="name === 'external'">
       <path d="M8.5 15.5l7-7M9.5 8.5h6v6" />
     </template>
+    <template v-else-if="name === 'calculator'">
+      <rect x="5" y="3.5" width="14" height="17" rx="2.5" />
+      <path d="M8.5 7.5h7" />
+      <path d="M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01" />
+    </template>
     <template v-else-if="name === 'zoomIn'">
       <circle cx="11" cy="11" r="6.5" />
       <path d="M20 20l-4.6-4.6M8 11h6M11 8v6" />

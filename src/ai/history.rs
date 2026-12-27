@@ -25,6 +25,11 @@ const MESSAGE_KEYS: [&str; 4] = ["role", "content", "status", "created_at"];
 const IMAGE_KEYS: [&str; 4] = ["file", "width", "height", "thumbnail"];
 const SOURCE_KEYS: [&str; 3] = ["title", "url", "snippet"];
 const MAX_SOURCES: usize = 8;
+pub(crate) const MAX_TOOL_TRACES: usize = 8;
+const TOOL_TRACE_KEYS: [&str; 4] = ["name", "status", "input", "output"];
+const MAX_TOOL_NAME_CHARS: usize = 32;
+const MAX_TOOL_INPUT_CHARS: usize = 600;
+const MAX_TOOL_OUTPUT_CHARS: usize = 1200;
 pub(crate) const MAX_SOURCE_TITLE_CHARS: usize = 200;
 pub(crate) const MAX_SOURCE_SNIPPET_CHARS: usize = 600;
 pub(crate) const MAX_SOURCE_URL_CHARS: usize = 2048;
@@ -95,6 +100,8 @@ pub(crate) struct Message {
     pub(crate) image: Option<ImageMeta>,
     /// 助手消息的联网检索来源（按回答里的 [n] 顺序）；不写日志、不参与上下文。
     pub(crate) sources: Vec<Source>,
+    /// 助手消息的本地只读工具痕迹；仅用于展示，不参与请求上下文或日志。
+    pub(crate) tools: Vec<ToolTrace>,
 }
 
 /// 一条检索来源元数据，随助手消息保存以便重开历史后还原行内来源。
@@ -150,6 +157,140 @@ impl Source {
         };
         source.is_valid().then_some(source)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToolTraceStatus {
+    Ok,
+    Error,
+}
+
+impl ToolTraceStatus {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Error => "error",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "ok" => Some(Self::Ok),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+/// 一条本地工具执行痕迹：只含工具名、状态与截断后的输入/输出，不存网页查询或正文。
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ToolTrace {
+    pub(crate) name: String,
+    pub(crate) status: ToolTraceStatus,
+    pub(crate) input: String,
+    pub(crate) output: String,
+}
+
+impl std::fmt::Debug for ToolTrace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolTrace")
+            .field("name", &self.name)
+            .field("status", &self.status.as_str())
+            .field("input_chars", &self.input.chars().count())
+            .field("output_chars", &self.output.chars().count())
+            .finish()
+    }
+}
+
+impl ToolTrace {
+    /// 构造持久化/协议用的痕迹：控制字符归一化，超长内容截断，避免日志/历史校验失败。
+    pub(crate) fn new(name: &str, status: ToolTraceStatus, input: &str, output: &str) -> Self {
+        let name = clean_trace_text(name, MAX_TOOL_NAME_CHARS);
+        let name = if name.trim().is_empty() {
+            "tool".to_string()
+        } else {
+            name.trim().to_string()
+        };
+        Self {
+            name,
+            status,
+            input: clean_trace_text(input, MAX_TOOL_INPUT_CHARS),
+            output: clean_trace_text(output, MAX_TOOL_OUTPUT_CHARS),
+        }
+    }
+
+    pub(crate) fn from_fields(name: &str, status: &str, input: &str, output: &str) -> Option<Self> {
+        let trace = Self {
+            name: name.to_string(),
+            status: ToolTraceStatus::parse(status)?,
+            input: input.to_string(),
+            output: output.to_string(),
+        };
+        trace.is_valid().then_some(trace)
+    }
+
+    pub(crate) fn to_value(&self) -> Value {
+        json!({
+            "name": self.name,
+            "status": self.status.as_str(),
+            "input": self.input,
+            "output": self.output,
+        })
+    }
+
+    pub(crate) fn from_value(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        if !has_exact_keys(object, &TOOL_TRACE_KEYS) {
+            return None;
+        }
+        Self::from_fields(
+            object.get("name")?.as_str()?,
+            object.get("status")?.as_str()?,
+            object.get("input")?.as_str()?,
+            object.get("output")?.as_str()?,
+        )
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let name_len = self.name.chars().count();
+        name_len > 0
+            && name_len <= MAX_TOOL_NAME_CHARS
+            && !self.name.chars().any(char::is_control)
+            && super::local_tools::is_local_tool(&self.name)
+            && valid_trace_text(&self.input, MAX_TOOL_INPUT_CHARS)
+            && valid_trace_text(&self.output, MAX_TOOL_OUTPUT_CHARS)
+    }
+}
+
+fn clean_trace_text(text: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(text.len().min(max_chars * 4));
+    let mut chars = text.chars().peekable();
+    let mut count = 0usize;
+    while let Some(ch) = chars.next() {
+        if count >= max_chars {
+            break;
+        }
+        let normalized = if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            '\n'
+        } else if ch == '\0' || (ch.is_control() && ch != '\n' && ch != '\t') {
+            ' '
+        } else {
+            ch
+        };
+        out.push(normalized);
+        count += 1;
+    }
+    out
+}
+
+fn valid_trace_text(text: &str, max_chars: usize) -> bool {
+    text.chars().count() <= max_chars
+        && !text
+            .chars()
+            .any(|ch| ch == '\0' || (ch.is_control() && ch != '\n' && ch != '\t'))
 }
 
 fn valid_source_url(url: &str) -> bool {
@@ -268,6 +409,11 @@ impl Session {
                         message.sources.iter().map(Source::to_value).collect(),
                     );
                 }
+                if !message.tools.is_empty() {
+                    value["tools"] = Value::Array(
+                        message.tools.iter().map(ToolTrace::to_value).collect(),
+                    );
+                }
                 value
             }).collect::<Vec<_>>(),
         });
@@ -310,7 +456,7 @@ impl Session {
         let mut messages = Vec::with_capacity(raw_messages.len());
         for raw in raw_messages {
             let message = raw.as_object()?;
-            if !has_allowed_keys(message, &MESSAGE_KEYS, &["image", "sources"]) {
+            if !has_allowed_keys(message, &MESSAGE_KEYS, &["image", "sources", "tools"]) {
                 return None;
             }
             let role = Role::parse(raw.get("role")?.as_str()?)?;
@@ -362,6 +508,9 @@ impl Session {
             if role == Role::User && message.contains_key("sources") {
                 return None;
             }
+            if role == Role::User && message.contains_key("tools") {
+                return None;
+            }
             let sources = match message.get("sources") {
                 None => Vec::new(),
                 Some(value) => {
@@ -375,6 +524,19 @@ impl Session {
                         .collect::<Option<Vec<_>>>()?
                 }
             };
+            let tools = match message.get("tools") {
+                None => Vec::new(),
+                Some(value) => {
+                    let items = value.as_array()?;
+                    if items.len() > MAX_TOOL_TRACES {
+                        return None;
+                    }
+                    items
+                        .iter()
+                        .map(ToolTrace::from_value)
+                        .collect::<Option<Vec<_>>>()?
+                }
+            };
             messages.push(Message {
                 role,
                 content: content.to_string(),
@@ -382,6 +544,7 @@ impl Session {
                 created_at: raw.get("created_at")?.as_u64()?,
                 image,
                 sources,
+                tools,
             });
         }
         Some(Self {
@@ -740,6 +903,7 @@ mod tests {
                     created_at: 10,
                     image: None,
                     sources: Vec::new(),
+                    tools: Vec::new(),
                 },
                 Message {
                     role: Role::Assistant,
@@ -748,6 +912,7 @@ mod tests {
                     created_at: 11,
                     image: None,
                     sources: Vec::new(),
+                    tools: Vec::new(),
                 },
             ],
             origin: None,
@@ -817,6 +982,7 @@ mod tests {
             created_at: 1,
             image: None,
             sources: Vec::new(),
+            tools: Vec::new(),
         });
         a.updated_at = 100;
         store.save(&a).unwrap();
@@ -828,6 +994,7 @@ mod tests {
             created_at: 2,
             image: None,
             sources: Vec::new(),
+            tools: Vec::new(),
         });
         b.updated_at = 200;
         store.save(&b).unwrap();
@@ -867,7 +1034,9 @@ mod tests {
         )
         .unwrap();
         assert!(legacy.messages[0].sources.is_empty());
+        assert!(legacy.messages[0].tools.is_empty());
         assert!(!legacy.encode().contains("sources"));
+        assert!(!legacy.encode().contains("tools"));
 
         let source = Source {
             title: "标题".into(),
@@ -886,6 +1055,7 @@ mod tests {
                 created_at: 11,
                 image: None,
                 sources: vec![source.clone()],
+                tools: Vec::new(),
             }],
             origin: None,
         };
@@ -898,6 +1068,89 @@ mod tests {
         let debug = format!("{source:?}");
         assert!(!debug.contains("标题"));
         assert!(!debug.contains("example.com"));
+    }
+
+    #[test]
+    fn assistant_tools_round_trip_and_are_strictly_validated() {
+        let legacy = Session::decode(
+            r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{"role":"assistant","content":"答","status":"done","created_at":3}]}"#,
+        )
+        .unwrap();
+        assert!(legacy.messages[0].tools.is_empty());
+
+        let trace = ToolTrace::new("calculate", ToolTraceStatus::Ok, "1+2", "1+2 = 3\n第二行");
+        assert!(trace.is_valid());
+        let session = Session {
+            id: "abc".into(),
+            title: "标题".into(),
+            created_at: 10,
+            updated_at: 20,
+            messages: vec![Message {
+                role: Role::Assistant,
+                content: "答".into(),
+                status: MessageStatus::Done,
+                created_at: 11,
+                image: None,
+                sources: Vec::new(),
+                tools: vec![trace.clone()],
+            }],
+            origin: None,
+        };
+        let encoded = session.encode();
+        assert!(encoded.contains("\"tools\""));
+        assert_eq!(Session::decode(&encoded).unwrap(), session);
+        let debug = format!("{trace:?}");
+        assert!(!debug.contains("1+2"));
+        assert!(!debug.contains("第二行"));
+
+        let message = |extra: &str| {
+            format!(
+                r#"{{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{{"role":"assistant","content":"x","status":"done","created_at":3{extra}}}]}}"#
+            )
+        };
+        let valid = r#"{"name":"calculate","status":"ok","input":"1+2","output":"3"}"#;
+        assert!(Session::decode(&message(&format!(",\"tools\":[{valid}]"))).is_some());
+        assert!(Session::decode(&message(
+            r#","tools":[{"name":"calculate","status":"ok","input":"1+2","output":"a\u000bb"}]"#
+        ))
+        .is_none());
+        let user = r#"{"version":1,"id":"abc","title":"t","created_at":1,"updated_at":2,"messages":[{"role":"user","content":"x","status":"done","created_at":3,"tools":[{"name":"calculate","status":"ok","input":"1","output":"1"}]}]}"#;
+        assert!(Session::decode(user).is_none());
+        let many = (0..MAX_TOOL_TRACES + 1)
+            .map(|i| {
+                format!(r#"{{"name":"calculate","status":"ok","input":"1+{i}","output":"{i}"}}"#)
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let long_output = "字".repeat(MAX_TOOL_OUTPUT_CHARS + 1);
+        let long_input = "字".repeat(MAX_TOOL_INPUT_CHARS + 1);
+        let bad_extras = vec![
+            format!(r#","tools":[{many}]"#),
+            r#","tools":[{"name":"calculate","status":"running","input":"1","output":"1"}]"#
+                .to_string(),
+            r#","tools":[{"name":"calculate","status":"ok","input":"1","output":"1","extra":1}]"#
+                .to_string(),
+            r#","tools":[{"name":"calculate","status":"ok","input":"1"}]"#.to_string(),
+            r#","tools":[{"name":"","status":"ok","input":"1","output":"1"}]"#.to_string(),
+            r#","tools":[{"name":"web_search","status":"ok","input":"q","output":"o"}]"#
+                .to_string(),
+            r#","tools":[{"name":"calculate","status":"ok","input":7,"output":"1"}]"#.to_string(),
+            r#","tools":{}}"#.to_string(),
+            format!(
+                r#","tools":[{{"name":"calculate","status":"ok","input":"1","output":"{long_output}"}}]"#
+            ),
+            format!(
+                r#","tools":[{{"name":"calculate","status":"ok","input":"{long_input}","output":"1"}}]"#
+            ),
+        ];
+        for extra in bad_extras {
+            assert!(Session::decode(&message(&extra)).is_none(), "{extra}");
+        }
+        let sanitized = ToolTrace::new("calculate", ToolTraceStatus::Error, "a\u{7}b", "x\r\ny");
+        assert!(sanitized.is_valid());
+        assert!(sanitized.input.contains('a') && sanitized.input.contains('b'));
+        assert!(sanitized.output.contains('\n'));
+        assert!(!sanitized.output.contains('\r'));
     }
 
     #[test]

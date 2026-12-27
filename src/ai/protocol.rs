@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use super::config::{MAX_CONTEXT_LIMIT, MAX_MODEL_CHARS, MIN_CONTEXT_LIMIT};
 use super::context::ContextUsage;
 use super::history::{
-    valid_id, Session, SessionOrigin, SessionSummary, Source, MAX_IMAGE_DIMENSION,
+    valid_id, Session, SessionOrigin, SessionSummary, Source, ToolTrace, MAX_IMAGE_DIMENSION,
     MAX_IMAGE_THUMBNAIL_CHARS,
 };
 use crate::core::selection_cards::ask_handoff;
@@ -290,6 +290,12 @@ pub(crate) enum AiEvent {
         session_id: String,
         index: usize,
     },
+    /// 本地只读工具执行痕迹（名称、状态与截断后的输入/输出；不含网页工具参数/正文）。
+    ToolTrace {
+        session_id: String,
+        index: usize,
+        trace: ToolTrace,
+    },
     ChatState {
         session_id: String,
         state: String,
@@ -387,6 +393,16 @@ impl std::fmt::Debug for AiEvent {
                 .debug_struct("DeltaReset")
                 .field("session_id", session_id)
                 .field("index", index)
+                .finish(),
+            AiEvent::ToolTrace {
+                session_id,
+                index,
+                trace,
+            } => f
+                .debug_struct("ToolTrace")
+                .field("session_id", session_id)
+                .field("index", index)
+                .field("trace", trace)
                 .finish(),
             AiEvent::ChatState {
                 session_id,
@@ -828,6 +844,19 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "session_id": session_id,
             "index": index,
         }),
+        AiEvent::ToolTrace {
+            session_id,
+            index,
+            trace,
+        } => json!({
+            "type": "tool_trace",
+            "session_id": session_id,
+            "index": index,
+            "name": trace.name,
+            "status": trace.status.as_str(),
+            "input": trace.input,
+            "output": trace.output,
+        }),
         AiEvent::ChatState {
             session_id,
             state,
@@ -1079,6 +1108,36 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
             Some(AiEvent::DeltaReset {
                 session_id: session_id.to_string(),
                 index,
+            })
+        }
+        "tool_trace" => {
+            exact_keys(
+                value,
+                &[
+                    "type",
+                    "session_id",
+                    "index",
+                    "name",
+                    "status",
+                    "input",
+                    "output",
+                ],
+            )?;
+            let session_id = value.get("session_id")?.as_str()?;
+            if !valid_id(session_id) {
+                return None;
+            }
+            let index = value.get("index")?.as_u64()? as usize;
+            let trace = ToolTrace::from_fields(
+                value.get("name")?.as_str()?,
+                value.get("status")?.as_str()?,
+                value.get("input")?.as_str()?,
+                value.get("output")?.as_str()?,
+            )?;
+            Some(AiEvent::ToolTrace {
+                session_id: session_id.to_string(),
+                index,
+                trace,
             })
         }
         "chat_state" => {
@@ -1334,6 +1393,7 @@ fn allowed_keys(value: &Value, required: &[&str], optional: &[&str]) -> Option<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::history::ToolTraceStatus;
     use crate::ai::history::{Message, MessageStatus, Role, Session};
 
     fn sample_session() -> Session {
@@ -1349,6 +1409,7 @@ mod tests {
                 created_at: 1,
                 image: None,
                 sources: Vec::new(),
+                tools: Vec::new(),
             }],
             origin: None,
         }
@@ -1617,6 +1678,38 @@ mod tests {
             url: url.into(),
             snippet: snippet.into(),
         }
+    }
+
+    #[test]
+    fn tool_trace_event_round_trips_and_hides_content_in_debug() {
+        let trace = ToolTrace::new(
+            "calculate",
+            ToolTraceStatus::Error,
+            "1/0",
+            "计算失败：除数不能为 0",
+        );
+        let event = AiEvent::ToolTrace {
+            session_id: "s1".into(),
+            index: 1,
+            trace,
+        };
+        let encoded = encode_event(&event);
+        assert_eq!(encoded["type"], "tool_trace");
+        assert_eq!(encoded["status"], "error");
+        assert_eq!(decode_event(&encoded), Some(event.clone()));
+        let debug = format!("{event:?}");
+        assert!(!debug.contains("1/0"));
+        assert!(!debug.contains("除数"));
+
+        let mut bad = encoded.clone();
+        bad["status"] = json!("running");
+        assert!(decode_event(&bad).is_none());
+        let mut bad = encoded.clone();
+        bad["extra"] = json!(1);
+        assert!(decode_event(&bad).is_none());
+        let mut bad = encoded;
+        bad["output"] = json!(7);
+        assert!(decode_event(&bad).is_none());
     }
 
     #[test]
