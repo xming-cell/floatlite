@@ -933,3 +933,9 @@
 - 验证：local_tools 10 项、engine 5 项、history 1 项、protocol 1 项新单测；完整 `scripts/check.ps1`（非 -Fast）退出 0、输出 `CHECK OK`（274 passed / 6 ignored，含 release 构建）；fmt/clippy 通过；前端 typecheck/build 通过。Host headless Chrome 705×1060 与 420×700 合成事件预览逐步断言：等待默认展开、正文到达自动收起、Enter/Space 手动切换、历史默认收起/展开 4 工具、错误态、窄屏无横向溢出（418=418，body 420）、无工具普通等待仍显示「正在思考」；8 张截图见 `docs/shots/014-*.png`。
 - 独立审查：让 Copilot `gpt-6-luna` 对 014 工作树做只读代码审查（约 497 s，1 premium request，模型门禁通过）。它指出并已修复：二元一次方程组由采样拟合改为 AST 严格线性化（拒绝未知数乘积/高次幂/变量分母/非线性函数）；二次与方程组容差改为相对系数尺度；数值求根补中点与切触根局部极小化（`((abs(x)-1)^2)=0`）；ChatView 消息 key 含 session id/created_at（切会话不再复用旧工具卡的展开状态）；历史只接受四个本地工具名且参数拒绝额外键；工具输出限高滚动。补测 1 项并重跑完整门禁 → 274 passed / 6 ignored、`CHECK OK`；会话切换预览额外确认旧会话手动展开后切到新会话工具卡恢复默认收起。
 - 限制/待人工：未在 Win11 VM release 或真实端点验证 function calling/WebView2 渲染/重启链路；数值回退仍是有界扫描/局部极小，不保证找到所有根（范围外、区间边界或极窄根可能漏）；按 D027 由用户人工验收，`CURRENT.md` 保持进行中；013c 遗留 ISSUE-0031–0033 仍 deferred。
+
+## 2026-12-27 · 014 人工验收通过，收口
+
+- 用户确认已完成 014 人工验收，并同意收口、提交、推送。014（本地只读工具与工具卡片，实现提交 `b11cc8a`）收口，未记录新增问题。
+- 最终交付：`calculate` / `convert_units` / `solve_equations` / `current_datetime` 纯 Rust 只读工具（联网关闭也可用、每次回答最多 8 次、结果只进当轮请求）；assistant 可选 `tools` 痕迹与 `ToolActivity.vue` 可展开卡片；完整 `scripts/check.ps1` → `CHECK OK`（274 passed / 6 ignored，含 release 构建）；8 张 host 合成预览截图 `docs/shots/014-*.png`；Copilot `gpt-6-luna` 独立审查发现的 4 项中等问题已修复并复验。
+- 状态：`CURRENT.md` / `SLICES/014.md` / `SLICES/README.md` / `AGENTS.md` / `README.md` 同步为完成；tag `slice-014` 指向本次收口提交。当前无进行中切片，下一片待定；013c 遗留 ISSUE-0031–0033 仍 deferred。
