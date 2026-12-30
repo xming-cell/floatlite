@@ -38,6 +38,10 @@ pub(crate) fn valid_attachment_id(id: &str) -> bool {
 pub(crate) enum AiRequest {
     Status,
     Sync,
+    /// Persist the current composer text (unsent draft); never logged.
+    DraftSet {
+        text: String,
+    },
     Send {
         session_id: Option<String>,
         text: String,
@@ -94,6 +98,10 @@ impl std::fmt::Debug for AiRequest {
         match self {
             AiRequest::Status => f.write_str("Status"),
             AiRequest::Sync => f.write_str("Sync"),
+            AiRequest::DraftSet { text } => f
+                .debug_struct("DraftSet")
+                .field("text_chars", &text.chars().count())
+                .finish(),
             AiRequest::Send {
                 session_id,
                 text,
@@ -256,6 +264,8 @@ pub(crate) enum AiEvent {
         pending_attachment: Option<ImageAttachment>,
         /// 联网搜索开关当前值。
         web_search: bool,
+        /// Persisted composer text for the next panel page (unsent draft).
+        draft: String,
     },
     /// 联网检索状态（含阶段、provider / 条数 / 耗时 / 注入 token 粗估与来源元数据；不含检索词）。
     SearchStatus {
@@ -333,6 +343,7 @@ impl std::fmt::Debug for AiEvent {
                 active_state,
                 pending_attachment,
                 web_search,
+                draft,
             } => f
                 .debug_struct("Sync")
                 .field("configured", configured)
@@ -345,6 +356,7 @@ impl std::fmt::Debug for AiEvent {
                 .field("active_state", active_state)
                 .field("has_attachment", &pending_attachment.is_some())
                 .field("web_search", web_search)
+                .field("draft_chars", &draft.chars().count())
                 .finish(),
             AiEvent::SearchStatus {
                 session_id,
@@ -448,6 +460,7 @@ pub(crate) fn encode_request(request: &AiRequest) -> Value {
     match request {
         AiRequest::Status => json!({ "op": "status" }),
         AiRequest::Sync => json!({ "op": "sync" }),
+        AiRequest::DraftSet { text } => json!({ "op": "draft_set", "text": text }),
         AiRequest::Send {
             session_id,
             text,
@@ -540,6 +553,16 @@ pub(crate) fn decode_request(value: &Value) -> Option<AiRequest> {
         "sync" => {
             exact_keys(value, &["op"])?;
             Some(AiRequest::Sync)
+        }
+        "draft_set" => {
+            exact_keys(value, &["op", "text"])?;
+            let text = value.get("text")?.as_str()?;
+            if !super::draft::is_valid(text) {
+                return None;
+            }
+            Some(AiRequest::DraftSet {
+                text: text.to_string(),
+            })
         }
         "send" => {
             allowed_keys(
@@ -783,6 +806,7 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             active_state,
             pending_attachment,
             web_search,
+            draft,
         } => json!({
             "type": "sync",
             "configured": configured,
@@ -795,6 +819,7 @@ pub(crate) fn encode_event(event: &AiEvent) -> Value {
             "active_state": active_state,
             "pending_attachment": pending_attachment.as_ref().map(attachment_to_value),
             "web_search": web_search,
+            "draft": draft,
         }),
         AiEvent::SearchStatus {
             session_id,
@@ -923,6 +948,7 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                     "active_state",
                     "pending_attachment",
                     "web_search",
+                    "draft",
                 ],
             )?;
             let configured = value.get("configured")?.as_bool()?;
@@ -952,6 +978,10 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
             if !valid_state(active_state) {
                 return None;
             }
+            let draft = value.get("draft")?.as_str()?;
+            if !super::draft::is_valid(draft) {
+                return None;
+            }
             Some(AiEvent::Sync {
                 configured,
                 has_key,
@@ -963,6 +993,7 @@ pub(crate) fn decode_event(value: &Value) -> Option<AiEvent> {
                 active_state: active_state.to_string(),
                 pending_attachment,
                 web_search: value.get("web_search")?.as_bool()?,
+                draft: draft.to_string(),
             })
         }
         "search_status" => {
@@ -1429,6 +1460,10 @@ mod tests {
         let requests = [
             AiRequest::Status,
             AiRequest::Sync,
+            AiRequest::DraftSet { text: "".into() },
+            AiRequest::DraftSet {
+                text: "翻译一下：unsent\n第二行".into(),
+            },
             AiRequest::Send {
                 session_id: None,
                 text: "hi".into(),
@@ -1530,6 +1565,13 @@ mod tests {
         assert!(text.contains("prompt_chars"));
         assert!(text.contains("answer_chars"));
         assert!(text.contains("question_chars"));
+
+        let draft = AiRequest::DraftSet {
+            text: "private unsent draft".into(),
+        };
+        let text = format!("{draft:?}");
+        assert!(!text.contains("private unsent draft"));
+        assert!(text.contains("text_chars"));
     }
 
     #[test]
@@ -1550,6 +1592,7 @@ mod tests {
                 active_state: "streaming".into(),
                 pending_attachment: Some(sample_attachment()),
                 web_search: true,
+                draft: "未发送的草稿".into(),
             },
             AiEvent::Sync {
                 configured: false,
@@ -1562,6 +1605,7 @@ mod tests {
                 active_state: "idle".into(),
                 pending_attachment: None,
                 web_search: false,
+                draft: String::new(),
             },
             AiEvent::ContextUsage {
                 session_id: "s1".into(),
@@ -1833,6 +1877,10 @@ mod tests {
             json!({ "op": "ask", "prompt": "x", "answer": " ", "question": "q" }),
             json!({ "op": "ask", "prompt": "x", "answer": "y", "question": "   " }),
             json!({ "op": "ask", "prompt": "x", "answer": "y", "question": "q", "extra": 1 }),
+            json!({ "op": "draft_set" }),
+            json!({ "op": "draft_set", "text": 1 }),
+            json!({ "op": "draft_set", "text": "x", "extra": 1 }),
+            json!({ "op": "draft_set", "text": "a\u{0000}b" }),
         ] {
             assert_eq!(decode_request(&value), None, "{value}");
         }
@@ -1879,6 +1927,48 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn draft_requests_and_sync_enforce_the_prompt_limit() {
+        let long = "a".repeat(MAX_PROMPT_CHARS + 1);
+        assert_eq!(
+            decode_request(&json!({ "op": "draft_set", "text": long })),
+            None
+        );
+        let mut sync = encode_event(&AiEvent::Sync {
+            configured: false,
+            has_key: false,
+            base_url: String::new(),
+            model: String::new(),
+            context_limit: None,
+            context_usage: None,
+            active_session: None,
+            active_state: "idle".into(),
+            pending_attachment: None,
+            web_search: false,
+            draft: "ok".into(),
+        });
+        assert_eq!(
+            decode_event(&sync),
+            Some(AiEvent::Sync {
+                configured: false,
+                has_key: false,
+                base_url: String::new(),
+                model: String::new(),
+                context_limit: None,
+                context_usage: None,
+                active_session: None,
+                active_state: "idle".into(),
+                pending_attachment: None,
+                web_search: false,
+                draft: "ok".into(),
+            })
+        );
+        sync["draft"] = json!(long);
+        assert_eq!(decode_event(&sync), None);
+        sync.as_object_mut().unwrap().remove("draft");
+        assert_eq!(decode_event(&sync), None);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 pub(crate) mod config;
 pub(crate) mod context;
 pub(crate) mod credentials;
+pub(crate) mod draft;
 pub(crate) mod engine;
 pub(crate) mod history;
 pub(crate) mod http;

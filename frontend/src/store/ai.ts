@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { copyText } from '../lib/clipboard'
 import { isAiEvent, sendAi, hasIpc, sendCommand } from '../lib/ai'
 import { parseContextLimitInput } from '../lib/context'
@@ -237,6 +237,7 @@ function lastAssistant() {
 function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>): void {
   const wasSaving = state.saving
   const wasKeySaving = state.keySaving
+  const firstSync = !state.synced
   state.synced = true
   state.configured = event.configured
   state.hasKey = event.has_key
@@ -245,6 +246,8 @@ function applySync(event: Extract<import('../lib/ai').AiEvent, { type: 'sync' }>
   state.contextLimit = event.context_limit ?? null
   updatePendingImage(event.pending_attachment ?? null)
   state.webSearch = event.web_search
+  // Only hydrate the empty composer from the shell; later syncs must never overwrite live typing.
+  if (firstSync && !state.draft) state.draft = event.draft
   if (!state.configDirty || wasSaving || wasKeySaving) {
     state.configBase = event.base_url
     state.configModel = event.model
@@ -624,6 +627,16 @@ export function requestSync(): void {
   if (!hasIpc()) return
   sendAi({ op: 'sync' })
 }
+
+// Persist every draft change immediately (including programmatic prompt insertion and clears),
+// so closing the panel or the whole app right after typing cannot lose the text.
+watch(
+  () => state.draft,
+  (draft) => {
+    if (!hasIpc()) return
+    sendAi({ op: 'draft_set', text: draft })
+  },
+)
 
 /** 切换联网搜索开关：本地立即生效，并通知 Rust 落配置以便重启保持。 */
 export function toggleWebSearch(): void {

@@ -29,10 +29,12 @@
 | [0031](0031-vm-read-page-timeouts.md) | 真机/VM 经代理时 `read_page` 超时、读页成功率与长尾不稳 | deferred | 013c v5 全量 + VM 实测；人工对话 2026-12-26 | 015 已交付；遗留大页慢响应/慢 DNS 完整轮复测 |
 | [0032](0032-news-relevance-precision.md) | 时效/新闻检索结果相关性偏低（8 条中约 6 条无关技术文章） | deferred | 用户人工测试 2026-12-26（FloatLite 内智能体自述） | 013c 遗留 / 后续 |
 | [0033](0033-multi-query-search-limit.md) | 多查询/并发触发联网搜索次数上限，预算与缓存隔离待复核 | deferred | 用户人工测试 2026-12-26（FloatLite 内智能体自述） | 013c 遗留 / 后续 |
+| [0036](0036-english-learning-variant.md) | English-learning variant: personal language memory + AI sentence generation using previously seen/learned words, and English-first development with a comprehension gate (English; deferred, real-use-driven) | deferred | user conversation 2026-12-27 | none yet |
+
 ## 编号水位
 
 - 本目录使用独立的 `ISSUE-NNNN` 四位编号，**与 `docs/decision-log.md` 的 D 编号互相独立**；新建 issue **不需要**查决策日志。
-- 历史最大编号：**0035**（0022–0024 已解决并删除，不再复用）；下一个可用编号：**0036**。
+- 历史最大编号：**0037**（0022–0024 已解决并删除，不再复用）；下一个可用编号：**0038**。
 - 删除已解决条目后水位不下降；新建后把本节的历史最大编号与下一个编号一起递增，并更新索引。
 
 ## 新增问题

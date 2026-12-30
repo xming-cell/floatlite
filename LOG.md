@@ -968,3 +968,28 @@
 - 门禁：第一次完整 `scripts/check.ps1` 因已知偶发 `ai::http::tests::maps_connection_failure`（WinHTTP Timeout 12002）失败（277 passed / 1 failed / 6 ignored）；单跑通过；第二次完整 `scripts/check.ps1` 退出 0、`CHECK OK`（278 passed / 0 failed / 6 ignored，含 release 构建）。
 - 状态：实现与 VM 实测完成，待用户人工验收；`CURRENT.md` / ISSUE-0035 保持进行中，验收通过后删除 issue、收口并打 tag `slice-017`。VM/proxy 已停止，VM `floatlite*` 进程 0。
 - 收口（2026-12-27）：用户确认验收；实现提交 `318021c` 已推送 origin/main，按验收收口并打 tag `slice-017`；删除 ISSUE-0035，`CURRENT.md` 标记「已完成」。
+
+## 2026-12-27 · 018 · Home quick action 「翻译一下」 (implemented, pending manual verification)
+
+- Request: user asked for an interactive button on the home page labeled 「翻译一下」; clicking it should put `翻译一下：` into the input box.
+- Change: `frontend/src/components/ChatView.vue` adds a `.chip.empty-chip` button in the empty-home hero, `TRANSLATE_PROMPT = '翻译一下：'`, and `insertTranslatePrompt()`. It prepends the phrase to an existing draft (does not duplicate if already present), focuses the textarea at the end, never sends, and is disabled while the composer is busy. No Rust/IPC/history changes for 018.
+- Follow-up: user confirmed the prefix behavior is preferred.
+- Verification: `pnpm --dir frontend build` passed; full `scripts/check.ps1` → `CHECK OK` (284 passed / 6 ignored). VM release (Win11, 2258×1360/96 DPI, build `floatlite-018-019.exe`): home shows button; click → `翻译一下：`; existing `existing draft` → `翻译一下：existing draft`; second click unchanged; screenshot `docs/shots/019-vm-home-button.png`, `docs/shots/019-vm-typed-draft.png`.
+- Status: awaiting user manual verification; not committed/tagged.
+
+## 2026-12-29 · 019 · Unsent composer draft lost on close/reopen (ISSUE-0037; implemented, VM verified, pending manual verification)
+
+- Problem: user reported typed-but-unsent text disappears after closing and reopening the floating window.
+- Root cause: `state.draft` was only in the Vue page memory. Closing hides the panel; after the idle timeout (default 180 s) the shell destroys the child, so reopening creates a fresh page with an empty draft. App restart has the same effect.
+- Fix: new `src/ai/draft.rs` stores the draft atomically at `%LOCALAPPDATA%\FloatLite\draft.json` with strict `{version,text}` validation (up to 200k chars, no NUL; corrupt files load empty; no content logging). `AiService` loads the draft at startup, handles `AiRequest::DraftSet`, includes `draft` in `AiEvent::Sync`. Frontend `state.draft` watcher sends `draft_set` on every change (typing, 「翻译一下」 insertion, send/new-chat clears, error restore); the first sync hydrates an empty composer from `sync.draft` and later syncs never overwrite local typing. Debug output shows only `text_chars`.
+- Unit tests: `ai::draft` (4), `draft_requests_and_sync_enforce_the_prompt_limit`, `draft_survives_service_restart_until_cleared`, `events_round_trip`, `requests_round_trip`, debug-redaction tests; full gate `scripts/check.ps1` → `CHECK OK`, 284 passed / 6 ignored, release build OK (2026-12-29).
+- VM evidence (Win11, 2258×1360/96 DPI, `floatlite-018-019.exe --panel-idle-seconds 4 --log-file C:\FloatLiteTest\fl019.log`): typed `翻译一下： unsent draft 2026`; titlebar X → log `panel: closed (panel), idle timeout=4s` → `panel: destroying child pid=4384 (idle timeout)` → `panel: exiting`, only shell left; hotkey reopen → UIA input value restored exactly and focused (`docs/shots/019-vm-reopened-draft.png`). Forced shell kill + relaunch → `翻译一下： keep once` restored (`docs/shots/019-vm-restart-draft.png`). New chat → `Ai(NewChat)` + `Ai(DraftSet { text_chars: 0 })`, disk `{"text":"","version":1}`. Log audit: 0 hits for test draft text in both run logs; only char counts logged.
+- Cleanup: VM test app stopped; test `draft.json` removed (it did not exist before). Host copies of VM logs at `D:\VMs\Win11-FloatLite\fl019-run1.log`, `fl019-run2.log` (outside repo).
+- Not separately exercised: a real network send to clear the draft (same `state.draft = ''` watcher path as the VM-verified New chat clear) and UI typing at the 200k-character limit (Rust tests cover the boundary).
+- Status: awaiting user manual verification; not committed/tagged. `CURRENT.md` points to 019; 018 also still awaiting manual verification.
+
+## 2026-12-30 · 018/019 closeout
+
+- User completed hands-on verification on the main computer and confirmed everything passes.
+- Closed slice 018 (home 「翻译一下」 button) and slice 019 (persistent unsent draft); deleted resolved ISSUE-0037 per ledger rule; `CURRENT.md` marked completed; README/AGENTS/SLICES index updated.
+- Committed and pushed `origin/main`; tags `slice-018` and `slice-019` point at the closeout commit.

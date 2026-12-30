@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use super::config::{self, AiConfig};
 use super::context::{self, ContextUsage};
 use super::credentials;
+use super::draft;
 use super::history::{
     self, HistoryStore, ImageMeta, Message, MessageStatus, Role, Session, Source, ToolTrace,
     ToolTraceStatus,
@@ -123,10 +124,14 @@ pub(crate) struct AiService {
     pending: Option<PendingImage>,
     pending_seq: u64,
     context_usage: HashMap<String, ContextUsage>,
+    draft_path: PathBuf,
+    draft: String,
 }
 
 impl AiService {
     pub(crate) fn new() -> Self {
+        let draft_path = draft::default_path();
+        let draft = draft::load(&draft_path);
         Self {
             config_path: config::default_path(),
             history: HistoryStore::new(history::default_dir()),
@@ -137,12 +142,15 @@ impl AiService {
             pending: None,
             pending_seq: 0,
             context_usage: HashMap::new(),
+            draft_path,
+            draft,
         }
     }
 
     pub(crate) fn handle_request(&mut self, request: AiRequest, main_thread: u32) -> Vec<AiEvent> {
         match request {
             AiRequest::Status | AiRequest::Sync => vec![self.sync_event()],
+            AiRequest::DraftSet { text } => self.draft_set(&text),
             AiRequest::Send {
                 session_id,
                 text,
@@ -440,7 +448,20 @@ impl AiService {
             active_state,
             pending_attachment: self.pending.as_ref().map(|p| p.attachment.clone()),
             web_search,
+            draft: self.draft.clone(),
         }
+    }
+
+    /// Save the unsent composer draft atomically; unchanged text (e.g. the post-sync echo) is a no-op.
+    fn draft_set(&mut self, text: &str) -> Vec<AiEvent> {
+        if text == self.draft {
+            return Vec::new();
+        }
+        if let Err(err) = draft::save(&self.draft_path, text) {
+            log::warn!("ai: 保存草稿失败：{err}");
+        }
+        self.draft = text.to_string();
+        Vec::new()
     }
 
     fn require_ready(&self) -> Result<(AiConfig, String), String> {
@@ -2813,6 +2834,50 @@ mod tests {
     }
 
     #[test]
+    fn draft_survives_service_restart_until_cleared() {
+        let dir = std::env::temp_dir().join(format!(
+            "floatlite-engine-draft-{}-{}",
+            std::process::id(),
+            history::now_millis()
+        ));
+        let path = dir.join("draft.json");
+        let mut service = AiService {
+            draft_path: path.clone(),
+            draft: String::new(),
+            ..AiService::new()
+        };
+        let text = "翻译一下：unsent draft\nsecond line";
+        assert!(service
+            .handle_request(
+                AiRequest::DraftSet {
+                    text: text.to_string()
+                },
+                0
+            )
+            .is_empty());
+        assert_eq!(service.draft, text);
+        match service.handle_request(AiRequest::Sync, 0).as_slice() {
+            [AiEvent::Sync { draft, .. }] => assert_eq!(draft, text),
+            other => panic!("unexpected sync: {other:?}"),
+        }
+        let reloaded = AiService {
+            draft_path: path.clone(),
+            draft: draft::load(&path),
+            ..AiService::new()
+        };
+        assert_eq!(reloaded.draft, text);
+        let mut cleared = service;
+        cleared.handle_request(
+            AiRequest::DraftSet {
+                text: String::new(),
+            },
+            0,
+        );
+        assert_eq!(draft::load(&path), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn resolves_search_query_and_reuses_previous_on_retry() {
         fn message(role: Role, content: &str) -> Message {
             Message {
@@ -2982,6 +3047,8 @@ mod tests {
             pending: None,
             pending_seq: 0,
             context_usage: HashMap::new(),
+            draft_path: PathBuf::new(),
+            draft: String::new(),
         };
         let config = AiConfig {
             base_url: "https://api.example.com/v1".into(),

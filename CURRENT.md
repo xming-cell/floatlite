@@ -4,16 +4,15 @@
 > AI 开工读本文件与“任务”指向的文件；其余历史文档按关键字查。
 
 - 状态：已完成
-- 任务：017 · 打开历史对话/历史列表时自动弹出划词助手（ISSUE-0035） → `SLICES/017.md`
-- 验收结论（2026-12-27，用户确认验收；实现提交 318021c，tag `slice-017`）：
-  - 根因：全局鼠标钩子对面板内点击也调度划词捕获；`capture_at` 的 FocusedElement 候选把覆盖整个面板的 WebView2 Document 残留选区误当新划词；FloatLite 壳/面板自身窗口未排除。
-  - 修复：LeftDown/LeftUp 跳过落在同进程窗口或根窗口类 `FloatLitePanel`（点击命中 msedgewebview2 子窗口，先取 root）的点击；从自身窗口起手拖到外面松手也不捕获；面板类名抽成共用常量；新增自身窗口判定单测。
-  - 实测：Win11 VM release：点历史入口、点历史对话＋再 3 轮（历史图标→不同历史对话）均无工具条/结果卡、日志无 `selection: captured`；记事本拖选→工具条→翻译结果卡→追问中文「你好」回归通过；截图 `docs/shots/017-vm-before-history-toolbar.png`、`017-vm-after-history-list.png`、`017-vm-after-history-conversation.png`。
-  - 门禁：完整 `scripts/check.ps1` 第二次运行退出 0、`CHECK OK`（278 passed / 6 ignored，含 release 构建）；第一次运行仅已知偶发 `ai::http::tests::maps_connection_failure` 超时（单跑通过）。
-  - 遗留：无新增；013c 遗留 ISSUE-0031–0033 仍 deferred。
-- 收口：实现提交 318021c 已推送 origin/main；tag `slice-017`；ISSUE-0035 已删除；详情与证据在 `SLICES/017.md`。
+- 任务：018 + 019 · Home quick action 「翻译一下」 and unsent composer draft persistence → `SLICES/018.md`、`SLICES/019.md`
+- 验收结论（2026-12-30，用户确认已在主电脑完成人工验收，全部通过）：
+  - 018：首页空态显示「翻译一下」按钮；点击把 `翻译一下：` 填入输入框，不发送；已有草稿前置保留、重复点击不重复；非空会话不显示按钮。VM release 与用户主电脑人工验证均通过；证据见 `SLICES/018.md` 与 `docs/shots/019-vm-*.png`。
+  - 019：未发送草稿由 Rust 壳落盘 `%LOCALAPPDATA%\FloatLite\draft.json`，随 `sync.draft` 恢复；关闭/重开（含 idle 销毁面板子进程与重启应用）后文本仍在；发送/新建会话/清空输入清空草稿，后续 sync 不覆盖正在输入的内容；日志不含草稿正文。VM release 与用户主电脑人工验证均通过；证据见 `SLICES/019.md` 与 `docs/shots/019-vm-*.png`。
+  - 门禁：完整 `scripts/check.ps1`（无跳过参数）退出 0、`CHECK OK`，284 passed / 6 ignored，含 release 构建（2026-12-29）。
+  - 遗留：无新增；ISSUE-0037 已删除；013c 遗留 ISSUE-0031–0033 仍 deferred；学习模式需求登记为 deferred 的 ISSUE-0036（下一轮再讨论）。
+- 收口：018/019 实现已提交并推送 `origin/main`，tag `slice-018`、`slice-019`；详情与证据在 `SLICES/018.md`、`SLICES/019.md`。
 
-## 规则
+## Rules
 
 - 开工：状态改“进行中”，把“任务”和验收标准换成这一轮的内容；一个批次可包含多个 issue。
 - 完成：AI 汇报并请人工验证；人工验证通过后，把状态改为“已完成”。人工明确委托 AI 验收时按委托执行并记录。

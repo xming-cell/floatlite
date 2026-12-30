@@ -77,6 +77,14 @@ function hasVisibleText(text: string): boolean {
   return /\S/.test(text)
 }
 
+const TRANSLATE_PROMPT = '翻译一下：'
+
+function insertTranslatePrompt(): void {
+  if (composerBusy.value) return
+  if (!state.draft.includes(TRANSLATE_PROMPT)) state.draft = TRANSLATE_PROMPT + state.draft
+  void nextTick(focusTextarea)
+}
+
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
   let previousDay = ''
@@ -310,6 +318,15 @@ onBeforeUnmount(() => {
       <div class="empty-kicker">新会话</div>
       <h1 class="empty-title">把问题<br />写在这里。</h1>
       <p class="empty-sub">可以是一句话，也可以是一段还没整理好的文字。</p>
+      <button
+        class="chip empty-chip"
+        type="button"
+        :disabled="composerBusy"
+        title="把「翻译一下：」填入输入框"
+        @click="insertTranslatePrompt"
+      >
+        翻译一下
+      </button>
     </div>
     <div class="empty-spacer"></div>
   </div>
@@ -600,6 +617,9 @@ onBeforeUnmount(() => {
 .chat-code :deep(.icon-btn) { color: var(--code-muted); }
 .plus-btn.is-open { background: var(--surface-3); color: var(--accent); }
 .plus-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.empty-chip { margin-top: 18px; }
+.empty-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+.empty-chip:disabled:hover { border-color: var(--border); background: var(--surface); color: var(--text-soft); }
 .msg-user { align-items: flex-start; }
 .msg-user-body {
   display: flex;

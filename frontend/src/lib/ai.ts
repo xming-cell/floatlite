@@ -91,6 +91,7 @@ export interface ContextUsage {
 export type AiRequest =
   | { op: 'status' }
   | { op: 'sync' }
+  | { op: 'draft_set'; text: string }
   | { op: 'send'; text: string; session_id?: string; attachment_id?: string; web_search?: boolean }
   | { op: 'ask'; prompt: string; answer: string; question: string }
   | { op: 'attachment_clear' }
@@ -121,6 +122,7 @@ export type AiEvent =
       active_state: ChatStatus
       pending_attachment: ImageAttachment | null
       web_search: boolean
+      draft: string
     }
   | ({ type: 'context_usage'; session_id: string } & ContextUsage)
   | {
