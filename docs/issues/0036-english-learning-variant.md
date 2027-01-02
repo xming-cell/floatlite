@@ -1,65 +1,84 @@
-# 0036 · English-learning variant: personal language memory, English-first development (deferred)
+# 0036 · English-learn mode: requirements and open decisions (deferred)
 
-- Status: deferred (requirements parking note; no slice opened)
-- Source: user conversation, 2026-12-27 (after slice 017)
-- Related: personal learning variant, versioned separately from the FloatLite core; public per the user's 2026-12-27 decision
-- Severity: not a blocker; feature direction to be shaped by real use
+- Status: deferred (requirements clarified 2027-01-01; no slice opened, no code yet)
+- Source: user conversations, 2026-12-27 through 2027-01-01
+- Related: release sequencing; ISSUE-0038 (selection-card follow-up bug; documented only, not fixed yet)
+- Severity: feature direction; not a bug
 
 ## Why
 
-The user's personal goal for this variant is to switch the working environment to English and learn it through daily use of an all-English system, with on-demand help from FloatLite. FloatLite itself remains a low-memory AI assistant first: the learning variant is a personal-use extension, not a change to the core positioning.
+The user's personal goal is to work in an English environment and learn through daily use of FloatLite, with on-demand help from the app. FloatLite itself remains a low-memory AI assistant first: English-learn mode is an optional personal-use extension, not a change to the core positioning.
 
-The user asked for these requirement documents to be written in English and to park the work until real, daily-use friction is known: the design should be revised based on actual experience.
+The user wants requirements written in English and wants the details to be shaped by hands-on experience. Do not design speculative features beyond the agreed first slice.
 
-## Requirements raised by the user (2026-12-27)
+## Sequence
 
-1. **Personal language memory (the user's "personal knowledge base")**
-   - Record English words, phrases and sentences the user has asked about, looked up, or learned.
-   - When the AI generates English sentences, it should preferentially use words and sentences the user has previously asked about, seen, or learned.
-   - The user called this a "special algorithm"; the scoring/selection design is still open.
+1. Release a version before developing English-learn mode.
+2. ISSUE-0038 (selection-card follow-up repeats the previous panel after it is closed; nothing changes on the second Send) is recorded but not fixed yet; the recommended order is to resolve it before the release.
+3. After the release, start English-learn mode as a separate, default-off mode.
 
-2. **Development in English with a comprehension gate**
-   - Once the currently relevant core issues are settled, new requirements are to be developed directly in English.
-   - While developing in an English environment, if something cannot be translated/understood, do not continue development until it is.
+## Accepted requirements (user decisions)
 
-3. **Process and versioning**
-   - Requirement documents are written in English from now on.
-   - The project remains public, but the learning variant is versioned separately from the core.
-   - The learning features are a personal use case: settle the visible core problems first, then add learning features deliberately.
+### A. Enablement
 
-## Exploration notes (AI proposals from the same conversation; NOT yet accepted)
+- Off by default; normal FloatLite behavior is unchanged while it is off.
+- Enabled by an explicit switch in Settings.
+- The switch should be visible while the mode is on, so the user understands why chat behavior changes.
 
-- An explicit "collect" action on the result card instead of silently recording everything; the existing rule that single actions do not write chat history or logs stays.
-- Local store per item: word/phrase, meaning in context, source sentence, project/error context, lookup count, mastery and review history.
-- Selection score: repeated lookups, explicit save, recency, due-for-review, and relevance to the current project; review feedback updates mastery.
-- Sentence generation: 1–2 target words per sentence, the rest using known words; naturalness first; ~10–20% new words so the learner keeps growing; prefer authentic sentences from the user's own encounters.
-- Review by active recall/cloze plus TTS, with three-level self-rating that schedules the next review.
-- Comprehension gate only at decision-critical points (errors, docs, config), not every unknown word: restate in own words, let the AI ask one comprehension question, then continue; allow "skip for now" and record the skip for later review.
-- Do not build a screen-wide real-time bilingual overlay; it would turn the environment back into Chinese.
+### B. Main-chat correction loop
 
-## Constraints and boundaries
+- While the mode is on, the correction loop applies to every English message the user sends in the main chat.
+- This includes task instructions, not only questions: an English instruction such as `Please fix this file` also enters the correction loop first.
+- If a message mixes Chinese and English, do not run the correction loop: give the ordinary answer directly.
+- Pasted code, logs, and error messages are data, not the user's English. An English message consisting mostly of pasted code/log/error output bypasses the correction loop. (User accepted the recommendation on 2027-01-01.)
+- For an English message that enters the loop:
+  - The AI does not answer the original question yet.
+  - It replies in Chinese and explains the user's errors that affect grammar or meaning.
+  - It does not give the corrected English sentence yet.
+  - The user restates the message in English.
+  - Until the restatement has no obvious errors, the AI keeps giving corrections in Chinese and does not proceed.
+- Passing threshold: 'no obvious errors' means no errors that affect grammar or meaning. Purely awkward but clear phrasing passes. (User confirmed 2027-01-01.)
+- After the restatement passes: suggest more natural wording appropriate to the situation, then answer the original question.
+- The original question and the correction turns must stay linked across turns, and the AI must not leak the answer before the loop passes.
 
-- Core rules still apply to the variant unless the user explicitly changes them: resident process is Rust + Win32 only; WebView2 panel is on demand; no new resident runtime; secrets only in Windows Credential Manager; no selection/conversation text in logs.
-- Keep the core FloatLite scope and releases separate from the learning variant; do not expand the core for learning features by default.
-- Do not design from imagination: gather real-use notes first.
+### C. Knowledge-base collection
 
-## Open questions (to answer from real use)
+- Normal translation, lookup, verification, summary, or search never judges or saves an entry by itself.
+- Looking something up is not evidence that the user does not know it; the app must not infer 'unknown word/sentence' from lookup history.
+- The only trigger for knowledge-base evaluation is clicking the explicit collect button.
+- The collect button appears on the translation result card and on main-chat messages.
+- Clicking nominates the entry; the algorithm is allowed to reject it. Acceptance/rejection, duplicate handling, scoring, and the saved fields are not fully specified yet and should be shaped from real use.
+- The translation card's existing one-shot behavior (not writing chat history/logs) stays; collected entries are a separate local store to be specified later.
 
-- Which unselectable texts (Windows Settings, dialogs, menus, tooltips) actually block the user most? Would OCR / screenshot actions (ISSUE-0012) or window pin (ISSUE-0020) be needed?
-- Where does the separate version live: a separate module/version in the same public repo, a branch, or another repo?
-- What counts as evidence that a word is learned: recall without Chinese after 7 days, or a lower repeat-lookup rate?
-- Is the comprehension gate a personal working rule enforced in conversation, a product mode, or both?
-- How much of the specs can be English-only without hurting precision? Bilingual wording is allowed where precision matters.
+### D. Process and scope
 
-## Current handling
+- Requirement documents for this work are in English.
+- The core remains low-memory Rust + Win32; no resident Python/Node/Electron/Tauri runtime; WebView2 stays on demand; secrets stay in Windows Credential Manager; logs never contain conversation/selection text.
+- The original wider goal from 2026-12-27 remains on record: a personal language memory that can preferentially reuse words/sentences the user has encountered or learned when generating English sentences. Ranking, review scheduling, and sentence-generation details are not decided yet; do not build them from imagination.
+- Do not design from imagination: gather real-use notes first and keep the first implementation small.
 
-- Not started. No code, no active slice. Do not pull this into the next slice until the user's real-use notes show repeated friction.
+## Pending decisions (not finalized by the user)
 
-## Decision / close conditions
+### P1. Target of the main-chat collect button
 
-- Real-use notes show repeated concrete friction → decide the scope of one small slice, write its slice document in English, and update this record.
-- User decides the variant is not needed → remove this record per the issue-ledger convention.
+- Undecided as of 2027-01-01.
+- Options discussed: selected text if there is a selection, otherwise the whole message; always the whole message; or another rule.
+- The AI's suggested default was: selected text if present, otherwise the whole message. This is only a recommendation, not a confirmed decision.
+
+### P2. Release format and process
+
+- Undecided as of 2027-01-01.
+- Options discussed: a GitHub Release with release notes and a downloadable executable; a version number/tag only; or both.
+- Also undecided: version numbering scheme, release artifacts, and how the release is verified after publishing.
+
+## Other open questions (to answer from real use)
+
+- What evidence counts as learning progress: recall without Chinese after 7 days, fewer repeat lookups, or another signal?
+- What should the collecting algorithm accept, reject, deduplicate, and store? This should be observed on real entries before it is fixed.
+- Should there be a deliberate escape from the correction loop (for urgent tasks)? Not decided; not part of the default behavior above.
+- What happens if the user replies in Chinese during a correction turn? Not decided; the current mixed-language rule would give an ordinary answer. Treat this as an open edge case.
 
 ## History
 
 - 2026-12-27: created as deferred after the English-learning / personal-memory discussion; requirements written in English per the user's request; no code changed.
+- 2027-01-01: clarified and recorded the accepted decisions above. Main-chat collection target (P1) and release format (P2) remain pending. ISSUE-0038 opened for the selection-card bug; not fixed now.

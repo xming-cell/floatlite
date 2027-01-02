@@ -4,12 +4,12 @@
 
 低内存的 Windows 桌面常驻悬浮窗。核心取舍：**常驻的只有 Rust 原生壳**（托盘、悬浮球、全局热键、窗口管理），**界面（WebView2 + Vue）按需创建、关闭即销毁**；不常驻 Electron/Python/Node 运行时。
 
-## 当前状态（2026-12-30）
+## 当前状态（2027-01-01）
 
 - **已完成**：001–012b、013a–019（tag `slice-001` … `slice-019`）；018/019 于 2026-12-30 用户主电脑人工验收通过，019 为最新已收口片。018：首页「翻译一下」按钮把 `翻译一下：` 填入输入框（不发送，已有草稿前置不重复）；019：未发送草稿由 Rust 壳落盘并在关闭/重开或重启后恢复（ISSUE-0037 已删除）。完整 `scripts/check.ps1` → `CHECK OK`（284 passed / 6 ignored，含 release 构建）。
-- **当前阶段**：无进行中切片，下一片待定（学习模式需求暂登记为 deferred 的 ISSUE-0036，细节待讨论）。018/019 收口证据见 `SLICES/018.md`、`SLICES/019.md` 与 `docs/shots/019-vm-*.png`；017 收口证据见 `SLICES/017.md` 与 `docs/shots/017-*.png`；016 收口证据见 `SLICES/016.md`（D039 壳按需加载输入法模块的代价已记录）。
+- **当前阶段**：无进行中切片，下一片待定；计划先发布一个版本，再开始英语学习模式（ISSUE-0036，需求已整理，默认关闭；主聊天采集目标与发布格式仍待定）。用户 2027-01-01 报告的小卡片追问重复旧面板 bug 登记为 ISSUE-0038（open；2027-01-02 补充症状：再次发送时重复旧面板、内容不变；暂不修复、先写文档）。018/019 收口证据见 `SLICES/018.md`、`SLICES/019.md` 与 `docs/shots/019-vm-*.png`；017 收口证据见 `SLICES/017.md` 与 `docs/shots/017-*.png`；016 收口证据见 `SLICES/016.md`（D039 壳按需加载输入法模块的代价已记录）。
 - **开工入口**：只读根目录 `CURRENT.md` 与它指向的 `SLICES/<编号>.md`（或 issue）；每片档案在 `SLICES/`。历史 `LOG.md` / `TROUBLESHOOTING.md` / `docs/decision-log.md` 只按关键字查，不要整读；旧条目中的 `SPEC.md` 验收记录已迁入 `SLICES/<编号>.md`。
-- **未决台账**：`docs/issues/README.md`（1 open + 11 deferred）；ISSUE-0034/0035/0037 已随 016/017/019 解决删除；013c 遗留 ISSUE-0031–0033 仍 deferred；英文学习模式 ISSUE-0036 deferred。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D039）。
+- **未决台账**：`docs/issues/README.md`（2 open + 11 deferred）；ISSUE-0034/0035/0037 已随 016/017/019 解决删除；013c 遗留 ISSUE-0031–0033 仍 deferred；英文学习模式 ISSUE-0036 deferred；小卡片追问重复旧面板 ISSUE-0038 open。决策按编号/主题查 `docs/decision-log.md` 顶部索引（最新 D039）。
 - **已知限制**：打开面板内存仍由 WebView2 主导（ISSUE-0001 open，按 D019 / D031 保留现状）；012 的 Keenable 等匿名免 key 端点可能限流/变更（失败回退 Bing，D035 重审触发）；`read_page` 只读公开 http/https（不执行 JS、不解析 PDF、不走浏览器），015 后 VM 正常 DNS 读页 3/5（与 host 基线一致），body-02 等大页慢响应的 fetch timeout 与慢 DNS 完整轮复测仍留作 ISSUE-0031 deferred，运行环境按 D038 分层（VM 默认经主机 DNS 转发，慢 DNS 按需小测）；014 本地工具已由用户人工验收；方程工具仅覆盖一元一次/二次、二元一次方程组、比例与有界数值根，不做任意符号计算，数值回退为有界扫描/局部极小、不保证找到所有根；划词 UIA 只实测记事本 / Edge（ISSUE-0019 deferred）；016 起为支持划词追问框中文输入，壳不再禁用 IME——用户实际用中文输入法追问后输入法模块可能留在常驻壳（VM 微软拼音实测 Private +0.17 MB，搜狗等第三方 IME 未实测；D039）；CI（GitHub Actions `windows-latest`）只跑 `scripts/check.ps1 -SkipInstall -Fast` 快速门禁，不替代 VM 真机验收，也不做自动发布（D037）。
 - **默认验收环境**：Windows 11 VM（`DEV.md` §7）；VM 未运行时才在主机做临时实测，并在 `LOG.md` 注明。
 

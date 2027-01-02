@@ -11,6 +11,7 @@
   - 门禁：完整 `scripts/check.ps1`（无跳过参数）退出 0、`CHECK OK`，284 passed / 6 ignored，含 release 构建（2026-12-29）。
   - 遗留：无新增；ISSUE-0037 已删除；013c 遗留 ISSUE-0031–0033 仍 deferred；学习模式需求登记为 deferred 的 ISSUE-0036（下一轮再讨论）。
 - 收口：018/019 实现已提交并推送 `origin/main`，tag `slice-018`、`slice-019`；详情与证据在 `SLICES/018.md`、`SLICES/019.md`。
+- 后续（2027-01-01，2027-01-02 补充）：用户报告小卡片追问重复旧面板（再次发送时旧面板/旧会话重复、内容不变），登记为 open 的 ISSUE-0038（暂不修复、先记录）；英语学习模式需求已整理在 deferred 的 ISSUE-0036，主聊天采集目标与发布格式待定。
 
 ## Rules
 
